@@ -94,6 +94,7 @@ var window = {
   addEventListener: function(){},
   ResizeObserver: undefined
 };
+var location = { protocol: 'https:', href: 'https://example.invalid/' };
 var localStorage = { _d: {}, getItem: function(k){ return this._d[k] || null; }, setItem: function(k,v){ this._d[k]=v; } };
 function getComputedStyle(node) { return { getPropertyValue: function(n){ return ({'--up':'#ff4d6a','--down':'#2ebd85','--warn':'#ffb020','--accent':'#4f8cff','--text-faint':'#66748c','--line':'#232c3d','--line-soft':'#1b2432'})[n] || '#888'; } }; }
 
@@ -154,7 +155,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
-['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf'].forEach(function(s){
+['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -237,8 +238,16 @@ JSON.stringify(out);
 
 
 def main() -> int:
+    fail_mode = '--fail-fetch' in sys.argv
     ctx = quickjs.Context()
     ctx.eval(SHIM)
+    if fail_mode:
+        ctx.eval('''
+fetch = function(){ return {
+  then: function(){ return { then: function(){ return this; }, catch: function(cb){ cb(new Error('HTTP 404 (테스트)')); return this; } }; },
+  catch: function(){ return this; }
+};};
+''')
     ctx.eval("var __DATA__ = " + json.dumps(json.loads(DATA)) + ";")
     ctx.eval(APP)
     ctx.eval("var __BOOT__ = __bootFn;")
@@ -247,6 +256,12 @@ def main() -> int:
     res = json.loads(ctx.eval("JSON.stringify(out)"))
 
     ok = True
+    if fail_mode:
+        html = res["html"].get("#errorBox", "") or (res.get("errorBox") or "")
+        print("== fetch 실패 모드 ==")
+        print("  errorBox:", (html or "(비어 있음)")[:160])
+        print("  런타임 오류:", res["errors"] or "없음")
+        return 0 if (html and "불러오지 못했습니다" in html and not res["errors"]) else 1
     print("== 실행 로그 ==")
     for line in res["log"][:8]:
         print("  " + line)

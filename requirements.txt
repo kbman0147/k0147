@@ -1,0 +1,14 @@
+# 개인투자용 주식 분석 플랫폼 — 파이썬 의존성
+#
+# 수집 스크립트(scripts/fetch_data.py)는 CPython 표준 라이브러리(urllib, json, http.cookiejar 등)만
+# 사용합니다. 별도의 서드파티 패키지가 필요하지 않으므로 이 파일은 비어 있는 것이 정상입니다.
+#
+#   * Python 3.9 이상 (GitHub Actions 에서는 3.11 사용)
+#   * 설치할 패키지 없음 → `pip install -r requirements.txt` 는 아무 것도 설치하지 않고 성공합니다.
+#
+# yfinance 같은 래퍼를 쓰지 않는 이유: Yahoo/NAVER 공개 엔드포인트를 직접 호출해 응답 구조와
+# 실패 지점을 명시적으로 다루고, GitHub Actions 러너에서 버전 충돌 없이 동작시키기 위해서입니다.
+#
+# (선택) 로컬에서 pandas 로 추가 분석을 하고 싶다면 아래 주석을 해제하세요. 수집기 자체는 불필요합니다.
+# pandas>=2.0
+# numpy>=1.24

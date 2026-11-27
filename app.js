@@ -371,8 +371,8 @@
     var cards = (L.indicators || []).map(function (x) {
       var isRate = x.kind === 'rate';
       var chgTxt = isRate
-        ? (x.change_20d === null ? '—' : signed(x.change_20d, 2) + '%p / 20일')
-        : pct(x.change_20d, 2) + ' / 20일';
+        ? (x.change_20d === null ? '—' : signed(x.change_20d, 2) + '%p')
+        : pct(x.change_20d, 2);
       return '<div class="card">' +
         '<div class="card-top"><span class="card-name">' + x.name + '</span><span class="card-sym">' + x.symbol + '</span></div>' +
         '<div class="price-row"><span class="price">' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + '</span>' +
@@ -380,8 +380,10 @@
         (isRate ? (x.change === null || x.change === undefined ? '—' : signed(x.change, 3) + '%p') : pct(x.change_pct)) +
         '</span></div>' +
         sparkline(x.spark, cls(x.change_20d) === 'up' ? cssVar('--up') : cssVar('--down'), 32) +
-        '<div class="kv"><div><span>단위</span><span>' + x.unit + '</span></div>' +
-        '<div><span>20일 변화</span><span class="' + cls(x.change_20d) + '">' + chgTxt + '</span></div></div>' +
+        '<div class="ma-list">' +
+        '<div><span>단위</span><b>' + x.unit + '</b><em></em></div>' +
+        '<div><span>20일 변화</span><b class="' + cls(x.change_20d) + '">' + chgTxt + '</b><em></em></div>' +
+        '</div>' +
         '</div>';
     }).join('');
 

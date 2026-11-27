@@ -159,10 +159,11 @@ main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
 
 .ma-list { margin-top: 10px; }
 .ma-list div {
-  display: grid; grid-template-columns: 52px 1fr 52px; align-items: baseline;
+  display: grid; grid-template-columns: 62px 1fr 54px; align-items: baseline;
   gap: 6px; font-size: 12px; padding: 1.5px 0;
 }
-.ma-list span { color: var(--text-faint); }
+.ma-list span { color: var(--text-faint); white-space: nowrap; }
+.ma-list b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ma-list b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .ma-list em { font-style: normal; font-size: 11px; text-align: right; }
 

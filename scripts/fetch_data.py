@@ -726,6 +726,7 @@ def collect_indices() -> List[Dict[str, Any]]:
             "bollinger": tech["bollinger"], "volume_ratio": tech["volume_ratio"],
             "high52": tech["high52"], "low52": tech["low52"],
             "from_high52_pct": tech["from_high52_pct"],
+            "support": tech["support"], "resistance": tech["resistance"],
             "signal": tech["signal"], "spark": tech["spark"],
             "candles": candles_for_chart(rows),
         })

@@ -1,7 +1,7 @@
 name: Update market data
 
-# 평일 장전(08:30 KST)·장후(16:00 KST)에 시장 데이터를 수집해 data/market_data.json 을 커밋하고,
-# 그 결과를 GitHub Pages 로 배포합니다.
+# 평일 장전(08:30 KST)·장후(16:00 KST)에 시장 데이터를 수집해 data/market_data.json 을 커밋합니다.
+# GitHub Pages 소스를 "main 브랜치 / (root)" 로 두면 이 커밋이 곧 사이트 재배포를 트리거합니다.
 # KST = UTC+9 이므로 UTC 크론으로는 23:30(전일) / 07:00 입니다.
 
 on:
@@ -12,17 +12,18 @@ on:
     - cron: '0 7 * * 1-5'
   workflow_dispatch:        # 수동 실행 버튼
 
+permissions:
+  contents: write
+
 concurrency:
   group: update-market-data
   cancel-in-progress: false
 
 jobs:
-  # 1) 시장 데이터 수집 → 커밋
   fetch:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -58,35 +59,3 @@ jobs:
           KST_NOW=$(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M KST')
           git commit -m "chore(data): 시장 데이터 갱신 ${KST_NOW}"
           git push
-
-  # 2) GitHub Pages 배포 (Pages 가 꺼져 있으면 함께 활성화)
-  deploy:
-    needs: fetch
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Checkout (최신 데이터 포함)
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true      # Pages 미설정 상태면 이 실행에서 활성화
-
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4

@@ -198,15 +198,14 @@
         '<span class="chg ' + cls(ix.change_pct) + '">' + arrow(ix.change_pct) + ' ' + fmt(Math.abs(ix.change || 0), 2) +
         ' (' + pct(ix.change_pct) + ')</span></div>' +
         sparkline(ix.spark, cls(ix.change_pct) === 'up' ? cssVar('--up') : cssVar('--down'), 34) +
-        '<div class="kv">' +
-        '<div><span>MA20</span><span>' + fmt(ma.ma20, 2) + ' <em class="' + cls(pos.ma20) + '">' + pct(pos.ma20, 1) + '</em></span></div>' +
-        '<div><span>MA60</span><span>' + fmt(ma.ma60, 2) + ' <em class="' + cls(pos.ma60) + '">' + pct(pos.ma60, 1) + '</em></span></div>' +
-        '<div><span>MA120</span><span>' + fmt(ma.ma120, 2) + ' <em class="' + cls(pos.ma120) + '">' + pct(pos.ma120, 1) + '</em></span></div>' +
-        '<div><span>RSI(14)</span><span>' + fmt(ix.rsi14, 1) + '</span></div>' +
+        '<div class="ma-list">' +
+        '<div><span>MA20</span><b>' + fmt(ma.ma20, 2) + '</b><em class="' + cls(pos.ma20) + '">' + pct(pos.ma20, 1) + '</em></div>' +
+        '<div><span>MA60</span><b>' + fmt(ma.ma60, 2) + '</b><em class="' + cls(pos.ma60) + '">' + pct(pos.ma60, 1) + '</em></div>' +
+        '<div><span>MA120</span><b>' + fmt(ma.ma120, 2) + '</b><em class="' + cls(pos.ma120) + '">' + pct(pos.ma120, 1) + '</em></div>' +
+        '<div><span>RSI(14)</span><b>' + fmt(ix.rsi14, 1) + '</b><em class="' + (ix.rsi14 >= 70 ? 'up' : (ix.rsi14 <= 30 ? 'down' : 'flat')) + '">' + (ix.rsi14 >= 70 ? '과매수' : (ix.rsi14 <= 30 ? '과매도' : '')) + '</em></div>' +
         '</div>' +
         '<div class="badges">' + sigBadge(ix.signal) +
-        '<span class="badge">' + ix.trend + '</span>' +
-        '<span class="badge">' + ix.ma_alignment + '</span></div>' +
+        '<span class="badge">' + ix.trend + '</span></div>' +
         '</article>';
     }).join('');
     $('#indexGrid').innerHTML = html || '<div class="skeleton">지수 데이터가 없습니다.</div>';

@@ -376,8 +376,10 @@
         : pct(x.change_20d, 2) + ' / 20일';
       return '<div class="card">' +
         '<div class="card-top"><span class="card-name">' + x.name + '</span><span class="card-sym">' + x.symbol + '</span></div>' +
-        '<div class="price-row"><span class="price">' + fmt(x.value, x.unit === '원' ? 2 : (x.value >= 100 ? 2 : 3)) + '</span>' +
-        '<span class="chg ' + cls(x.change_pct) + '">' + pct(x.change_pct) + '</span></div>' +
+        '<div class="price-row"><span class="price">' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + '</span>' +
+        '<span class="chg ' + cls(isRate ? x.change : x.change_pct) + '">' +
+        (isRate ? (x.change === null || x.change === undefined ? '—' : signed(x.change, 3) + '%p') : pct(x.change_pct)) +
+        '</span></div>' +
         sparkline(x.spark, cls(x.change_20d) === 'up' ? cssVar('--up') : cssVar('--down'), 32) +
         '<div class="kv"><div><span>단위</span><span>' + x.unit + '</span></div>' +
         '<div><span>20일 변화</span><span class="' + cls(x.change_20d) + '">' + chgTxt + '</span></div></div>' +
@@ -399,11 +401,18 @@
     { key: 'pbr', label: 'PBR', type: 'num2' },
     { key: 'div_yield', label: '배당%', type: 'num2' },
     { key: 'rsi14', label: 'RSI', type: 'num1' },
-    { key: 'macd_hist', label: 'MACD', type: 'num2' },
+    { key: 'macd_rel', label: 'MACD%', type: 'num2' },
     { key: 'volume_ratio', label: '거래량배', type: 'num2' },
     { key: 'ma_alignment', label: '이평배열', type: 'text' },
     { key: 'signal', label: '시그널', type: 'sig' }
   ];
+
+  function macdRel(s) {
+    // 종목 간 비교를 위해 MACD 히스토그램을 주가 대비 %로 정규화
+    var h = (s.macd || {}).macd_hist;
+    if (h === null || h === undefined || !s.close) return null;
+    return h / s.close * 100;
+  }
 
   function allTags() {
     var counts = {};
@@ -429,7 +438,7 @@
     stocks.sort(function (a, b) {
       var k = STATE.sort.key, dir = STATE.sort.dir;
       var av, bv;
-      if (k === 'macd_hist') { av = (a.macd || {}).macd_hist; bv = (b.macd || {}).macd_hist; }
+      if (k === 'macd_rel') { av = macdRel(a); bv = macdRel(b); }
       else if (k === 'signal') { av = (a.signal || {}).grade; bv = (b.signal || {}).grade; }
       else { av = a[k]; bv = b[k]; }
       if (typeof av === 'string' || typeof bv === 'string') {
@@ -456,7 +465,7 @@
         '<td class="num">' + fmt(s.pbr, 2) + '</td>' +
         '<td class="num">' + fmt(s.div_yield, 2) + '</td>' +
         '<td class="num">' + fmt(s.rsi14, 1) + '</td>' +
-        '<td class="num ' + cls(m.macd_hist) + '">' + fmt(m.macd_hist, 2) + '</td>' +
+        '<td class="num ' + cls(macdRel(s)) + '">' + fmt(macdRel(s), 2) + '</td>' +
         '<td class="num ' + ((s.volume_ratio || 0) >= 1.5 ? 'up' : '') + '">' + fmt(s.volume_ratio, 2) + '</td>' +
         '<td>' + (s.ma_alignment || '—') + '</td>' +
         '<td>' + sigBadge(s.signal) + '</td>' +

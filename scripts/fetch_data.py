@@ -749,7 +749,7 @@ def collect_liquidity() -> Dict[str, Any]:
         d20 = round(cur - closes[-21], 4) if len(closes) > 21 else None
         items.append({
             "key": spec["key"], "name": spec["name"], "symbol": spec["symbol"],
-            "unit": spec["unit"], "kind": spec["kind"],
+            "unit": spec["unit"], "kind": spec["kind"], "digits": spec["digits"],
             "value": rnd(cur, spec["digits"]),
             "change": rnd(cur - prev, spec["digits"]) if prev is not None else None,
             "change_pct": pct(cur, prev),

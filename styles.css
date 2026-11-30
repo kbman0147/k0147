@@ -287,6 +287,8 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .mini-table tr:last-child td { border-bottom: 0; }
 
 /* ---------- 지역 그룹(지수) ---------- */
+/* #indexGrid 는 지역 그룹을 세로로 쌓는 컨테이너이고, 카드 그리드는 각 그룹 안에서만 적용된다 */
+#indexGrid { display: block; }
 .region-block { margin-bottom: 18px; }
 .region-block:last-child { margin-bottom: 0; }
 .region-head {
@@ -356,11 +358,15 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .tech-table th { cursor: default; }
 .tech-table tr[data-tech] { cursor: pointer; }
 .tech-table tr[data-tech]:hover td { background: var(--card-hover); }
-.tech-table th:nth-child(3), .tech-table td:nth-child(3) { white-space: normal; }
+.tech-table th:nth-child(3), .tech-table td:nth-child(3) {
+  white-space: normal; word-break: keep-all; min-width: 92px;
+}
+.tech-table th:nth-child(2), .tech-table td:nth-child(2) { min-width: 78px; }
+.tech-table th:nth-child(4), .tech-table td:nth-child(4) { min-width: 190px; }
 .tech-table td { white-space: normal; vertical-align: top; line-height: 1.5; }
 .tech-table .tech-name { white-space: nowrap; font-weight: 700; }
 .tech-table .tech-name small { display: block; font-weight: 500; color: var(--text-faint); font-size: 10px; }
-.tech-table .tech-vals { font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap; color: var(--text-dim); }
+.tech-table .tech-vals { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-dim); word-break: keep-all; }
 .tech-table .tech-note { min-width: 190px; color: var(--text-dim); font-size: 12px; }
 .tech-table .tech-sig { white-space: nowrap; font-size: 11.5px; color: var(--text-faint); }
 .tech-table .badge { padding: 2px 7px; }

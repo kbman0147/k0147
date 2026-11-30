@@ -1136,7 +1136,7 @@
     function row(label, key) {
       return '<tr><td>' + label + '</td>' + rows.map(function (p) {
         var v = p[key];
-        return '<td class="num">' + (v === null || v === undefined ? '—' : fmt(v, 2)) + '</td>';
+        return '<td class="num">' + (v === null || v === undefined ? '—' : fmt(v, 0)) + '</td>';
       }).join('') + '</tr>';
     }
     return '<div class="table-wrap"><table class="fin-table"><thead>' + head + '</thead><tbody>' +
@@ -1219,7 +1219,7 @@
           '<div><span>PBR</span><b>' + fmt(c.pbr, 2) + '</b></div>' +
           '<div><span>ROE</span><b>' + fmt(c.roe, 2) + '%</b></div>' +
           '<div><span>배당수익률</span><b>' + fmt(c.div_yield, 2) + '%</b></div>' +
-          '<div><span>52주 최고/최저</span><b>' + fmt(c.high52, 2) + ' / ' + fmt(c.low52, 2) + '</b></div>' +
+          '<div><span>52주 최고/최저</span><b>' + fmt(c.high52, isKR ? 0 : 2) + ' / ' + fmt(c.low52, isKR ? 0 : 2) + '</b></div>' +
         '</div>' +
         (f.annual ? '<div class="block-title" style="margin-top:12px">연간 실적</div>' + finTable(f.annual) :
           '<div class="hint" style="margin-top:8px">연간 재무제표는 네이버 증권에서 제공되지 않아 미표시입니다(수집 한계).</div>') +

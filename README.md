@@ -97,6 +97,12 @@ python3 -m http.server 8000              # 브라우저에서 http://localhost:8
 2. **Settings → Pages → Source: Deploy from a branch → `main` / `(root)`**
 3. 잠시 뒤 `https://<사용자>.github.io/<저장소>/` 로 접속
 
+> Pages 를 켜기 전에도 바로 볼 수 있는 주소가 있습니다:
+> **`https://rawcdn.githack.com/kbman0147/k0147/main/index.html`**
+> `raw.githack.com`(개발용)은 캐시가 남아 예전 화면이 보일 수 있으니 `rawcdn.githack.com` 주소를 쓰고,
+> 캐시와 무관하게 고른 시점 화면을 보려면 커밋 SHA 를 넣은
+> `https://rawcdn.githack.com/kbman0147/k0147/<COMMIT_SHA>/index.html` 을 사용합니다.
+
 ## 개발용 점검
 
 ```bash

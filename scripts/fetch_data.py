@@ -1812,6 +1812,67 @@ def naver_disclosures(code: str, limit: int = 5) -> List[Dict[str, Any]]:
     return out
 
 
+DART_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36"
+# DART 공시검색이 인식하는 정식 상호 (약칭으로는 검색되지 않는 경우)
+DART_NAME_ALIAS = {"현대차": "현대자동차"}
+
+
+def _dart_get(url: str) -> Optional[str]:
+    """DART 공개 페이지(HTML) 요청. 실패 시 None."""
+    req = urllib.request.Request(url, headers={"User-Agent": DART_UA, "Referer": "https://dart.fss.or.kr/"})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            raw = r.read()
+    except Exception as e:
+        warn(f"DART 요청 실패 {url} :: {e}")
+        return None
+    for enc in ("utf-8", "euc-kr", "cp949"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def _dart_text(html: str) -> str:
+    t = re.sub(r"<script.*?</script>", " ", html, flags=re.S | re.I)
+    t = re.sub(r"<style.*?</style>", " ", t, flags=re.S | re.I)
+    t = re.sub(r"<[^>]+>", " ", t).replace("&nbsp;", " ").replace("&amp;", "&")
+    return re.sub(r"\s+", " ", t)
+
+
+def dart_biz_no(name: str, code: str) -> Dict[str, Any]:
+    """DART 공개 페이지로 사업자등록번호를 찾는다(API 키 불필요).
+
+    ① 공시검색(detailSearch.ax)에서 corp_code 후보를 얻고
+    ② 기업개황 팝업(selectPopup.ax)에서 사업자등록번호를 읽되,
+    ③ 종목코드가 일치하는 기업만 채택한다(동명이인·유사상호 오검색 방지).
+    """
+    if not name or not code:
+        return {"biz_no": None, "corp_code": None}
+    queries = [name] + ([DART_NAME_ALIAS[name]] if name in DART_NAME_ALIAS else [])
+    for q in queries:
+        html = _dart_get("https://dart.fss.or.kr/dsab007/detailSearch.ax?textCrpNm="
+                         + urllib.parse.quote(q) + "&currentPage=1")
+        if not html:
+            continue
+        seen: List[str] = []
+        for c in re.findall(r"openCorpInfoNew\('(\d{8})'", html):
+            if c not in seen:
+                seen.append(c)
+        for corp in seen[:4]:
+            pop = _dart_get(f"https://dart.fss.or.kr/dsae001/selectPopup.ax?selectKey={corp}")
+            if not pop:
+                continue
+            t = _dart_text(pop)
+            m_code = re.search(r"종목코드\s*([0-9A-Z]{6})", t)
+            if not m_code or m_code.group(1) != code:
+                continue
+            m_biz = re.search(r"사업자\s*등록번호\s*([0-9]{3}-[0-9]{2}-[0-9]{5})", t)
+            return {"biz_no": m_biz.group(1) if m_biz else None, "corp_code": corp}
+    return {"biz_no": None, "corp_code": None}
+
+
 def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다."""
     reports: List[Dict[str, Any]] = []
@@ -1826,7 +1887,7 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             "div_yield": s.get("div_yield"), "eps": s.get("eps"), "bps": s.get("bps"),
             "high52": s.get("high52"), "low52": s.get("low52"),
             "biz_no": None,
-            "biz_no_note": ("사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인"
+            "biz_no_note": ("사업자등록번호를 확인하지 못했습니다 — DART 사업보고서 표지에서 확인"
                             if kr else "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)"),
             "asof": s.get("asof"),
             "links": {
@@ -1838,6 +1899,13 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
                 "sec": None if kr else f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={code}&type=10-K",
             },
         }
+        if kr:
+            dart = dart_biz_no(s.get("name") or "", code)
+            if dart.get("biz_no"):
+                rep["biz_no"] = dart["biz_no"]
+                rep["biz_no_note"] = "금융감독원 DART 기업개황 기준 (" + dart["biz_no"] + ")"
+            if dart.get("corp_code"):
+                rep["dart_corp_code"] = dart["corp_code"]
         fin_annual = naver_finance(code, "annual")
         fin_quarter = naver_finance(code, "quarter")
         if fin_annual:

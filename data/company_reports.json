@@ -1,1 +1,4702 @@
-{"generated_at":"2026-12-01T08:03:26+09:00","count":28,"reports":[{"code":"005930","name":"삼성전자","market":"KR","sector":"반도체","currency":"KRW","price":191700.0,"change_pct":0.0,"market_cap":1120731600000000.0,"per":6.03,"pbr":2.06,"div_yield":3.09,"eps":31809.0,"bps":92903.0,"high52":380000.0,"low52":100800.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90","naver":"https://finance.naver.com/item/main.naver?code=005930","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=005930","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":2589355.0,"op_income":65670.0,"net_income":154871.0,"op_margin":2.54,"net_margin":5.98,"roe":4.15,"debt_ratio":25.36,"eps":2131.0,"bps":52002.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":3008709.0,"op_income":327260.0,"net_income":344514.0,"op_margin":10.88,"net_margin":11.45,"roe":9.03,"debt_ratio":27.93,"eps":4950.0,"bps":57981.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":3336059.0,"op_income":436011.0,"net_income":452068.0,"op_margin":13.07,"net_margin":13.55,"roe":10.85,"debt_ratio":29.94,"eps":6564.0,"bps":63997.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":1952532.0,"op_income":1074405.0,"net_income":751361.0,"op_margin":55.03,"net_margin":38.48,"roe":42.26,"debt_ratio":28.94,"eps":11312.0,"bps":92903.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":2200556.0,"op_income":1290393.0,"net_income":1003778.0,"op_margin":58.64,"net_margin":45.62,"roe":null,"debt_ratio":null,"eps":15215.0,"bps":108332.0}],"unit":"억원","currency":"KRW"},"roe":10.85,"disclosures":[{"title":"삼성전자(주) 기타 경영사항(자율공시)","datetime":"2026-11-27T16:59:43","author":"KOSCOM","id":206334950},{"title":"삼성전자(주) 기타 경영사항(자율공시)","datetime":"2026-11-27T16:59:34","author":"KOSCOM","id":206334947},{"title":"삼성전자(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-11-25T11:59:22","author":"KOSCOM","id":201324386},{"title":"삼성전자(주) 기업설명회(IR) 개최(안내공시)","datetime":"2026-11-13T15:36:59","author":"KOSCOM","id":190534855},{"title":"삼성전자(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-11-06T06:50:25","author":"KOSCOM","id":182029604}],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":184475.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":169000.0,"basis":["20일 저점","60일 저점","볼린저 하단"],"label":"20일 저점 · 60일 저점 · 볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":193900.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":209000.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":156352.87,"label":"20일 저점 - ATR14","basis":["20일 저점 169000.0 아래로 이탈 시 추세 훼손","ATR14 12647.13"],"kind":"손절·리스크 관리선"},"atr14":12647.13,"risk_reward":0.06}}},{"code":"000660","name":"SK하이닉스","market":"KR","sector":"반도체","currency":"KRW","price":1237000.0,"change_pct":0.0,"market_cap":874310500000000.0,"per":4.73,"pbr":2.85,"div_yield":1.83,"eps":261625.0,"bps":433826.0,"high52":3002000.0,"low52":525000.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=SK%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4","naver":"https://finance.naver.com/item/main.naver?code=000660","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=000660","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":327657.0,"op_income":-77303.0,"net_income":-91375.0,"op_margin":-23.59,"net_margin":-27.89,"roe":-15.61,"debt_ratio":87.52,"eps":-12517.0,"bps":77752.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":661930.0,"op_income":234673.0,"net_income":197969.0,"op_margin":35.45,"net_margin":29.91,"roe":31.06,"debt_ratio":62.15,"eps":27182.0,"bps":107256.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":971467.0,"op_income":472063.0,"net_income":429479.0,"op_margin":48.59,"net_margin":44.21,"roe":44.15,"debt_ratio":45.95,"eps":58955.0,"bps":171751.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":1046155.0,"op_income":833338.0,"net_income":397756.0,"op_margin":79.66,"net_margin":38.02,"roe":92.49,"debt_ratio":26.76,"eps":54307.0,"bps":433826.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":1273899.0,"op_income":1028182.0,"net_income":766106.0,"op_margin":80.71,"net_margin":60.14,"roe":null,"debt_ratio":null,"eps":110388.0,"bps":552183.0}],"unit":"억원","currency":"KRW"},"roe":44.15,"disclosures":[{"title":"에스케이하이닉스(주) 풍문 또는 보도에 대한 해명(미확정)","datetime":"2026-11-27T17:38:08","author":"KOSCOM","id":206411771},{"title":"에스케이하이닉스(주) 중간(분기)배당락 기준가격 안내","datetime":"2026-11-26T15:51:41","author":"KOSCOM","id":203667411},{"title":"에스케이하이닉스(주) 기업가치 제고 계획(자율공시)","datetime":"2026-11-25T17:49:23","author":"KOSCOM","id":201750026},{"title":"에스케이하이닉스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-11-25T11:53:52","author":"KOSCOM","id":201317485},{"title":"에스케이하이닉스(주) 주식선물ㆍ주식옵션 3단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-24T09:05:06","author":"KOSCOM","id":199746171}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":1180800.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":1129500.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":1304500.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":1378321.24,"basis":["볼린저 상단"],"label":"볼린저 상단","kind":"목표·차익실현 2차"},"stop":{"price":921799.78,"label":"20일 저점 - ATR14","basis":["20일 저점 1022000.0 아래로 이탈 시 추세 훼손","ATR14 100200.22"],"kind":"손절·리스크 관리선"},"atr14":100200.22,"risk_reward":0.21}}},{"code":"005380","name":"현대차","market":"KR","sector":"자동차","currency":"KRW","price":282000.0,"change_pct":0.0,"market_cap":57377600000000.0,"per":9.85,"pbr":0.64,"div_yield":3.55,"eps":28621.0,"bps":443872.0,"high52":787000.0,"low52":240500.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%ED%98%84%EB%8C%80%EC%B0%A8","naver":"https://finance.naver.com/item/main.naver?code=005380","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=005380","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":1626636.0,"op_income":151269.0,"net_income":122723.0,"op_margin":9.3,"net_margin":7.54,"roe":13.68,"debt_ratio":177.44,"eps":43589.0,"bps":351861.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":1752312.0,"op_income":142396.0,"net_income":132299.0,"op_margin":8.13,"net_margin":7.55,"roe":12.43,"debt_ratio":182.52,"eps":46042.0,"bps":413568.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":1862545.0,"op_income":114679.0,"net_income":103648.0,"op_margin":6.16,"net_margin":5.56,"roe":8.41,"debt_ratio":188.95,"eps":35331.0,"bps":439541.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":451102.0,"op_income":26772.0,"net_income":19317.0,"op_margin":5.93,"net_margin":4.28,"roe":6.61,"debt_ratio":183.71,"eps":6443.0,"bps":443872.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":484729.0,"op_income":24462.0,"net_income":22069.0,"op_margin":5.05,"net_margin":4.55,"roe":null,"debt_ratio":null,"eps":7958.0,"bps":465633.0}],"unit":"억원","currency":"KRW"},"roe":8.41,"disclosures":[{"title":"현대자동차(주) 대표이사(대표집행임원) 변경(안내공시)","datetime":"2026-11-30T11:00:10","author":"KOSCOM","id":207630551},{"title":"현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차3우B)","datetime":"2026-11-26T15:51:04","author":"KOSCOM","id":203665789},{"title":"현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차2우B)","datetime":"2026-11-26T15:50:58","author":"KOSCOM","id":203665788},{"title":"현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차우)","datetime":"2026-11-26T15:50:52","author":"KOSCOM","id":203665786},{"title":"현대자동차(주) 중간(분기)배당락 기준가격 안내","datetime":"2026-11-26T15:50:44","author":"KOSCOM","id":203665785}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 수축(스퀴즈)","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":275000.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":270250.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":290767.07,"basis":["볼린저 상단"],"label":"볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":308000.0,"basis":["20일 고점"],"label":"20일 고점","kind":"목표·차익실현 2차"},"stop":{"price":225622.56,"label":"20일 저점 - ATR14","basis":["20일 저점 240500.0 아래로 이탈 시 추세 훼손","ATR14 14877.44"],"kind":"손절·리스크 관리선"},"atr14":14877.44,"risk_reward":0.16}}},{"code":"000270","name":"기아","market":"KR","sector":"자동차","currency":"KRW","price":99000.0,"change_pct":0.0,"market_cap":38650900000000.0,"per":5.59,"pbr":0.62,"div_yield":6.87,"eps":17708.0,"bps":160222.0,"high52":212500.0,"low52":83800.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EA%B8%B0%EC%95%84","naver":"https://finance.naver.com/item/main.naver?code=000270","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=000270","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":998084.0,"op_income":116079.0,"net_income":87778.0,"op_margin":11.63,"net_margin":8.79,"roe":20.44,"debt_ratio":73.18,"eps":21770.0,"bps":117495.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":1074488.0,"op_income":126671.0,"net_income":97750.0,"op_margin":11.79,"net_margin":9.1,"roe":19.09,"debt_ratio":66.11,"eps":24413.0,"bps":141812.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":1141409.0,"op_income":90781.0,"net_income":75542.0,"op_margin":7.95,"net_margin":6.62,"roe":12.92,"debt_ratio":61.76,"eps":19111.0,"bps":157456.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":315974.0,"op_income":18183.0,"net_income":12855.0,"op_margin":5.75,"net_margin":4.07,"roe":11.44,"debt_ratio":59.94,"eps":3296.0,"bps":160222.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":308019.0,"op_income":18457.0,"net_income":15557.0,"op_margin":5.99,"net_margin":5.05,"roe":null,"debt_ratio":null,"eps":3864.0,"bps":170354.0}],"unit":"억원","currency":"KRW"},"roe":12.92,"disclosures":[{"title":"기아(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-24T12:58:54","author":"KOSCOM","id":199920434},{"title":"기아(주) 기업설명회(IR) 개최(안내공시)","datetime":"2026-11-23T13:24:26","author":"KOSCOM","id":198971222},{"title":"기아(주) 기업설명회(IR) 개최(안내공시)","datetime":"2026-11-09T06:51:21","author":"KOSCOM","id":184116120},{"title":"기아(주) 기업설명회(IR) 개최(안내공시)","datetime":"2026-11-09T06:51:20","author":"KOSCOM","id":184114546},{"title":"기아(주) 영업(잠정)실적(공정공시)","datetime":"2026-11-02T06:51:30","author":"KOSCOM","id":176272723}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"상단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":96900.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":94690.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":101594.17,"basis":["볼린저 상단","20일 고점"],"label":"볼린저 상단 · 20일 고점","kind":"목표·차익실현 1차"},"target2":{"price":108101.67,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 2차"},"stop":{"price":79198.3,"label":"20일 저점 - ATR14","basis":["20일 저점 83800.0 아래로 이탈 시 추세 훼손","ATR14 4601.7"],"kind":"손절·리스크 관리선"},"atr14":4601.7,"risk_reward":0.13}}},{"code":"105560","name":"KB금융","market":"KR","sector":"금융","currency":"KRW","price":145400.0,"change_pct":0.0,"market_cap":51571600000000.0,"per":8.68,"pbr":0.84,"div_yield":3.49,"eps":16744.0,"bps":172316.0,"high52":195900.0,"low52":121400.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=KB%EA%B8%88%EC%9C%B5","naver":"https://finance.naver.com/item/main.naver?code=105560","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=105560","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":775064.0,"op_income":63850.0,"net_income":45263.0,"op_margin":8.24,"net_margin":5.84,"roe":8.39,"debt_ratio":1120.62,"eps":11349.0,"bps":149718.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":850764.0,"op_income":80453.0,"net_income":50286.0,"op_margin":9.46,"net_margin":5.91,"roe":8.86,"debt_ratio":1166.98,"eps":12705.0,"bps":154949.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":812307.0,"op_income":85177.0,"net_income":58407.0,"op_margin":10.49,"net_margin":7.19,"roe":9.98,"debt_ratio":1211.73,"eps":15116.0,"bps":164669.0}],"quarter":[{"label":"2026.06","key":"202606","consensus":false,"revenue":317418.0,"op_income":27125.0,"net_income":20105.0,"op_margin":8.55,"net_margin":6.33,"roe":10.47,"debt_ratio":1282.56,"eps":5481.0,"bps":172316.0},{"label":"2026.09","key":"202609","consensus":true,"revenue":null,"op_income":25429.0,"net_income":18520.0,"op_margin":null,"net_margin":null,"roe":null,"debt_ratio":null,"eps":5173.0,"bps":null}],"unit":"억원","currency":"KRW"},"roe":9.98,"disclosures":[{"title":"(주)KB금융지주 (정정)상각형 조건부자본증권 발행결정(자회사의 주요경영사항)","datetime":"2026-11-23T09:02:20","author":"KOSCOM","id":198793867},{"title":"(주)KB금융지주 대표이사(대표집행임원) 변경(안내공시)","datetime":"2026-11-20T16:05:31","author":"KOSCOM","id":197719548},{"title":"(주)KB금융지주 임시주주총회 결과","datetime":"2026-11-20T16:02:07","author":"KOSCOM","id":197715098},{"title":"(주)KB금융지주 (정정)상각형 조건부자본증권 발행결정(자회사의 주요경영사항)","datetime":"2026-11-17T11:11:14","author":"KOSCOM","id":192747321},{"title":"(주)KB금융지주 (정정)연결재무제표기준영업(잠정)실적(공정공시)(자회사의 주요경영사항)","datetime":"2026-11-11T06:52:12","author":"KOSCOM","id":186383442}],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":0,"neutral":4,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"하단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래","bias":"neutral"}},"levels":{"entry1":{"price":142539.85,"basis":["볼린저 하단","20일 저점","60일 저점"],"label":"볼린저 하단 · 20일 저점 · 60일 저점","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":121400.0,"basis":["52주 저점"],"label":"52주 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":151880.0,"basis":["20일선","볼린저 중심","일목 전환선","일목 기준선"],"label":"20일선 · 볼린저 중심 · 일목 전환선 · 일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":161220.15,"basis":["볼린저 상단","60일선"],"label":"볼린저 상단 · 60일선","kind":"목표·차익실현 2차"},"stop":{"price":136250.19,"label":"20일 저점 - ATR14","basis":["20일 저점 142300.0 아래로 이탈 시 추세 훼손","ATR14 6049.81"],"kind":"손절·리스크 관리선"},"atr14":6049.81,"risk_reward":0.71}}},{"code":"035420","name":"NAVER","market":"KR","sector":"인터넷","currency":"KRW","price":164200.0,"change_pct":0.0,"market_cap":26056100000000.0,"per":15.11,"pbr":0.89,"div_yield":1.6,"eps":10869.0,"bps":183891.0,"high52":308500.0,"low52":144900.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=NAVER","naver":"https://finance.naver.com/item/main.naver?code=035420","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=035420","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":96706.0,"op_income":14888.0,"net_income":9850.0,"op_margin":15.39,"net_margin":10.19,"roe":4.41,"debt_ratio":47.45,"eps":6180.0,"bps":154077.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":107377.0,"op_income":19793.0,"net_income":19320.0,"op_margin":18.43,"net_margin":17.99,"roe":7.9,"debt_ratio":41.36,"eps":11913.0,"bps":170953.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":120350.0,"op_income":22081.0,"net_income":18187.0,"op_margin":18.35,"net_margin":15.11,"roe":7.36,"debt_ratio":41.9,"eps":12376.0,"bps":184396.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":34724.0,"op_income":4513.0,"net_income":4025.0,"op_margin":13.0,"net_margin":11.59,"roe":6.19,"debt_ratio":43.74,"eps":2597.0,"bps":183891.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":35792.0,"op_income":4790.0,"net_income":3661.0,"op_margin":13.38,"net_margin":10.23,"roe":null,"debt_ratio":null,"eps":2371.0,"bps":190905.0}],"unit":"억원","currency":"KRW"},"roe":7.36,"disclosures":[{"title":"네이버(주) 추가상장(유상증자(제3자배정))","datetime":"2026-11-26T16:28:33","author":"KOSCOM","id":203728426},{"title":"네이버(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-11-23T10:07:49","author":"KOSCOM","id":198836173},{"title":"네이버(주) 영업(잠정)실적(공정공시)","datetime":"2026-11-12T08:05:33","author":"KOSCOM","id":187571842},{"title":"네이버(주) 연결재무제표기준영업(잠정)실적(공정공시)","datetime":"2026-11-12T08:05:28","author":"KOSCOM","id":187571841},{"title":"네이버(주) 추가상장(주식매수선택권 행사)","datetime":"2026-11-09T06:51:57","author":"KOSCOM","id":184170883}],"tech":{"verdict":"분할 매도·차익 실현","score":-4.0,"counts":{"buy":0,"neutral":3,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":158800.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":147160.36,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":171400.0,"basis":["일목 기준선","20일선","볼린저 중심"],"label":"일목 기준선 · 20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":184881.67,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 2차"},"stop":{"price":137329.56,"label":"20일 저점 - ATR14","basis":["20일 저점 144900.0 아래로 이탈 시 추세 훼손","ATR14 7570.44"],"kind":"손절·리스크 관리선"},"atr14":7570.44,"risk_reward":0.27}}},{"code":"035720","name":"카카오","market":"KR","sector":"인터넷","currency":"KRW","price":31500.0,"change_pct":0.0,"market_cap":13954500000000.0,"per":36.63,"pbr":1.18,"div_yield":0.24,"eps":860.0,"bps":26712.0,"high52":64500.0,"low52":28300.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%B9%B4%EC%B9%B4%EC%98%A4","naver":"https://finance.naver.com/item/main.naver?code=035720","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=035720","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":75570.0,"op_income":4609.0,"net_income":-18167.0,"op_margin":6.1,"net_margin":-24.04,"roe":-10.26,"debt_ratio":81.69,"eps":-2276.0,"bps":22281.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":78640.0,"op_income":4953.0,"net_income":-1619.0,"op_margin":6.3,"net_margin":-2.06,"roe":0.56,"debt_ratio":84.85,"eps":124.0,"bps":23100.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":80991.0,"op_income":7320.0,"net_income":5180.0,"op_margin":9.04,"net_margin":6.4,"roe":4.59,"debt_ratio":82.49,"eps":1110.0,"bps":25625.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":20868.0,"op_income":2403.0,"net_income":1777.0,"op_margin":11.52,"net_margin":8.52,"roe":3.39,"debt_ratio":77.31,"eps":359.0,"bps":26712.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":21557.0,"op_income":2545.0,"net_income":1259.0,"op_margin":11.81,"net_margin":5.84,"roe":null,"debt_ratio":null,"eps":338.0,"bps":27561.0}],"unit":"억원","currency":"KRW"},"roe":4.59,"disclosures":[{"title":"(주)카카오 주식 소각 결정","datetime":"2026-11-30T15:36:27","author":"KOSCOM","id":207873094},{"title":"(주)카카오 자기주식 처분 결정","datetime":"2026-11-30T15:34:04","author":"KOSCOM","id":207871183},{"title":"(주)카카오 (정정)주식 소각 결정","datetime":"2026-11-27T15:26:13","author":"KOSCOM","id":206158007},{"title":"(주)카카오 소송등의제기ㆍ신청(일정금액 이상의 청구)","datetime":"2026-11-23T07:43:09","author":"KOSCOM","id":198748471},{"title":"(주)카카오 (정정)주식선물ㆍ옵션투자유의안내(회사분할에 따른 주식선물·옵션 시장조치 일정 변경 안내)","datetime":"2026-11-05T06:52:41","author":"KOSCOM","id":180676335}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":31192.5,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":30800.0,"basis":["일목 기준선","일목 전환선"],"label":"일목 기준선 · 일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":32245.0,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 1차"},"target2":{"price":33300.0,"basis":["20일 고점","볼린저 상단"],"label":"20일 고점 · 볼린저 상단","kind":"목표·차익실현 2차"},"stop":{"price":26976.64,"label":"20일 저점 - ATR14","basis":["20일 저점 28300.0 아래로 이탈 시 추세 훼손","ATR14 1323.36"],"kind":"손절·리스크 관리선"},"atr14":1323.36,"risk_reward":0.16}}},{"code":"068270","name":"셀트리온","market":"KR","sector":"바이오","currency":"KRW","price":221500.0,"change_pct":0.0,"market_cap":51416600000000.0,"per":39.86,"pbr":2.91,"div_yield":0.32,"eps":5557.0,"bps":76110.0,"high52":258500.0,"low52":157700.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%85%80%ED%8A%B8%EB%A6%AC%EC%98%A8","naver":"https://finance.naver.com/item/main.naver?code=068270","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=068270","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":21764.0,"op_income":6515.0,"net_income":5397.0,"op_margin":29.93,"net_margin":24.8,"roe":5.07,"debt_ratio":16.53,"eps":3187.0,"bps":70023.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":35573.0,"op_income":4920.0,"net_income":4189.0,"op_margin":13.83,"net_margin":11.77,"roe":2.46,"debt_ratio":19.77,"eps":1703.0,"bps":73962.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":41625.0,"op_income":11685.0,"net_income":10315.0,"op_margin":28.07,"net_margin":24.78,"roe":5.94,"debt_ratio":28.71,"eps":4238.0,"bps":74822.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":15755.0,"op_income":5253.0,"net_income":784.0,"op_margin":33.34,"net_margin":4.97,"roe":7.76,"debt_ratio":31.18,"eps":323.0,"bps":76110.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":16826.0,"op_income":6201.0,"net_income":5816.0,"op_margin":36.85,"net_margin":34.57,"roe":null,"debt_ratio":null,"eps":2162.0,"bps":80794.0}],"unit":"억원","currency":"KRW"},"roe":5.94,"disclosures":[{"title":"(주)셀트리온 추가상장(주식매수선택권 행사)","datetime":"2026-11-12T17:03:33","author":"KOSCOM","id":188388330},{"title":"(주)셀트리온 투자판단 관련 주요경영사항(CTP13 SC(짐펜트라) 유럽 임상 3상 시험계획 승인(Part1&2) (류마티스 관절염 환자))","datetime":"2026-11-02T06:51:09","author":"KOSCOM","id":176021699},{"title":"(주)셀트리온 (정정)연결재무제표기준영업(잠정)실적(공정공시)","datetime":"2026-10-27T06:50:12","author":"KOSCOM","id":168185180},{"title":"(주)셀트리온 자기주식 취득 결정","datetime":"2026-10-26T06:50:44","author":"KOSCOM","id":167342114},{"title":"(주)셀트리온 투자판단 관련 주요경영사항(반감기 연장 기술이 적용된 장기 지속형 항APRIL 항체 Licensein 계약 체결)","datetime":"2026-10-22T06:50:29","author":"KOSCOM","id":163644025}],"tech":{"verdict":"적극 매수 고려","score":6.0,"counts":{"buy":3,"neutral":2,"sell":0},"techniques":{"ma":{"name":"이동평균선","state":"정배열","bias":"buy"},"bb":{"name":"볼린저 밴드","state":"상단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"강세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 위·호전","bias":"buy"}},"levels":{"entry1":{"price":211000.0,"basis":["일목 전환선","20일선","볼린저 중심"],"label":"일목 전환선 · 20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":205250.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":223000.0,"basis":["20일 고점","60일 고점","볼린저 상단"],"label":"20일 고점 · 60일 고점 · 볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":239047.62,"basis":["52주 고점"],"label":"52주 고점","kind":"목표·차익실현 2차"},"stop":{"price":179618.36,"label":"20일 저점 - ATR14","basis":["20일 저점 187500.0 아래로 이탈 시 추세 훼손","ATR14 7881.64"],"kind":"손절·리스크 관리선"},"atr14":7881.64,"risk_reward":0.04}}},{"code":"207940","name":"삼성바이오로직스","market":"KR","sector":"바이오","currency":"KRW","price":1347000.0,"change_pct":0.0,"market_cap":65071700000000.0,"per":36.42,"pbr":7.19,"div_yield":null,"eps":36792.0,"bps":186350.0,"high52":1987000.0,"low52":1143000.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1%EB%B0%94%EC%9D%B4%EC%98%A4%EB%A1%9C%EC%A7%81%EC%8A%A4","naver":"https://finance.naver.com/item/main.naver?code=207940","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=207940","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":36946.0,"op_income":11137.0,"net_income":8577.0,"op_margin":30.14,"net_margin":23.21,"roe":9.12,"debt_ratio":63.23,"eps":11950.0,"bps":136967.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":34971.0,"op_income":13214.0,"net_income":10833.0,"op_margin":37.78,"net_margin":30.98,"roe":10.45,"debt_ratio":58.98,"eps":15094.0,"bps":151933.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":45570.0,"op_income":20692.0,"net_income":17844.0,"op_margin":45.41,"net_margin":39.16,"roe":19.44,"debt_ratio":48.44,"eps":26350.0,"bps":159796.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":14903.0,"op_income":6401.0,"net_income":3911.0,"op_margin":42.95,"net_margin":26.24,"roe":17.26,"debt_ratio":45.81,"eps":8378.0,"bps":186350.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":14897.0,"op_income":6527.0,"net_income":5195.0,"op_margin":43.82,"net_margin":34.88,"roe":null,"debt_ratio":null,"eps":10726.0,"bps":218447.0}],"unit":"억원","currency":"KRW"},"roe":19.44,"disclosures":[{"title":"삼성바이오로직스(주) 추가상장(유상증자(주주배정 후 실권주 일반공모))","datetime":"2026-11-25T17:02:33","author":"KOSCOM","id":201687645},{"title":"삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 발행결과(자율공시)","datetime":"2026-11-17T15:28:14","author":"KOSCOM","id":192903216},{"title":"삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 청약결과(자율공시)","datetime":"2026-11-16T08:04:40","author":"KOSCOM","id":191721504},{"title":"삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 청약결과(자율공시)","datetime":"2026-11-11T06:50:13","author":"KOSCOM","id":185970916},{"title":"삼성바이오로직스(주) (정정)타법인 주식 및 출자증권 취득결정(종속회사의 주요경영사항)","datetime":"2026-11-06T06:50:03","author":"KOSCOM","id":181928294}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":0,"neutral":5,"sell":0},"techniques":{"ma":{"name":"이동평균선","state":"단기 우위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 내부","bias":"neutral"}},"levels":{"entry1":{"price":1331500.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":1266884.56,"basis":["볼린저 하단","20일 저점"],"label":"볼린저 하단 · 20일 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":1389093.52,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 1차"},"target2":{"price":1407650.0,"basis":["20일선","볼린저 중심","120일선","일목 기준선"],"label":"20일선 · 볼린저 중심 · 120일선 · 일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":1198616.39,"label":"20일 저점 - ATR14","basis":["20일 저점 1260000.0 아래로 이탈 시 추세 훼손","ATR14 61383.61"],"kind":"손절·리스크 관리선"},"atr14":61383.61,"risk_reward":0.35}}},{"code":"012450","name":"한화에어로스페이스","market":"KR","sector":"방산","currency":"KRW","price":679000.0,"change_pct":0.0,"market_cap":35011500000000.0,"per":23.94,"pbr":3.14,"div_yield":1.03,"eps":28364.0,"bps":216471.0,"high52":1713000.0,"low52":567000.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%ED%95%9C%ED%99%94%EC%97%90%EC%96%B4%EB%A1%9C%EC%8A%A4%ED%8E%98%EC%9D%B4%EC%8A%A4","naver":"https://finance.naver.com/item/main.naver?code=012450","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=012450","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":78897.0,"op_income":5943.0,"net_income":9769.0,"op_margin":7.53,"net_margin":12.38,"roe":25.6,"debt_ratio":317.21,"eps":15886.0,"bps":68644.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":112401.0,"op_income":17319.0,"net_income":25399.0,"op_margin":15.41,"net_margin":22.6,"roe":53.94,"debt_ratio":279.06,"eps":46183.0,"bps":108084.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":267029.0,"op_income":30893.0,"net_income":22020.0,"op_margin":11.57,"net_margin":8.25,"roe":19.14,"debt_ratio":221.38,"eps":28573.0,"bps":188244.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":60539.0,"op_income":4520.0,"net_income":-367.0,"op_margin":7.47,"net_margin":-0.61,"roe":14.52,"debt_ratio":205.22,"eps":-2658.0,"bps":216471.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":99352.0,"op_income":14467.0,"net_income":8243.0,"op_margin":14.56,"net_margin":8.3,"roe":null,"debt_ratio":null,"eps":15928.0,"bps":234623.0}],"unit":"억원","currency":"KRW"},"roe":19.14,"disclosures":[{"title":"한화에어로스페이스(주) (정정)생산중단","datetime":"2026-12-01T07:48:09","author":"KOSCOM","id":208819184},{"title":"한화에어로스페이스(주) (정정)단일판매ㆍ공급계약체결","datetime":"2026-11-27T17:04:50","author":"KOSCOM","id":206344910},{"title":"한화에어로스페이스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-24T12:40:25","author":"KOSCOM","id":199906537},{"title":"한화에어로스페이스(주) 자기주식 취득 결정","datetime":"2026-11-06T06:51:05","author":"KOSCOM","id":182446560},{"title":"한화에어로스페이스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-10-30T06:50:35","author":"KOSCOM","id":173711552}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":650600.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":625000.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":683000.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":725533.04,"basis":["볼린저 상단"],"label":"볼린저 상단","kind":"목표·차익실현 2차"},"stop":{"price":524078.35,"label":"20일 저점 - ATR14","basis":["20일 저점 567000.0 아래로 이탈 시 추세 훼손","ATR14 42921.65"],"kind":"손절·리스크 관리선"},"atr14":42921.65,"risk_reward":0.03}}},{"code":"329180","name":"HD현대중공업","market":"KR","sector":"조선","currency":"KRW","price":256500.0,"change_pct":0.0,"market_cap":26922600000000.0,"per":10.75,"pbr":2.63,"div_yield":4.02,"eps":23859.0,"bps":97383.0,"high52":768000.0,"low52":231500.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=HD%ED%98%84%EB%8C%80%EC%A4%91%EA%B3%B5%EC%97%85","naver":"https://finance.naver.com/item/main.naver?code=329180","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=329180","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":119639.0,"op_income":1786.0,"net_income":247.0,"op_margin":1.49,"net_margin":0.21,"roe":0.47,"debt_ratio":229.02,"eps":278.0,"bps":58660.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":144865.0,"op_income":7052.0,"net_income":6215.0,"op_margin":4.87,"net_margin":4.29,"roe":11.39,"debt_ratio":239.93,"eps":7001.0,"bps":64259.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":175806.0,"op_income":20375.0,"net_income":14155.0,"op_margin":11.59,"net_margin":8.05,"roe":18.82,"debt_ratio":180.07,"eps":15702.0,"bps":89025.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":57536.0,"op_income":8992.0,"net_income":3543.0,"op_margin":15.63,"net_margin":6.16,"roe":29.25,"debt_ratio":173.54,"eps":3375.0,"bps":97383.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":63677.0,"op_income":10223.0,"net_income":7805.0,"op_margin":16.05,"net_margin":12.26,"roe":null,"debt_ratio":null,"eps":7876.0,"bps":107437.0}],"unit":"억원","currency":"KRW"},"roe":18.82,"disclosures":[{"title":"에이치디현대중공업(주) 영업(잠정)실적(공정공시)","datetime":"2026-11-24T15:54:28","author":"KOSCOM","id":200062996},{"title":"에이치디현대중공업(주) 대표이사(대표집행임원) 변경(안내공시)","datetime":"2026-11-23T15:02:52","author":"KOSCOM","id":199040938},{"title":"에이치디현대중공업(주) 임시주주총회 결과","datetime":"2026-11-23T14:57:26","author":"KOSCOM","id":199037304},{"title":"에이치디현대중공업(주) 단일판매ㆍ공급계약 체결(자율공시)","datetime":"2026-11-16T13:44:03","author":"KOSCOM","id":191923405},{"title":"에이치디현대중공업(주) (정정)단일판매ㆍ공급계약체결","datetime":"2026-11-12T15:35:43","author":"KOSCOM","id":188243886}],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":249500.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":235500.0,"basis":["20일 저점","60일 저점","52주 저점","볼린저 하단"],"label":"20일 저점 · 60일 저점 · 52주 저점 · 볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":259950.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":269500.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":221126.08,"label":"20일 저점 - ATR14","basis":["20일 저점 235500.0 아래로 이탈 시 추세 훼손","ATR14 14373.92"],"kind":"손절·리스크 관리선"},"atr14":14373.92,"risk_reward":0.1}}},{"code":"034020","name":"두산에너빌리티","market":"KR","sector":"기계","currency":"KRW","price":46800.0,"change_pct":0.0,"market_cap":29978300000000.0,"per":138.05,"pbr":4.02,"div_yield":null,"eps":339.0,"bps":11648.0,"high52":139200.0,"low52":38000.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EB%91%90%EC%82%B0%EC%97%90%EB%84%88%EB%B9%8C%EB%A6%AC%ED%8B%B0","naver":"https://finance.naver.com/item/main.naver?code=034020","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=034020","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":175899.0,"op_income":14673.0,"net_income":5175.0,"op_margin":8.34,"net_margin":2.94,"roe":0.78,"debt_ratio":127.28,"eps":87.0,"bps":11113.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":162331.0,"op_income":10176.0,"net_income":3947.0,"op_margin":6.27,"net_margin":2.43,"roe":1.52,"debt_ratio":125.66,"eps":174.0,"bps":11705.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":170579.0,"op_income":7627.0,"net_income":2052.0,"op_margin":4.47,"net_margin":1.2,"roe":1.11,"debt_ratio":129.1,"eps":132.0,"bps":12156.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":44494.0,"op_income":2612.0,"net_income":149.0,"op_margin":5.87,"net_margin":0.33,"roe":2.87,"debt_ratio":145.6,"eps":-21.0,"bps":11648.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":49915.0,"op_income":3099.0,"net_income":1279.0,"op_margin":6.21,"net_margin":2.56,"roe":null,"debt_ratio":null,"eps":171.0,"bps":12809.0}],"unit":"억원","currency":"KRW"},"roe":1.11,"disclosures":[{"title":"두산에너빌리티(주) 단일판매ㆍ공급계약체결","datetime":"2026-11-30T16:15:20","author":"KOSCOM","id":207911395},{"title":"두산에너빌리티(주) (정정)단일판매ㆍ공급계약체결","datetime":"2026-11-16T19:55:21","author":"KOSCOM","id":192207500},{"title":"두산에너빌리티(주) 기업설명회(IR) 개최(안내공시)","datetime":"2026-11-13T15:37:59","author":"KOSCOM","id":190536549},{"title":"두산에너빌리티(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-10T06:50:28","author":"KOSCOM","id":184823236},{"title":"두산에너빌리티(주) 풍문 또는 보도에 대한 해명(미확정)","datetime":"2026-11-06T06:52:01","author":"KOSCOM","id":182644235}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":44972.5,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":42650.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":50250.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":52204.27,"basis":["볼린저 상단"],"label":"볼린저 상단","kind":"목표·차익실현 2차"},"stop":{"price":35213.85,"label":"20일 저점 - ATR14","basis":["20일 저점 38400.0 아래로 이탈 시 추세 훼손","ATR14 3186.15"],"kind":"손절·리스크 관리선"},"atr14":3186.15,"risk_reward":0.3}}},{"code":"005490","name":"POSCO홀딩스","market":"KR","sector":"철강","currency":"KRW","price":259500.0,"change_pct":0.0,"market_cap":20563200000000.0,"per":17.79,"pbr":0.35,"div_yield":3.28,"eps":14587.0,"bps":742630.0,"high52":542000.0,"low52":239500.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=POSCO%ED%99%80%EB%94%A9%EC%8A%A4","naver":"https://finance.naver.com/item/main.naver?code=005490","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=005490","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":771272.0,"op_income":35314.0,"net_income":18459.0,"op_margin":4.58,"net_margin":2.39,"roe":3.18,"debt_ratio":69.19,"eps":20079.0,"bps":714069.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":726881.0,"op_income":21736.0,"net_income":9476.0,"op_margin":2.99,"net_margin":1.3,"roe":2.0,"debt_ratio":68.27,"eps":13073.0,"bps":732527.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":690949.0,"op_income":18271.0,"net_income":5044.0,"op_margin":2.64,"net_margin":0.73,"roe":1.18,"debt_ratio":68.64,"eps":8085.0,"bps":736969.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":191415.0,"op_income":9447.0,"net_income":3798.0,"op_margin":4.93,"net_margin":1.98,"roe":2.09,"debt_ratio":64.47,"eps":3047.0,"bps":742630.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":182413.0,"op_income":6256.0,"net_income":3366.0,"op_margin":3.43,"net_margin":1.85,"roe":null,"debt_ratio":null,"eps":3531.0,"bps":758420.0}],"unit":"억원","currency":"KRW"},"roe":1.18,"disclosures":[{"title":"포스코홀딩스(주) 중간(분기)배당락 기준가격 안내","datetime":"2026-11-26T15:51:31","author":"KOSCOM","id":203667408},{"title":"포스코홀딩스(주) 공정거래 자율준수프로그램 운영현황(안내공시)","datetime":"2026-11-23T16:56:16","author":"KOSCOM","id":199128378},{"title":"포스코홀딩스(주) 풍문 또는 보도에 대한 해명(미확정)(자회사의 주요경영사항)","datetime":"2026-11-19T11:11:11","author":"KOSCOM","id":195423282},{"title":"포스코홀딩스(주) 현금ㆍ현물 배당 결정","datetime":"2026-11-13T15:47:42","author":"KOSCOM","id":190553534},{"title":"포스코홀딩스(주) 현금ㆍ현물배당을 위한 주주명부폐쇄(기준일) 결정","datetime":"2026-11-13T15:39:56","author":"KOSCOM","id":190539940}],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":253000.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":243513.67,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":262825.0,"basis":["20일선","볼린저 중심","일목 기준선"],"label":"20일선 · 볼린저 중심 · 일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":282136.33,"basis":["볼린저 상단","20일 고점"],"label":"볼린저 상단 · 20일 고점","kind":"목표·차익실현 2차"},"stop":{"price":228680.11,"label":"20일 저점 - ATR14","basis":["20일 저점 239500.0 아래로 이탈 시 추세 훼손","ATR14 10819.89"],"kind":"손절·리스크 관리선"},"atr14":10819.89,"risk_reward":0.11}}},{"code":"006400","name":"삼성SDI","market":"KR","sector":"2차전지","currency":"KRW","price":470500.0,"change_pct":0.0,"market_cap":37915500000000.0,"per":65.53,"pbr":1.62,"div_yield":null,"eps":7180.0,"bps":291198.0,"high52":820000.0,"low52":259000.0,"biz_no":null,"biz_no_note":"사업자등록번호는 공개 API로 제공되지 않아 미표시 — DART 사업보고서 표지에서 확인","asof":"2026-11-30T09:00:00+09:00","links":{"dart":"https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1SDI","naver":"https://finance.naver.com/item/main.naver?code=006400","naver_disclosure":"https://finance.naver.com/item/news_notice.naver?code=006400","sec":null},"financials":{"annual":[{"label":"2023.12","key":"202312","consensus":false,"revenue":214368.0,"op_income":15455.0,"net_income":20660.0,"op_margin":7.21,"net_margin":9.64,"roe":11.48,"debt_ratio":70.99,"eps":27788.0,"bps":269075.0},{"label":"2024.12","key":"202412","consensus":false,"revenue":165922.0,"op_income":3633.0,"net_income":5755.0,"op_margin":2.19,"net_margin":3.47,"roe":3.13,"debt_ratio":88.24,"eps":8288.0,"bps":287318.0},{"label":"2025.12","key":"202512","consensus":false,"revenue":132667.0,"op_income":-17224.0,"net_income":-5849.0,"op_margin":-12.98,"net_margin":-4.41,"roe":-3.15,"debt_ratio":79.27,"eps":-8325.0,"bps":272485.0}],"quarter":[{"label":"2026.09","key":"202609","consensus":false,"revenue":46856.0,"op_income":4078.0,"net_income":6480.0,"op_margin":8.7,"net_margin":13.83,"roe":2.66,"debt_ratio":66.53,"eps":7304.0,"bps":291198.0},{"label":"2026.12","key":"202612","consensus":true,"revenue":47421.0,"op_income":2071.0,"net_income":2590.0,"op_margin":4.37,"net_margin":5.46,"roe":null,"debt_ratio":null,"eps":3058.0,"bps":312348.0}],"unit":"억원","currency":"KRW"},"roe":-3.15,"disclosures":[{"title":"삼성SDI(주) 주식 소각 결정","datetime":"2026-11-26T10:46:57","author":"KOSCOM","id":203191841},{"title":"삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-24T09:54:37","author":"KOSCOM","id":199780843},{"title":"삼성SDI(주) (정정)연결재무제표기준영업(잠정)실적(공정공시)","datetime":"2026-11-16T16:23:45","author":"KOSCOM","id":192030278},{"title":"삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)","datetime":"2026-11-10T06:51:10","author":"KOSCOM","id":185003538},{"title":"삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)","datetime":"2026-11-09T06:51:01","author":"KOSCOM","id":184068311}],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":454450.0,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":425500.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":471750.0,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":492791.67,"basis":["120일선"],"label":"120일선","kind":"목표·차익실현 2차"},"stop":{"price":344350.13,"label":"20일 저점 - ATR14","basis":["20일 저점 380500.0 아래로 이탈 시 추세 훼손","ATR14 36149.87"],"kind":"손절·리스크 관리선"},"atr14":36149.87,"risk_reward":0.01}}},{"code":"NVDA","name":"NVIDIA","market":"US","sector":"반도체","currency":"USD","price":152.55,"change_pct":1.37,"market_cap":3683624943616,"per":16.26,"pbr":13.79,"div_yield":0.66,"eps":9.38,"bps":null,"high52":243.37,"low52":124.5,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/NVDA/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=NVDA&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":148.0,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":125.96,"basis":["볼린저 하단","20일 저점","60일 저점","52주 저점"],"label":"볼린저 하단 · 20일 저점 · 60일 저점 · 52주 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":166.71,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":172.25,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":112.05,"label":"20일 저점 - ATR14","basis":["20일 저점 124.5 아래로 이탈 시 추세 훼손","ATR14 12.45"],"kind":"손절·리스크 관리선"},"atr14":12.45,"risk_reward":0.35}}},{"code":"AAPL","name":"Apple","market":"US","sector":"하드웨어","currency":"USD","price":354.0,"change_pct":-1.27,"market_cap":5144392499200,"per":39.12,"pbr":45.9,"div_yield":0.3,"eps":9.05,"bps":null,"high52":360.83,"low52":243.42,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/AAPL/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AAPL&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"분할 매수 우위","score":4.0,"counts":{"buy":2,"neutral":3,"sell":0},"techniques":{"ma":{"name":"이동평균선","state":"정배열","bias":"buy"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"neutral"},"rsi":{"name":"RSI","state":"강세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 위·호전","bias":"buy"}},"levels":{"entry1":{"price":350.03,"basis":["일목 전환선","20일선","볼린저 중심"],"label":"일목 전환선 · 20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":343.08,"basis":["일목 기준선","60일선"],"label":"일목 기준선 · 60일선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":360.83,"basis":["20일 고점","60일 고점","52주 고점","볼린저 상단"],"label":"20일 고점 · 60일 고점 · 52주 고점 · 볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":368.99,"label":"1차 목표 + ATR14","basis":["상위 저항 부재 — 변동성 기준 확장"],"kind":"목표·차익실현 2차"},"stop":{"price":317.17,"label":"20일 저점 - ATR14","basis":["20일 저점 325.33 아래로 이탈 시 추세 훼손","ATR14 8.16"],"kind":"손절·리스크 관리선"},"atr14":8.16,"risk_reward":0.19}}},{"code":"MSFT","name":"Microsoft","market":"US","sector":"소프트웨어","currency":"USD","price":487.2,"change_pct":-1.15,"market_cap":3618042019840,"per":25.43,"pbr":7.69,"div_yield":0.8,"eps":19.16,"bps":null,"high52":559.15,"low52":349.2,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/MSFT/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=MSFT&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":0,"neutral":4,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"하단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":477.39,"basis":["20일 저점","60일 저점","볼린저 하단","120일선"],"label":"20일 저점 · 60일 저점 · 볼린저 하단 · 120일선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":349.2,"basis":["52주 저점"],"label":"52주 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":501.94,"basis":["일목 전환선"],"label":"일목 전환선","kind":"목표·차익실현 1차"},"target2":{"price":513.54,"basis":["20일선","볼린저 중심","60일선","일목 기준선"],"label":"20일선 · 볼린저 중심 · 60일선 · 일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":461.34,"label":"20일 저점 - ATR14","basis":["20일 저점 477.39 아래로 이탈 시 추세 훼손","ATR14 16.05"],"kind":"손절·리스크 관리선"},"atr14":16.05,"risk_reward":0.57}}},{"code":"TSLA","name":"Tesla","market":"US","sector":"자동차","currency":"USD","price":413.73,"change_pct":3.43,"market_cap":1635374596096,"per":454.65,"pbr":18.32,"div_yield":0.0,"eps":0.91,"bps":null,"high52":498.83,"low52":297.38,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/TSLA/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=TSLA&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"적극 매수 고려","score":6.0,"counts":{"buy":3,"neutral":2,"sell":0},"techniques":{"ma":{"name":"이동평균선","state":"정배열","bias":"buy"},"bb":{"name":"볼린저 밴드","state":"상단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"강세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 위·호전","bias":"buy"}},"levels":{"entry1":{"price":382.68,"basis":["20일선","볼린저 중심","일목 전환선"],"label":"20일선 · 볼린저 중심 · 일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":377.57,"basis":["일목 전환선","일목 기준선","60일선"],"label":"일목 전환선 · 일목 기준선 · 60일선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":417.0,"basis":["20일 고점","60일 고점","볼린저 상단"],"label":"20일 고점 · 60일 고점 · 볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":498.83,"basis":["52주 고점"],"label":"52주 고점","kind":"목표·차익실현 2차"},"stop":{"price":318.66,"label":"20일 저점 - ATR14","basis":["20일 저점 338.15 아래로 이탈 시 추세 훼손","ATR14 19.49"],"kind":"손절·리스크 관리선"},"atr14":19.49,"risk_reward":0.03}}},{"code":"AVGO","name":"Broadcom","market":"US","sector":"반도체","currency":"USD","price":324.3,"change_pct":3.83,"market_cap":1548088115200,"per":41.42,"pbr":15.53,"div_yield":0.83,"eps":7.83,"bps":null,"high52":495.0,"low52":278.0,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/AVGO/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AVGO&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"분할 매도·차익 실현","score":-4.0,"counts":{"buy":0,"neutral":3,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":323.63,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":284.75,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":325.27,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":341.69,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 2차"},"stop":{"price":258.72,"label":"20일 저점 - ATR14","basis":["20일 저점 278.0 아래로 이탈 시 추세 훼손","ATR14 19.28"],"kind":"손절·리스크 관리선"},"atr14":19.28,"risk_reward":0.01}}},{"code":"PLTR","name":"Palantir","market":"US","sector":"소프트웨어","currency":"USD","price":168.39,"change_pct":-2.2,"market_cap":405735309312,"per":118.58,"pbr":36.13,"div_yield":0.0,"eps":1.42,"bps":null,"high52":212.94,"low52":106.37,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/PLTR/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=PLTR&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":164.31,"basis":["20일선","볼린저 중심","120일선"],"label":"20일선 · 볼린저 중심 · 120일선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":158.22,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":172.06,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":180.58,"basis":["60일선","볼린저 상단"],"label":"60일선 · 볼린저 상단","kind":"목표·차익실현 2차"},"stop":{"price":132.86,"label":"20일 저점 - ATR14","basis":["20일 저점 142.28 아래로 이탈 시 추세 훼손","ATR14 9.42"],"kind":"손절·리스크 관리선"},"atr14":9.42,"risk_reward":0.1}}},{"code":"GOOGL","name":"Alphabet","market":"US","sector":"인터넷","currency":"USD","price":295.16,"change_pct":7.35,"market_cap":3628696862720,"per":15.31,"pbr":5.5,"div_yield":0.32,"eps":19.28,"bps":null,"high52":408.61,"low52":262.73,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/GOOGL/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=GOOGL&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"상단 근접","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":283.37,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":279.24,"basis":["일목 전환선"],"label":"일목 전환선","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":299.99,"basis":["볼린저 상단"],"label":"볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":304.97,"basis":["20일 고점"],"label":"20일 고점","kind":"목표·차익실현 2차"},"stop":{"price":250.39,"label":"20일 저점 - ATR14","basis":["20일 저점 262.73 아래로 이탈 시 추세 훼손","ATR14 12.34"],"kind":"손절·리스크 관리선"},"atr14":12.34,"risk_reward":0.11}}},{"code":"AMZN","name":"Amazon","market":"US","sector":"커머스","currency":"USD","price":258.74,"change_pct":1.82,"market_cap":2797791084544,"per":20.92,"pbr":4.56,"div_yield":0.0,"eps":12.37,"bps":null,"high52":287.2,"low52":196.0,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/AMZN/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AMZN&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":2.0,"counts":{"buy":1,"neutral":4,"sell":0},"techniques":{"ma":{"name":"이동평균선","state":"정배열","bias":"buy"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 내부","bias":"neutral"}},"levels":{"entry1":{"price":254.98,"basis":["일목 전환선","60일선","120일선","일목 기준선"],"label":"일목 전환선 · 60일선 · 120일선 · 일목 기준선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":243.1,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":274.15,"basis":["볼린저 상단","20일 고점","60일 고점"],"label":"볼린저 상단 · 20일 고점 · 60일 고점","kind":"목표·차익실현 1차"},"target2":{"price":287.2,"basis":["52주 고점"],"label":"52주 고점","kind":"목표·차익실현 2차"},"stop":{"price":225.73,"label":"20일 저점 - ATR14","basis":["20일 저점 235.96 아래로 이탈 시 추세 훼손","ATR14 10.23"],"kind":"손절·리스크 관리선"},"atr14":10.23,"risk_reward":0.47}}},{"code":"META","name":"Meta Platforms","market":"US","sector":"인터넷","currency":"USD","price":633.47,"change_pct":0.72,"market_cap":1619302023168,"per":21.61,"pbr":5.94,"div_yield":0.33,"eps":29.31,"bps":null,"high52":779.82,"low52":520.26,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/META/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=META&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":0.0,"counts":{"buy":1,"neutral":3,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":629.15,"basis":["120일선"],"label":"120일선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":616.41,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":648.45,"basis":["20일 고점","볼린저 상단"],"label":"20일 고점 · 볼린저 상단","kind":"목표·차익실현 1차"},"target2":{"price":667.81,"basis":["60일선"],"label":"60일선","kind":"목표·차익실현 2차"},"stop":{"price":533.61,"label":"20일 저점 - ATR14","basis":["20일 저점 558.68 아래로 이탈 시 추세 훼손","ATR14 25.07"],"kind":"손절·리스크 관리선"},"atr14":25.07,"risk_reward":0.15}}},{"code":"AMD","name":"AMD","market":"US","sector":"반도체","currency":"USD","price":427.78,"change_pct":0.76,"market_cap":708003954688,"per":91.41,"pbr":10.26,"div_yield":0.0,"eps":4.68,"bps":null,"high52":658.52,"low52":188.22,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/AMD/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AMD&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":0,"neutral":4,"sell":1},"techniques":{"ma":{"name":"이동평균선","state":"단기 열위(혼조)","bias":"neutral"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":376.76,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":370.4,"basis":["20일 저점","60일 저점"],"label":"20일 저점 · 60일 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":462.71,"basis":["일목 전환선"],"label":"일목 전환선","kind":"목표·차익실현 1차"},"target2":{"price":478.28,"basis":["20일선","볼린저 중심","일목 기준선"],"label":"20일선 · 볼린저 중심 · 일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":327.5,"label":"20일 저점 - ATR14","basis":["20일 저점 370.4 아래로 이탈 시 추세 훼손","ATR14 42.9"],"kind":"손절·리스크 관리선"},"atr14":42.9,"risk_reward":0.35}}},{"code":"TSM","name":"TSMC","market":"US","sector":"반도체","currency":"USD","price":365.37,"change_pct":3.4,"market_cap":1894981566464,"per":22.94,"pbr":70.18,"div_yield":1.07,"eps":15.93,"bps":null,"high52":487.47,"low52":275.08,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/TSM/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=TSM&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"분할 매도·차익 실현","score":-4.0,"counts":{"buy":0,"neutral":3,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":352.69,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":323.68,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":373.54,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":379.68,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":296.64,"label":"20일 저점 - ATR14","basis":["20일 저점 318.48 아래로 이탈 시 추세 훼손","ATR14 21.84"],"kind":"손절·리스크 관리선"},"atr14":21.84,"risk_reward":0.12}}},{"code":"MU","name":"Micron","market":"US","sector":"반도체","currency":"USD","price":690.46,"change_pct":6.73,"market_cap":783626731520,"per":8.63,"pbr":5.64,"div_yield":0.09,"eps":79.98,"bps":null,"high52":1255.0,"low52":221.69,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/MU/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=MU&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":654.07,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":573.59,"basis":["볼린저 하단"],"label":"볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":718.72,"basis":["20일선","볼린저 중심"],"label":"20일선 · 볼린저 중심","kind":"목표·차익실현 1차"},"target2":{"price":769.07,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":481.26,"label":"20일 저점 - ATR14","basis":["20일 저점 548.13 아래로 이탈 시 추세 훼손","ATR14 66.87"],"kind":"손절·리스크 관리선"},"atr14":66.87,"risk_reward":0.14}}},{"code":"NFLX","name":"Netflix","market":"US","sector":"미디어","currency":"USD","price":61.58,"change_pct":1.07,"market_cap":252867559424,"per":17.35,"pbr":8.63,"div_yield":0.0,"eps":3.55,"bps":null,"high52":109.73,"low52":56.56,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/NFLX/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=NFLX&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"중립·관망","score":-2.0,"counts":{"buy":1,"neutral":2,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 양전","bias":"buy"},"rsi":{"name":"RSI","state":"중립","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":59.2,"basis":["일목 전환선"],"label":"일목 전환선","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":56.56,"basis":["20일 저점","60일 저점","52주 저점","볼린저 하단"],"label":"20일 저점 · 60일 저점 · 52주 저점 · 볼린저 하단","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":62.19,"basis":["일목 기준선"],"label":"일목 기준선","kind":"목표·차익실현 1차"},"target2":{"price":66.71,"basis":["볼린저 상단","20일 고점"],"label":"볼린저 상단 · 20일 고점","kind":"목표·차익실현 2차"},"stop":{"price":54.56,"label":"20일 저점 - ATR14","basis":["20일 저점 56.56 아래로 이탈 시 추세 훼손","ATR14 2.0"],"kind":"손절·리스크 관리선"},"atr14":2.0,"risk_reward":0.09}}},{"code":"JPM","name":"JPMorgan Chase","market":"US","sector":"금융","currency":"USD","price":322.31,"change_pct":-0.2,"market_cap":855929520128,"per":13.26,"pbr":2.44,"div_yield":2.04,"eps":24.31,"bps":null,"high52":366.5,"low52":279.1,"biz_no":null,"biz_no_note":"미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)","asof":"2026-11-30T23:30:00+09:00","links":{"dart":null,"naver":"https://m.stock.naver.com/worldstock/stock/JPM/total","naver_disclosure":null,"sec":"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=JPM&type=10-K"},"financials":null,"disclosures":[],"tech":{"verdict":"분할 매도·차익 실현","score":-4.0,"counts":{"buy":0,"neutral":3,"sell":2},"techniques":{"ma":{"name":"이동평균선","state":"역배열","bias":"sell"},"bb":{"name":"볼린저 밴드","state":"밴드 내부","bias":"neutral"},"macd":{"name":"MACD","state":"히스토그램 음전","bias":"neutral"},"rsi":{"name":"RSI","state":"약세권","bias":"neutral"},"ichimoku":{"name":"일목균형표","state":"구름대 아래·역전","bias":"sell"}},"levels":{"entry1":{"price":309.18,"basis":["20일 저점","60일 저점","볼린저 하단"],"label":"20일 저점 · 60일 저점 · 볼린저 하단","kind":"1차 매수 고려(직전 지지)"},"entry2":{"price":279.1,"basis":["52주 저점"],"label":"52주 저점","kind":"2차 분할 매수(보조 지지)"},"target1":{"price":323.04,"basis":["일목 전환선"],"label":"일목 전환선","kind":"목표·차익실현 1차"},"target2":{"price":331.89,"basis":["20일선","볼린저 중심","일목 기준선"],"label":"20일선 · 볼린저 중심 · 일목 기준선","kind":"목표·차익실현 2차"},"stop":{"price":301.38,"label":"20일 저점 - ATR14","basis":["20일 저점 309.18 아래로 이탈 시 추세 훼손","ATR14 7.8"],"kind":"손절·리스크 관리선"},"atr14":7.8,"risk_reward":0.03}}}],"sources":[{"name":"네이버 증권 기업실적(annual/quarter)","use":"매출·영업이익·순이익·ROE(억원)"},{"name":"네이버 증권 공시 목록","use":"최근 공시 5건"},{"name":"네이버 증권·DART 전자공시","use":"원문 바로가기 링크"}],"limits":["사업자등록번호는 네이버·DART 공개 페이지에서 기계적으로 추출할 수 없어 수록하지 않았습니다(DART OpenAPI·국세청 API는 인증키 필요).","사업자번호로 검색할 때는 DART 공시통합검색(사업자등록번호 검색) 링크를 안내합니다.","재무제표는 네이버 증권이 제공하는 최근 확정 연간·분기 값이며, 추정(컨센서스) 기간은 제외했습니다.","미국 기업의 재무제표는 네이버 해외주식 페이지에 동일 항목이 없을 수 있어 비어 있을 수 있습니다.","공시 목록은 KOSCOM 제공 네이버 증권 데이터로, 실시간 DART 원문과 지연이 있을 수 있습니다."]}
+{
+  "generated_at": "2026-12-01T08:03:26+09:00",
+  "count": 28,
+  "reports": [
+    {
+      "code": "005930",
+      "name": "삼성전자",
+      "market": "KR",
+      "sector": "반도체",
+      "currency": "KRW",
+      "price": 191700.0,
+      "change_pct": 0.0,
+      "market_cap": 1120731600000000.0,
+      "per": 6.03,
+      "pbr": 2.06,
+      "div_yield": 3.09,
+      "eps": 31809.0,
+      "bps": 92903.0,
+      "high52": 380000.0,
+      "low52": 100800.0,
+      "biz_no": "124-81-00998",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (124-81-00998)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1%EC%A0%84%EC%9E%90",
+        "naver": "https://finance.naver.com/item/main.naver?code=005930",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=005930",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 2589355.0,
+            "op_income": 65670.0,
+            "net_income": 154871.0,
+            "op_margin": 2.54,
+            "net_margin": 5.98,
+            "roe": 4.15,
+            "debt_ratio": 25.36,
+            "eps": 2131.0,
+            "bps": 52002.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 3008709.0,
+            "op_income": 327260.0,
+            "net_income": 344514.0,
+            "op_margin": 10.88,
+            "net_margin": 11.45,
+            "roe": 9.03,
+            "debt_ratio": 27.93,
+            "eps": 4950.0,
+            "bps": 57981.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 3336059.0,
+            "op_income": 436011.0,
+            "net_income": 452068.0,
+            "op_margin": 13.07,
+            "net_margin": 13.55,
+            "roe": 10.85,
+            "debt_ratio": 29.94,
+            "eps": 6564.0,
+            "bps": 63997.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 1952532.0,
+            "op_income": 1074405.0,
+            "net_income": 751361.0,
+            "op_margin": 55.03,
+            "net_margin": 38.48,
+            "roe": 42.26,
+            "debt_ratio": 28.94,
+            "eps": 11312.0,
+            "bps": 92903.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 2200556.0,
+            "op_income": 1290393.0,
+            "net_income": 1003778.0,
+            "op_margin": 58.64,
+            "net_margin": 45.62,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 15215.0,
+            "bps": 108332.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 10.85,
+      "disclosures": [
+        {
+          "title": "삼성전자(주) 기타 경영사항(자율공시)",
+          "datetime": "2026-11-27T16:59:43",
+          "author": "KOSCOM",
+          "id": 206334950
+        },
+        {
+          "title": "삼성전자(주) 기타 경영사항(자율공시)",
+          "datetime": "2026-11-27T16:59:34",
+          "author": "KOSCOM",
+          "id": 206334947
+        },
+        {
+          "title": "삼성전자(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-11-25T11:59:22",
+          "author": "KOSCOM",
+          "id": 201324386
+        },
+        {
+          "title": "삼성전자(주) 기업설명회(IR) 개최(안내공시)",
+          "datetime": "2026-11-13T15:36:59",
+          "author": "KOSCOM",
+          "id": 190534855
+        },
+        {
+          "title": "삼성전자(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-11-06T06:50:25",
+          "author": "KOSCOM",
+          "id": 182029604
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 184475.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 169000.0,
+            "basis": [
+              "20일 저점",
+              "60일 저점",
+              "볼린저 하단"
+            ],
+            "label": "20일 저점 · 60일 저점 · 볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 193900.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 209000.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 156352.87,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 169000.0 아래로 이탈 시 추세 훼손",
+              "ATR14 12647.13"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 12647.13,
+          "risk_reward": 0.06
+        }
+      },
+      "dart_corp_code": "00126380"
+    },
+    {
+      "code": "000660",
+      "name": "SK하이닉스",
+      "market": "KR",
+      "sector": "반도체",
+      "currency": "KRW",
+      "price": 1237000.0,
+      "change_pct": 0.0,
+      "market_cap": 874310500000000.0,
+      "per": 4.73,
+      "pbr": 2.85,
+      "div_yield": 1.83,
+      "eps": 261625.0,
+      "bps": 433826.0,
+      "high52": 3002000.0,
+      "low52": 525000.0,
+      "biz_no": "126-81-03725",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (126-81-03725)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=SK%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4",
+        "naver": "https://finance.naver.com/item/main.naver?code=000660",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=000660",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 327657.0,
+            "op_income": -77303.0,
+            "net_income": -91375.0,
+            "op_margin": -23.59,
+            "net_margin": -27.89,
+            "roe": -15.61,
+            "debt_ratio": 87.52,
+            "eps": -12517.0,
+            "bps": 77752.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 661930.0,
+            "op_income": 234673.0,
+            "net_income": 197969.0,
+            "op_margin": 35.45,
+            "net_margin": 29.91,
+            "roe": 31.06,
+            "debt_ratio": 62.15,
+            "eps": 27182.0,
+            "bps": 107256.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 971467.0,
+            "op_income": 472063.0,
+            "net_income": 429479.0,
+            "op_margin": 48.59,
+            "net_margin": 44.21,
+            "roe": 44.15,
+            "debt_ratio": 45.95,
+            "eps": 58955.0,
+            "bps": 171751.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 1046155.0,
+            "op_income": 833338.0,
+            "net_income": 397756.0,
+            "op_margin": 79.66,
+            "net_margin": 38.02,
+            "roe": 92.49,
+            "debt_ratio": 26.76,
+            "eps": 54307.0,
+            "bps": 433826.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 1273899.0,
+            "op_income": 1028182.0,
+            "net_income": 766106.0,
+            "op_margin": 80.71,
+            "net_margin": 60.14,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 110388.0,
+            "bps": 552183.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 44.15,
+      "disclosures": [
+        {
+          "title": "에스케이하이닉스(주) 풍문 또는 보도에 대한 해명(미확정)",
+          "datetime": "2026-11-27T17:38:08",
+          "author": "KOSCOM",
+          "id": 206411771
+        },
+        {
+          "title": "에스케이하이닉스(주) 중간(분기)배당락 기준가격 안내",
+          "datetime": "2026-11-26T15:51:41",
+          "author": "KOSCOM",
+          "id": 203667411
+        },
+        {
+          "title": "에스케이하이닉스(주) 기업가치 제고 계획(자율공시)",
+          "datetime": "2026-11-25T17:49:23",
+          "author": "KOSCOM",
+          "id": 201750026
+        },
+        {
+          "title": "에스케이하이닉스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-11-25T11:53:52",
+          "author": "KOSCOM",
+          "id": 201317485
+        },
+        {
+          "title": "에스케이하이닉스(주) 주식선물ㆍ주식옵션 3단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-24T09:05:06",
+          "author": "KOSCOM",
+          "id": 199746171
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 1180800.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 1129500.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 1304500.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 1378321.24,
+            "basis": [
+              "볼린저 상단"
+            ],
+            "label": "볼린저 상단",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 921799.78,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 1022000.0 아래로 이탈 시 추세 훼손",
+              "ATR14 100200.22"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 100200.22,
+          "risk_reward": 0.21
+        }
+      },
+      "dart_corp_code": "00164779"
+    },
+    {
+      "code": "005380",
+      "name": "현대차",
+      "market": "KR",
+      "sector": "자동차",
+      "currency": "KRW",
+      "price": 282000.0,
+      "change_pct": 0.0,
+      "market_cap": 57377600000000.0,
+      "per": 9.85,
+      "pbr": 0.64,
+      "div_yield": 3.55,
+      "eps": 28621.0,
+      "bps": 443872.0,
+      "high52": 787000.0,
+      "low52": 240500.0,
+      "biz_no": "101-81-09147",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (101-81-09147)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%ED%98%84%EB%8C%80%EC%B0%A8",
+        "naver": "https://finance.naver.com/item/main.naver?code=005380",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=005380",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 1626636.0,
+            "op_income": 151269.0,
+            "net_income": 122723.0,
+            "op_margin": 9.3,
+            "net_margin": 7.54,
+            "roe": 13.68,
+            "debt_ratio": 177.44,
+            "eps": 43589.0,
+            "bps": 351861.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 1752312.0,
+            "op_income": 142396.0,
+            "net_income": 132299.0,
+            "op_margin": 8.13,
+            "net_margin": 7.55,
+            "roe": 12.43,
+            "debt_ratio": 182.52,
+            "eps": 46042.0,
+            "bps": 413568.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 1862545.0,
+            "op_income": 114679.0,
+            "net_income": 103648.0,
+            "op_margin": 6.16,
+            "net_margin": 5.56,
+            "roe": 8.41,
+            "debt_ratio": 188.95,
+            "eps": 35331.0,
+            "bps": 439541.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 451102.0,
+            "op_income": 26772.0,
+            "net_income": 19317.0,
+            "op_margin": 5.93,
+            "net_margin": 4.28,
+            "roe": 6.61,
+            "debt_ratio": 183.71,
+            "eps": 6443.0,
+            "bps": 443872.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 484729.0,
+            "op_income": 24462.0,
+            "net_income": 22069.0,
+            "op_margin": 5.05,
+            "net_margin": 4.55,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 7958.0,
+            "bps": 465633.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 8.41,
+      "disclosures": [
+        {
+          "title": "현대자동차(주) 대표이사(대표집행임원) 변경(안내공시)",
+          "datetime": "2026-11-30T11:00:10",
+          "author": "KOSCOM",
+          "id": 207630551
+        },
+        {
+          "title": "현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차3우B)",
+          "datetime": "2026-11-26T15:51:04",
+          "author": "KOSCOM",
+          "id": 203665789
+        },
+        {
+          "title": "현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차2우B)",
+          "datetime": "2026-11-26T15:50:58",
+          "author": "KOSCOM",
+          "id": 203665788
+        },
+        {
+          "title": "현대자동차(주) 중간(분기)배당락 기준가격 안내(현대차우)",
+          "datetime": "2026-11-26T15:50:52",
+          "author": "KOSCOM",
+          "id": 203665786
+        },
+        {
+          "title": "현대자동차(주) 중간(분기)배당락 기준가격 안내",
+          "datetime": "2026-11-26T15:50:44",
+          "author": "KOSCOM",
+          "id": 203665785
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 수축(스퀴즈)",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 275000.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 270250.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 290767.07,
+            "basis": [
+              "볼린저 상단"
+            ],
+            "label": "볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 308000.0,
+            "basis": [
+              "20일 고점"
+            ],
+            "label": "20일 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 225622.56,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 240500.0 아래로 이탈 시 추세 훼손",
+              "ATR14 14877.44"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 14877.44,
+          "risk_reward": 0.16
+        }
+      },
+      "dart_corp_code": "00164742"
+    },
+    {
+      "code": "000270",
+      "name": "기아",
+      "market": "KR",
+      "sector": "자동차",
+      "currency": "KRW",
+      "price": 99000.0,
+      "change_pct": 0.0,
+      "market_cap": 38650900000000.0,
+      "per": 5.59,
+      "pbr": 0.62,
+      "div_yield": 6.87,
+      "eps": 17708.0,
+      "bps": 160222.0,
+      "high52": 212500.0,
+      "low52": 83800.0,
+      "biz_no": "119-81-02316",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (119-81-02316)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EA%B8%B0%EC%95%84",
+        "naver": "https://finance.naver.com/item/main.naver?code=000270",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=000270",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 998084.0,
+            "op_income": 116079.0,
+            "net_income": 87778.0,
+            "op_margin": 11.63,
+            "net_margin": 8.79,
+            "roe": 20.44,
+            "debt_ratio": 73.18,
+            "eps": 21770.0,
+            "bps": 117495.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 1074488.0,
+            "op_income": 126671.0,
+            "net_income": 97750.0,
+            "op_margin": 11.79,
+            "net_margin": 9.1,
+            "roe": 19.09,
+            "debt_ratio": 66.11,
+            "eps": 24413.0,
+            "bps": 141812.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 1141409.0,
+            "op_income": 90781.0,
+            "net_income": 75542.0,
+            "op_margin": 7.95,
+            "net_margin": 6.62,
+            "roe": 12.92,
+            "debt_ratio": 61.76,
+            "eps": 19111.0,
+            "bps": 157456.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 315974.0,
+            "op_income": 18183.0,
+            "net_income": 12855.0,
+            "op_margin": 5.75,
+            "net_margin": 4.07,
+            "roe": 11.44,
+            "debt_ratio": 59.94,
+            "eps": 3296.0,
+            "bps": 160222.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 308019.0,
+            "op_income": 18457.0,
+            "net_income": 15557.0,
+            "op_margin": 5.99,
+            "net_margin": 5.05,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 3864.0,
+            "bps": 170354.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 12.92,
+      "disclosures": [
+        {
+          "title": "기아(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-24T12:58:54",
+          "author": "KOSCOM",
+          "id": 199920434
+        },
+        {
+          "title": "기아(주) 기업설명회(IR) 개최(안내공시)",
+          "datetime": "2026-11-23T13:24:26",
+          "author": "KOSCOM",
+          "id": 198971222
+        },
+        {
+          "title": "기아(주) 기업설명회(IR) 개최(안내공시)",
+          "datetime": "2026-11-09T06:51:21",
+          "author": "KOSCOM",
+          "id": 184116120
+        },
+        {
+          "title": "기아(주) 기업설명회(IR) 개최(안내공시)",
+          "datetime": "2026-11-09T06:51:20",
+          "author": "KOSCOM",
+          "id": 184114546
+        },
+        {
+          "title": "기아(주) 영업(잠정)실적(공정공시)",
+          "datetime": "2026-11-02T06:51:30",
+          "author": "KOSCOM",
+          "id": 176272723
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "상단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 96900.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 94690.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 101594.17,
+            "basis": [
+              "볼린저 상단",
+              "20일 고점"
+            ],
+            "label": "볼린저 상단 · 20일 고점",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 108101.67,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 79198.3,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 83800.0 아래로 이탈 시 추세 훼손",
+              "ATR14 4601.7"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 4601.7,
+          "risk_reward": 0.13
+        }
+      },
+      "dart_corp_code": "00106641"
+    },
+    {
+      "code": "105560",
+      "name": "KB금융",
+      "market": "KR",
+      "sector": "금융",
+      "currency": "KRW",
+      "price": 145400.0,
+      "change_pct": 0.0,
+      "market_cap": 51571600000000.0,
+      "per": 8.68,
+      "pbr": 0.84,
+      "div_yield": 3.49,
+      "eps": 16744.0,
+      "bps": 172316.0,
+      "high52": 195900.0,
+      "low52": 121400.0,
+      "biz_no": "201-86-08254",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (201-86-08254)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=KB%EA%B8%88%EC%9C%B5",
+        "naver": "https://finance.naver.com/item/main.naver?code=105560",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=105560",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 775064.0,
+            "op_income": 63850.0,
+            "net_income": 45263.0,
+            "op_margin": 8.24,
+            "net_margin": 5.84,
+            "roe": 8.39,
+            "debt_ratio": 1120.62,
+            "eps": 11349.0,
+            "bps": 149718.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 850764.0,
+            "op_income": 80453.0,
+            "net_income": 50286.0,
+            "op_margin": 9.46,
+            "net_margin": 5.91,
+            "roe": 8.86,
+            "debt_ratio": 1166.98,
+            "eps": 12705.0,
+            "bps": 154949.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 812307.0,
+            "op_income": 85177.0,
+            "net_income": 58407.0,
+            "op_margin": 10.49,
+            "net_margin": 7.19,
+            "roe": 9.98,
+            "debt_ratio": 1211.73,
+            "eps": 15116.0,
+            "bps": 164669.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.06",
+            "key": "202606",
+            "consensus": false,
+            "revenue": 317418.0,
+            "op_income": 27125.0,
+            "net_income": 20105.0,
+            "op_margin": 8.55,
+            "net_margin": 6.33,
+            "roe": 10.47,
+            "debt_ratio": 1282.56,
+            "eps": 5481.0,
+            "bps": 172316.0
+          },
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": true,
+            "revenue": null,
+            "op_income": 25429.0,
+            "net_income": 18520.0,
+            "op_margin": null,
+            "net_margin": null,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 5173.0,
+            "bps": null
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 9.98,
+      "disclosures": [
+        {
+          "title": "(주)KB금융지주 (정정)상각형 조건부자본증권 발행결정(자회사의 주요경영사항)",
+          "datetime": "2026-11-23T09:02:20",
+          "author": "KOSCOM",
+          "id": 198793867
+        },
+        {
+          "title": "(주)KB금융지주 대표이사(대표집행임원) 변경(안내공시)",
+          "datetime": "2026-11-20T16:05:31",
+          "author": "KOSCOM",
+          "id": 197719548
+        },
+        {
+          "title": "(주)KB금융지주 임시주주총회 결과",
+          "datetime": "2026-11-20T16:02:07",
+          "author": "KOSCOM",
+          "id": 197715098
+        },
+        {
+          "title": "(주)KB금융지주 (정정)상각형 조건부자본증권 발행결정(자회사의 주요경영사항)",
+          "datetime": "2026-11-17T11:11:14",
+          "author": "KOSCOM",
+          "id": 192747321
+        },
+        {
+          "title": "(주)KB금융지주 (정정)연결재무제표기준영업(잠정)실적(공정공시)(자회사의 주요경영사항)",
+          "datetime": "2026-11-11T06:52:12",
+          "author": "KOSCOM",
+          "id": 186383442
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 4,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "하단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래",
+            "bias": "neutral"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 142539.85,
+            "basis": [
+              "볼린저 하단",
+              "20일 저점",
+              "60일 저점"
+            ],
+            "label": "볼린저 하단 · 20일 저점 · 60일 저점",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 121400.0,
+            "basis": [
+              "52주 저점"
+            ],
+            "label": "52주 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 151880.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "일목 전환선",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 일목 전환선 · 일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 161220.15,
+            "basis": [
+              "볼린저 상단",
+              "60일선"
+            ],
+            "label": "볼린저 상단 · 60일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 136250.19,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 142300.0 아래로 이탈 시 추세 훼손",
+              "ATR14 6049.81"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 6049.81,
+          "risk_reward": 0.71
+        }
+      },
+      "dart_corp_code": "00688996"
+    },
+    {
+      "code": "035420",
+      "name": "NAVER",
+      "market": "KR",
+      "sector": "인터넷",
+      "currency": "KRW",
+      "price": 164200.0,
+      "change_pct": 0.0,
+      "market_cap": 26056100000000.0,
+      "per": 15.11,
+      "pbr": 0.89,
+      "div_yield": 1.6,
+      "eps": 10869.0,
+      "bps": 183891.0,
+      "high52": 308500.0,
+      "low52": 144900.0,
+      "biz_no": "220-81-62517",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (220-81-62517)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=NAVER",
+        "naver": "https://finance.naver.com/item/main.naver?code=035420",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=035420",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 96706.0,
+            "op_income": 14888.0,
+            "net_income": 9850.0,
+            "op_margin": 15.39,
+            "net_margin": 10.19,
+            "roe": 4.41,
+            "debt_ratio": 47.45,
+            "eps": 6180.0,
+            "bps": 154077.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 107377.0,
+            "op_income": 19793.0,
+            "net_income": 19320.0,
+            "op_margin": 18.43,
+            "net_margin": 17.99,
+            "roe": 7.9,
+            "debt_ratio": 41.36,
+            "eps": 11913.0,
+            "bps": 170953.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 120350.0,
+            "op_income": 22081.0,
+            "net_income": 18187.0,
+            "op_margin": 18.35,
+            "net_margin": 15.11,
+            "roe": 7.36,
+            "debt_ratio": 41.9,
+            "eps": 12376.0,
+            "bps": 184396.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 34724.0,
+            "op_income": 4513.0,
+            "net_income": 4025.0,
+            "op_margin": 13.0,
+            "net_margin": 11.59,
+            "roe": 6.19,
+            "debt_ratio": 43.74,
+            "eps": 2597.0,
+            "bps": 183891.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 35792.0,
+            "op_income": 4790.0,
+            "net_income": 3661.0,
+            "op_margin": 13.38,
+            "net_margin": 10.23,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 2371.0,
+            "bps": 190905.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 7.36,
+      "disclosures": [
+        {
+          "title": "네이버(주) 추가상장(유상증자(제3자배정))",
+          "datetime": "2026-11-26T16:28:33",
+          "author": "KOSCOM",
+          "id": 203728426
+        },
+        {
+          "title": "네이버(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-11-23T10:07:49",
+          "author": "KOSCOM",
+          "id": 198836173
+        },
+        {
+          "title": "네이버(주) 영업(잠정)실적(공정공시)",
+          "datetime": "2026-11-12T08:05:33",
+          "author": "KOSCOM",
+          "id": 187571842
+        },
+        {
+          "title": "네이버(주) 연결재무제표기준영업(잠정)실적(공정공시)",
+          "datetime": "2026-11-12T08:05:28",
+          "author": "KOSCOM",
+          "id": 187571841
+        },
+        {
+          "title": "네이버(주) 추가상장(주식매수선택권 행사)",
+          "datetime": "2026-11-09T06:51:57",
+          "author": "KOSCOM",
+          "id": 184170883
+        }
+      ],
+      "tech": {
+        "verdict": "분할 매도·차익 실현",
+        "score": -4.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 3,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 158800.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 147160.36,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 171400.0,
+            "basis": [
+              "일목 기준선",
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "일목 기준선 · 20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 184881.67,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 137329.56,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 144900.0 아래로 이탈 시 추세 훼손",
+              "ATR14 7570.44"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 7570.44,
+          "risk_reward": 0.27
+        }
+      },
+      "dart_corp_code": "00266961"
+    },
+    {
+      "code": "035720",
+      "name": "카카오",
+      "market": "KR",
+      "sector": "인터넷",
+      "currency": "KRW",
+      "price": 31500.0,
+      "change_pct": 0.0,
+      "market_cap": 13954500000000.0,
+      "per": 36.63,
+      "pbr": 1.18,
+      "div_yield": 0.24,
+      "eps": 860.0,
+      "bps": 26712.0,
+      "high52": 64500.0,
+      "low52": 28300.0,
+      "biz_no": "120-81-47521",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (120-81-47521)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%B9%B4%EC%B9%B4%EC%98%A4",
+        "naver": "https://finance.naver.com/item/main.naver?code=035720",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=035720",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 75570.0,
+            "op_income": 4609.0,
+            "net_income": -18167.0,
+            "op_margin": 6.1,
+            "net_margin": -24.04,
+            "roe": -10.26,
+            "debt_ratio": 81.69,
+            "eps": -2276.0,
+            "bps": 22281.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 78640.0,
+            "op_income": 4953.0,
+            "net_income": -1619.0,
+            "op_margin": 6.3,
+            "net_margin": -2.06,
+            "roe": 0.56,
+            "debt_ratio": 84.85,
+            "eps": 124.0,
+            "bps": 23100.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 80991.0,
+            "op_income": 7320.0,
+            "net_income": 5180.0,
+            "op_margin": 9.04,
+            "net_margin": 6.4,
+            "roe": 4.59,
+            "debt_ratio": 82.49,
+            "eps": 1110.0,
+            "bps": 25625.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 20868.0,
+            "op_income": 2403.0,
+            "net_income": 1777.0,
+            "op_margin": 11.52,
+            "net_margin": 8.52,
+            "roe": 3.39,
+            "debt_ratio": 77.31,
+            "eps": 359.0,
+            "bps": 26712.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 21557.0,
+            "op_income": 2545.0,
+            "net_income": 1259.0,
+            "op_margin": 11.81,
+            "net_margin": 5.84,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 338.0,
+            "bps": 27561.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 4.59,
+      "disclosures": [
+        {
+          "title": "(주)카카오 주식 소각 결정",
+          "datetime": "2026-11-30T15:36:27",
+          "author": "KOSCOM",
+          "id": 207873094
+        },
+        {
+          "title": "(주)카카오 자기주식 처분 결정",
+          "datetime": "2026-11-30T15:34:04",
+          "author": "KOSCOM",
+          "id": 207871183
+        },
+        {
+          "title": "(주)카카오 (정정)주식 소각 결정",
+          "datetime": "2026-11-27T15:26:13",
+          "author": "KOSCOM",
+          "id": 206158007
+        },
+        {
+          "title": "(주)카카오 소송등의제기ㆍ신청(일정금액 이상의 청구)",
+          "datetime": "2026-11-23T07:43:09",
+          "author": "KOSCOM",
+          "id": 198748471
+        },
+        {
+          "title": "(주)카카오 (정정)주식선물ㆍ옵션투자유의안내(회사분할에 따른 주식선물·옵션 시장조치 일정 변경 안내)",
+          "datetime": "2026-11-05T06:52:41",
+          "author": "KOSCOM",
+          "id": 180676335
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 31192.5,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 30800.0,
+            "basis": [
+              "일목 기준선",
+              "일목 전환선"
+            ],
+            "label": "일목 기준선 · 일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 32245.0,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 33300.0,
+            "basis": [
+              "20일 고점",
+              "볼린저 상단"
+            ],
+            "label": "20일 고점 · 볼린저 상단",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 26976.64,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 28300.0 아래로 이탈 시 추세 훼손",
+              "ATR14 1323.36"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 1323.36,
+          "risk_reward": 0.16
+        }
+      },
+      "dart_corp_code": "00258801"
+    },
+    {
+      "code": "068270",
+      "name": "셀트리온",
+      "market": "KR",
+      "sector": "바이오",
+      "currency": "KRW",
+      "price": 221500.0,
+      "change_pct": 0.0,
+      "market_cap": 51416600000000.0,
+      "per": 39.86,
+      "pbr": 2.91,
+      "div_yield": 0.32,
+      "eps": 5557.0,
+      "bps": 76110.0,
+      "high52": 258500.0,
+      "low52": 157700.0,
+      "biz_no": "133-81-23603",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (133-81-23603)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%85%80%ED%8A%B8%EB%A6%AC%EC%98%A8",
+        "naver": "https://finance.naver.com/item/main.naver?code=068270",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=068270",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 21764.0,
+            "op_income": 6515.0,
+            "net_income": 5397.0,
+            "op_margin": 29.93,
+            "net_margin": 24.8,
+            "roe": 5.07,
+            "debt_ratio": 16.53,
+            "eps": 3187.0,
+            "bps": 70023.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 35573.0,
+            "op_income": 4920.0,
+            "net_income": 4189.0,
+            "op_margin": 13.83,
+            "net_margin": 11.77,
+            "roe": 2.46,
+            "debt_ratio": 19.77,
+            "eps": 1703.0,
+            "bps": 73962.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 41625.0,
+            "op_income": 11685.0,
+            "net_income": 10315.0,
+            "op_margin": 28.07,
+            "net_margin": 24.78,
+            "roe": 5.94,
+            "debt_ratio": 28.71,
+            "eps": 4238.0,
+            "bps": 74822.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 15755.0,
+            "op_income": 5253.0,
+            "net_income": 784.0,
+            "op_margin": 33.34,
+            "net_margin": 4.97,
+            "roe": 7.76,
+            "debt_ratio": 31.18,
+            "eps": 323.0,
+            "bps": 76110.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 16826.0,
+            "op_income": 6201.0,
+            "net_income": 5816.0,
+            "op_margin": 36.85,
+            "net_margin": 34.57,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 2162.0,
+            "bps": 80794.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 5.94,
+      "disclosures": [
+        {
+          "title": "(주)셀트리온 추가상장(주식매수선택권 행사)",
+          "datetime": "2026-11-12T17:03:33",
+          "author": "KOSCOM",
+          "id": 188388330
+        },
+        {
+          "title": "(주)셀트리온 투자판단 관련 주요경영사항(CTP13 SC(짐펜트라) 유럽 임상 3상 시험계획 승인(Part1&2) (류마티스 관절염 환자))",
+          "datetime": "2026-11-02T06:51:09",
+          "author": "KOSCOM",
+          "id": 176021699
+        },
+        {
+          "title": "(주)셀트리온 (정정)연결재무제표기준영업(잠정)실적(공정공시)",
+          "datetime": "2026-10-27T06:50:12",
+          "author": "KOSCOM",
+          "id": 168185180
+        },
+        {
+          "title": "(주)셀트리온 자기주식 취득 결정",
+          "datetime": "2026-10-26T06:50:44",
+          "author": "KOSCOM",
+          "id": 167342114
+        },
+        {
+          "title": "(주)셀트리온 투자판단 관련 주요경영사항(반감기 연장 기술이 적용된 장기 지속형 항APRIL 항체 Licensein 계약 체결)",
+          "datetime": "2026-10-22T06:50:29",
+          "author": "KOSCOM",
+          "id": 163644025
+        }
+      ],
+      "tech": {
+        "verdict": "적극 매수 고려",
+        "score": 6.0,
+        "counts": {
+          "buy": 3,
+          "neutral": 2,
+          "sell": 0
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "정배열",
+            "bias": "buy"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "상단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "강세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 위·호전",
+            "bias": "buy"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 211000.0,
+            "basis": [
+              "일목 전환선",
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "일목 전환선 · 20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 205250.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 223000.0,
+            "basis": [
+              "20일 고점",
+              "60일 고점",
+              "볼린저 상단"
+            ],
+            "label": "20일 고점 · 60일 고점 · 볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 239047.62,
+            "basis": [
+              "52주 고점"
+            ],
+            "label": "52주 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 179618.36,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 187500.0 아래로 이탈 시 추세 훼손",
+              "ATR14 7881.64"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 7881.64,
+          "risk_reward": 0.04
+        }
+      },
+      "dart_corp_code": "00413046"
+    },
+    {
+      "code": "207940",
+      "name": "삼성바이오로직스",
+      "market": "KR",
+      "sector": "바이오",
+      "currency": "KRW",
+      "price": 1347000.0,
+      "change_pct": 0.0,
+      "market_cap": 65071700000000.0,
+      "per": 36.42,
+      "pbr": 7.19,
+      "div_yield": null,
+      "eps": 36792.0,
+      "bps": 186350.0,
+      "high52": 1987000.0,
+      "low52": 1143000.0,
+      "biz_no": "131-86-27632",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (131-86-27632)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1%EB%B0%94%EC%9D%B4%EC%98%A4%EB%A1%9C%EC%A7%81%EC%8A%A4",
+        "naver": "https://finance.naver.com/item/main.naver?code=207940",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=207940",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 36946.0,
+            "op_income": 11137.0,
+            "net_income": 8577.0,
+            "op_margin": 30.14,
+            "net_margin": 23.21,
+            "roe": 9.12,
+            "debt_ratio": 63.23,
+            "eps": 11950.0,
+            "bps": 136967.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 34971.0,
+            "op_income": 13214.0,
+            "net_income": 10833.0,
+            "op_margin": 37.78,
+            "net_margin": 30.98,
+            "roe": 10.45,
+            "debt_ratio": 58.98,
+            "eps": 15094.0,
+            "bps": 151933.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 45570.0,
+            "op_income": 20692.0,
+            "net_income": 17844.0,
+            "op_margin": 45.41,
+            "net_margin": 39.16,
+            "roe": 19.44,
+            "debt_ratio": 48.44,
+            "eps": 26350.0,
+            "bps": 159796.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 14903.0,
+            "op_income": 6401.0,
+            "net_income": 3911.0,
+            "op_margin": 42.95,
+            "net_margin": 26.24,
+            "roe": 17.26,
+            "debt_ratio": 45.81,
+            "eps": 8378.0,
+            "bps": 186350.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 14897.0,
+            "op_income": 6527.0,
+            "net_income": 5195.0,
+            "op_margin": 43.82,
+            "net_margin": 34.88,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 10726.0,
+            "bps": 218447.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 19.44,
+      "disclosures": [
+        {
+          "title": "삼성바이오로직스(주) 추가상장(유상증자(주주배정 후 실권주 일반공모))",
+          "datetime": "2026-11-25T17:02:33",
+          "author": "KOSCOM",
+          "id": 201687645
+        },
+        {
+          "title": "삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 발행결과(자율공시)",
+          "datetime": "2026-11-17T15:28:14",
+          "author": "KOSCOM",
+          "id": 192903216
+        },
+        {
+          "title": "삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 청약결과(자율공시)",
+          "datetime": "2026-11-16T08:04:40",
+          "author": "KOSCOM",
+          "id": 191721504
+        },
+        {
+          "title": "삼성바이오로직스(주) 유상증자 또는 주식관련사채 등의 청약결과(자율공시)",
+          "datetime": "2026-11-11T06:50:13",
+          "author": "KOSCOM",
+          "id": 185970916
+        },
+        {
+          "title": "삼성바이오로직스(주) (정정)타법인 주식 및 출자증권 취득결정(종속회사의 주요경영사항)",
+          "datetime": "2026-11-06T06:50:03",
+          "author": "KOSCOM",
+          "id": 181928294
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 5,
+          "sell": 0
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 우위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 내부",
+            "bias": "neutral"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 1331500.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 1266884.56,
+            "basis": [
+              "볼린저 하단",
+              "20일 저점"
+            ],
+            "label": "볼린저 하단 · 20일 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 1389093.52,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 1407650.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "120일선",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 120일선 · 일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 1198616.39,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 1260000.0 아래로 이탈 시 추세 훼손",
+              "ATR14 61383.61"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 61383.61,
+          "risk_reward": 0.35
+        }
+      },
+      "dart_corp_code": "00877059"
+    },
+    {
+      "code": "012450",
+      "name": "한화에어로스페이스",
+      "market": "KR",
+      "sector": "방산",
+      "currency": "KRW",
+      "price": 679000.0,
+      "change_pct": 0.0,
+      "market_cap": 35011500000000.0,
+      "per": 23.94,
+      "pbr": 3.14,
+      "div_yield": 1.03,
+      "eps": 28364.0,
+      "bps": 216471.0,
+      "high52": 1713000.0,
+      "low52": 567000.0,
+      "biz_no": "609-81-02992",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (609-81-02992)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%ED%95%9C%ED%99%94%EC%97%90%EC%96%B4%EB%A1%9C%EC%8A%A4%ED%8E%98%EC%9D%B4%EC%8A%A4",
+        "naver": "https://finance.naver.com/item/main.naver?code=012450",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=012450",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 78897.0,
+            "op_income": 5943.0,
+            "net_income": 9769.0,
+            "op_margin": 7.53,
+            "net_margin": 12.38,
+            "roe": 25.6,
+            "debt_ratio": 317.21,
+            "eps": 15886.0,
+            "bps": 68644.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 112401.0,
+            "op_income": 17319.0,
+            "net_income": 25399.0,
+            "op_margin": 15.41,
+            "net_margin": 22.6,
+            "roe": 53.94,
+            "debt_ratio": 279.06,
+            "eps": 46183.0,
+            "bps": 108084.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 267029.0,
+            "op_income": 30893.0,
+            "net_income": 22020.0,
+            "op_margin": 11.57,
+            "net_margin": 8.25,
+            "roe": 19.14,
+            "debt_ratio": 221.38,
+            "eps": 28573.0,
+            "bps": 188244.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 60539.0,
+            "op_income": 4520.0,
+            "net_income": -367.0,
+            "op_margin": 7.47,
+            "net_margin": -0.61,
+            "roe": 14.52,
+            "debt_ratio": 205.22,
+            "eps": -2658.0,
+            "bps": 216471.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 99352.0,
+            "op_income": 14467.0,
+            "net_income": 8243.0,
+            "op_margin": 14.56,
+            "net_margin": 8.3,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 15928.0,
+            "bps": 234623.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 19.14,
+      "disclosures": [
+        {
+          "title": "한화에어로스페이스(주) (정정)생산중단",
+          "datetime": "2026-12-01T07:48:09",
+          "author": "KOSCOM",
+          "id": 208819184
+        },
+        {
+          "title": "한화에어로스페이스(주) (정정)단일판매ㆍ공급계약체결",
+          "datetime": "2026-11-27T17:04:50",
+          "author": "KOSCOM",
+          "id": 206344910
+        },
+        {
+          "title": "한화에어로스페이스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-24T12:40:25",
+          "author": "KOSCOM",
+          "id": 199906537
+        },
+        {
+          "title": "한화에어로스페이스(주) 자기주식 취득 결정",
+          "datetime": "2026-11-06T06:51:05",
+          "author": "KOSCOM",
+          "id": 182446560
+        },
+        {
+          "title": "한화에어로스페이스(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-10-30T06:50:35",
+          "author": "KOSCOM",
+          "id": 173711552
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 650600.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 625000.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 683000.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 725533.04,
+            "basis": [
+              "볼린저 상단"
+            ],
+            "label": "볼린저 상단",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 524078.35,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 567000.0 아래로 이탈 시 추세 훼손",
+              "ATR14 42921.65"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 42921.65,
+          "risk_reward": 0.03
+        }
+      },
+      "dart_corp_code": "00126566"
+    },
+    {
+      "code": "329180",
+      "name": "HD현대중공업",
+      "market": "KR",
+      "sector": "조선",
+      "currency": "KRW",
+      "price": 256500.0,
+      "change_pct": 0.0,
+      "market_cap": 26922600000000.0,
+      "per": 10.75,
+      "pbr": 2.63,
+      "div_yield": 4.02,
+      "eps": 23859.0,
+      "bps": 97383.0,
+      "high52": 768000.0,
+      "low52": 231500.0,
+      "biz_no": "252-87-01412",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (252-87-01412)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=HD%ED%98%84%EB%8C%80%EC%A4%91%EA%B3%B5%EC%97%85",
+        "naver": "https://finance.naver.com/item/main.naver?code=329180",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=329180",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 119639.0,
+            "op_income": 1786.0,
+            "net_income": 247.0,
+            "op_margin": 1.49,
+            "net_margin": 0.21,
+            "roe": 0.47,
+            "debt_ratio": 229.02,
+            "eps": 278.0,
+            "bps": 58660.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 144865.0,
+            "op_income": 7052.0,
+            "net_income": 6215.0,
+            "op_margin": 4.87,
+            "net_margin": 4.29,
+            "roe": 11.39,
+            "debt_ratio": 239.93,
+            "eps": 7001.0,
+            "bps": 64259.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 175806.0,
+            "op_income": 20375.0,
+            "net_income": 14155.0,
+            "op_margin": 11.59,
+            "net_margin": 8.05,
+            "roe": 18.82,
+            "debt_ratio": 180.07,
+            "eps": 15702.0,
+            "bps": 89025.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 57536.0,
+            "op_income": 8992.0,
+            "net_income": 3543.0,
+            "op_margin": 15.63,
+            "net_margin": 6.16,
+            "roe": 29.25,
+            "debt_ratio": 173.54,
+            "eps": 3375.0,
+            "bps": 97383.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 63677.0,
+            "op_income": 10223.0,
+            "net_income": 7805.0,
+            "op_margin": 16.05,
+            "net_margin": 12.26,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 7876.0,
+            "bps": 107437.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 18.82,
+      "disclosures": [
+        {
+          "title": "에이치디현대중공업(주) 영업(잠정)실적(공정공시)",
+          "datetime": "2026-11-24T15:54:28",
+          "author": "KOSCOM",
+          "id": 200062996
+        },
+        {
+          "title": "에이치디현대중공업(주) 대표이사(대표집행임원) 변경(안내공시)",
+          "datetime": "2026-11-23T15:02:52",
+          "author": "KOSCOM",
+          "id": 199040938
+        },
+        {
+          "title": "에이치디현대중공업(주) 임시주주총회 결과",
+          "datetime": "2026-11-23T14:57:26",
+          "author": "KOSCOM",
+          "id": 199037304
+        },
+        {
+          "title": "에이치디현대중공업(주) 단일판매ㆍ공급계약 체결(자율공시)",
+          "datetime": "2026-11-16T13:44:03",
+          "author": "KOSCOM",
+          "id": 191923405
+        },
+        {
+          "title": "에이치디현대중공업(주) (정정)단일판매ㆍ공급계약체결",
+          "datetime": "2026-11-12T15:35:43",
+          "author": "KOSCOM",
+          "id": 188243886
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 249500.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 235500.0,
+            "basis": [
+              "20일 저점",
+              "60일 저점",
+              "52주 저점",
+              "볼린저 하단"
+            ],
+            "label": "20일 저점 · 60일 저점 · 52주 저점 · 볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 259950.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 269500.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 221126.08,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 235500.0 아래로 이탈 시 추세 훼손",
+              "ATR14 14373.92"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 14373.92,
+          "risk_reward": 0.1
+        }
+      },
+      "dart_corp_code": "01390344"
+    },
+    {
+      "code": "034020",
+      "name": "두산에너빌리티",
+      "market": "KR",
+      "sector": "기계",
+      "currency": "KRW",
+      "price": 46800.0,
+      "change_pct": 0.0,
+      "market_cap": 29978300000000.0,
+      "per": 138.05,
+      "pbr": 4.02,
+      "div_yield": null,
+      "eps": 339.0,
+      "bps": 11648.0,
+      "high52": 139200.0,
+      "low52": 38000.0,
+      "biz_no": "609-81-04684",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (609-81-04684)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EB%91%90%EC%82%B0%EC%97%90%EB%84%88%EB%B9%8C%EB%A6%AC%ED%8B%B0",
+        "naver": "https://finance.naver.com/item/main.naver?code=034020",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=034020",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 175899.0,
+            "op_income": 14673.0,
+            "net_income": 5175.0,
+            "op_margin": 8.34,
+            "net_margin": 2.94,
+            "roe": 0.78,
+            "debt_ratio": 127.28,
+            "eps": 87.0,
+            "bps": 11113.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 162331.0,
+            "op_income": 10176.0,
+            "net_income": 3947.0,
+            "op_margin": 6.27,
+            "net_margin": 2.43,
+            "roe": 1.52,
+            "debt_ratio": 125.66,
+            "eps": 174.0,
+            "bps": 11705.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 170579.0,
+            "op_income": 7627.0,
+            "net_income": 2052.0,
+            "op_margin": 4.47,
+            "net_margin": 1.2,
+            "roe": 1.11,
+            "debt_ratio": 129.1,
+            "eps": 132.0,
+            "bps": 12156.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 44494.0,
+            "op_income": 2612.0,
+            "net_income": 149.0,
+            "op_margin": 5.87,
+            "net_margin": 0.33,
+            "roe": 2.87,
+            "debt_ratio": 145.6,
+            "eps": -21.0,
+            "bps": 11648.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 49915.0,
+            "op_income": 3099.0,
+            "net_income": 1279.0,
+            "op_margin": 6.21,
+            "net_margin": 2.56,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 171.0,
+            "bps": 12809.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 1.11,
+      "disclosures": [
+        {
+          "title": "두산에너빌리티(주) 단일판매ㆍ공급계약체결",
+          "datetime": "2026-11-30T16:15:20",
+          "author": "KOSCOM",
+          "id": 207911395
+        },
+        {
+          "title": "두산에너빌리티(주) (정정)단일판매ㆍ공급계약체결",
+          "datetime": "2026-11-16T19:55:21",
+          "author": "KOSCOM",
+          "id": 192207500
+        },
+        {
+          "title": "두산에너빌리티(주) 기업설명회(IR) 개최(안내공시)",
+          "datetime": "2026-11-13T15:37:59",
+          "author": "KOSCOM",
+          "id": 190536549
+        },
+        {
+          "title": "두산에너빌리티(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-10T06:50:28",
+          "author": "KOSCOM",
+          "id": 184823236
+        },
+        {
+          "title": "두산에너빌리티(주) 풍문 또는 보도에 대한 해명(미확정)",
+          "datetime": "2026-11-06T06:52:01",
+          "author": "KOSCOM",
+          "id": 182644235
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 44972.5,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 42650.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 50250.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 52204.27,
+            "basis": [
+              "볼린저 상단"
+            ],
+            "label": "볼린저 상단",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 35213.85,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 38400.0 아래로 이탈 시 추세 훼손",
+              "ATR14 3186.15"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 3186.15,
+          "risk_reward": 0.3
+        }
+      },
+      "dart_corp_code": "00159616"
+    },
+    {
+      "code": "005490",
+      "name": "POSCO홀딩스",
+      "market": "KR",
+      "sector": "철강",
+      "currency": "KRW",
+      "price": 259500.0,
+      "change_pct": 0.0,
+      "market_cap": 20563200000000.0,
+      "per": 17.79,
+      "pbr": 0.35,
+      "div_yield": 3.28,
+      "eps": 14587.0,
+      "bps": 742630.0,
+      "high52": 542000.0,
+      "low52": 239500.0,
+      "biz_no": "506-81-00017",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (506-81-00017)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=POSCO%ED%99%80%EB%94%A9%EC%8A%A4",
+        "naver": "https://finance.naver.com/item/main.naver?code=005490",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=005490",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 771272.0,
+            "op_income": 35314.0,
+            "net_income": 18459.0,
+            "op_margin": 4.58,
+            "net_margin": 2.39,
+            "roe": 3.18,
+            "debt_ratio": 69.19,
+            "eps": 20079.0,
+            "bps": 714069.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 726881.0,
+            "op_income": 21736.0,
+            "net_income": 9476.0,
+            "op_margin": 2.99,
+            "net_margin": 1.3,
+            "roe": 2.0,
+            "debt_ratio": 68.27,
+            "eps": 13073.0,
+            "bps": 732527.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 690949.0,
+            "op_income": 18271.0,
+            "net_income": 5044.0,
+            "op_margin": 2.64,
+            "net_margin": 0.73,
+            "roe": 1.18,
+            "debt_ratio": 68.64,
+            "eps": 8085.0,
+            "bps": 736969.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 191415.0,
+            "op_income": 9447.0,
+            "net_income": 3798.0,
+            "op_margin": 4.93,
+            "net_margin": 1.98,
+            "roe": 2.09,
+            "debt_ratio": 64.47,
+            "eps": 3047.0,
+            "bps": 742630.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 182413.0,
+            "op_income": 6256.0,
+            "net_income": 3366.0,
+            "op_margin": 3.43,
+            "net_margin": 1.85,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 3531.0,
+            "bps": 758420.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": 1.18,
+      "disclosures": [
+        {
+          "title": "포스코홀딩스(주) 중간(분기)배당락 기준가격 안내",
+          "datetime": "2026-11-26T15:51:31",
+          "author": "KOSCOM",
+          "id": 203667408
+        },
+        {
+          "title": "포스코홀딩스(주) 공정거래 자율준수프로그램 운영현황(안내공시)",
+          "datetime": "2026-11-23T16:56:16",
+          "author": "KOSCOM",
+          "id": 199128378
+        },
+        {
+          "title": "포스코홀딩스(주) 풍문 또는 보도에 대한 해명(미확정)(자회사의 주요경영사항)",
+          "datetime": "2026-11-19T11:11:11",
+          "author": "KOSCOM",
+          "id": 195423282
+        },
+        {
+          "title": "포스코홀딩스(주) 현금ㆍ현물 배당 결정",
+          "datetime": "2026-11-13T15:47:42",
+          "author": "KOSCOM",
+          "id": 190553534
+        },
+        {
+          "title": "포스코홀딩스(주) 현금ㆍ현물배당을 위한 주주명부폐쇄(기준일) 결정",
+          "datetime": "2026-11-13T15:39:56",
+          "author": "KOSCOM",
+          "id": 190539940
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 253000.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 243513.67,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 262825.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 282136.33,
+            "basis": [
+              "볼린저 상단",
+              "20일 고점"
+            ],
+            "label": "볼린저 상단 · 20일 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 228680.11,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 239500.0 아래로 이탈 시 추세 훼손",
+              "ATR14 10819.89"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 10819.89,
+          "risk_reward": 0.11
+        }
+      },
+      "dart_corp_code": "00155319"
+    },
+    {
+      "code": "006400",
+      "name": "삼성SDI",
+      "market": "KR",
+      "sector": "2차전지",
+      "currency": "KRW",
+      "price": 470500.0,
+      "change_pct": 0.0,
+      "market_cap": 37915500000000.0,
+      "per": 65.53,
+      "pbr": 1.62,
+      "div_yield": null,
+      "eps": 7180.0,
+      "bps": 291198.0,
+      "high52": 820000.0,
+      "low52": 259000.0,
+      "biz_no": "124-81-31282",
+      "biz_no_note": "금융감독원 DART 기업개황 기준 (124-81-31282)",
+      "asof": "2026-11-30T09:00:00+09:00",
+      "links": {
+        "dart": "https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=%EC%82%BC%EC%84%B1SDI",
+        "naver": "https://finance.naver.com/item/main.naver?code=006400",
+        "naver_disclosure": "https://finance.naver.com/item/news_notice.naver?code=006400",
+        "sec": null
+      },
+      "financials": {
+        "annual": [
+          {
+            "label": "2023.12",
+            "key": "202312",
+            "consensus": false,
+            "revenue": 214368.0,
+            "op_income": 15455.0,
+            "net_income": 20660.0,
+            "op_margin": 7.21,
+            "net_margin": 9.64,
+            "roe": 11.48,
+            "debt_ratio": 70.99,
+            "eps": 27788.0,
+            "bps": 269075.0
+          },
+          {
+            "label": "2024.12",
+            "key": "202412",
+            "consensus": false,
+            "revenue": 165922.0,
+            "op_income": 3633.0,
+            "net_income": 5755.0,
+            "op_margin": 2.19,
+            "net_margin": 3.47,
+            "roe": 3.13,
+            "debt_ratio": 88.24,
+            "eps": 8288.0,
+            "bps": 287318.0
+          },
+          {
+            "label": "2025.12",
+            "key": "202512",
+            "consensus": false,
+            "revenue": 132667.0,
+            "op_income": -17224.0,
+            "net_income": -5849.0,
+            "op_margin": -12.98,
+            "net_margin": -4.41,
+            "roe": -3.15,
+            "debt_ratio": 79.27,
+            "eps": -8325.0,
+            "bps": 272485.0
+          }
+        ],
+        "quarter": [
+          {
+            "label": "2026.09",
+            "key": "202609",
+            "consensus": false,
+            "revenue": 46856.0,
+            "op_income": 4078.0,
+            "net_income": 6480.0,
+            "op_margin": 8.7,
+            "net_margin": 13.83,
+            "roe": 2.66,
+            "debt_ratio": 66.53,
+            "eps": 7304.0,
+            "bps": 291198.0
+          },
+          {
+            "label": "2026.12",
+            "key": "202612",
+            "consensus": true,
+            "revenue": 47421.0,
+            "op_income": 2071.0,
+            "net_income": 2590.0,
+            "op_margin": 4.37,
+            "net_margin": 5.46,
+            "roe": null,
+            "debt_ratio": null,
+            "eps": 3058.0,
+            "bps": 312348.0
+          }
+        ],
+        "unit": "억원",
+        "currency": "KRW"
+      },
+      "roe": -3.15,
+      "disclosures": [
+        {
+          "title": "삼성SDI(주) 주식 소각 결정",
+          "datetime": "2026-11-26T10:46:57",
+          "author": "KOSCOM",
+          "id": 203191841
+        },
+        {
+          "title": "삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-24T09:54:37",
+          "author": "KOSCOM",
+          "id": 199780843
+        },
+        {
+          "title": "삼성SDI(주) (정정)연결재무제표기준영업(잠정)실적(공정공시)",
+          "datetime": "2026-11-16T16:23:45",
+          "author": "KOSCOM",
+          "id": 192030278
+        },
+        {
+          "title": "삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(상승)",
+          "datetime": "2026-11-10T06:51:10",
+          "author": "KOSCOM",
+          "id": 185003538
+        },
+        {
+          "title": "삼성SDI(주) 주식선물ㆍ주식옵션 2단계 가격제한폭 확대요건 도달(하락)",
+          "datetime": "2026-11-09T06:51:01",
+          "author": "KOSCOM",
+          "id": 184068311
+        }
+      ],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 454450.0,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 425500.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 471750.0,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 492791.67,
+            "basis": [
+              "120일선"
+            ],
+            "label": "120일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 344350.13,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 380500.0 아래로 이탈 시 추세 훼손",
+              "ATR14 36149.87"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 36149.87,
+          "risk_reward": 0.01
+        }
+      },
+      "dart_corp_code": "00126362"
+    },
+    {
+      "code": "NVDA",
+      "name": "NVIDIA",
+      "market": "US",
+      "sector": "반도체",
+      "currency": "USD",
+      "price": 152.55,
+      "change_pct": 1.37,
+      "market_cap": 3683624943616,
+      "per": 16.26,
+      "pbr": 13.79,
+      "div_yield": 0.66,
+      "eps": 9.38,
+      "bps": null,
+      "high52": 243.37,
+      "low52": 124.5,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/NVDA/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=NVDA&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 148.0,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 125.96,
+            "basis": [
+              "볼린저 하단",
+              "20일 저점",
+              "60일 저점",
+              "52주 저점"
+            ],
+            "label": "볼린저 하단 · 20일 저점 · 60일 저점 · 52주 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 166.71,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 172.25,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 112.05,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 124.5 아래로 이탈 시 추세 훼손",
+              "ATR14 12.45"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 12.45,
+          "risk_reward": 0.35
+        }
+      }
+    },
+    {
+      "code": "AAPL",
+      "name": "Apple",
+      "market": "US",
+      "sector": "하드웨어",
+      "currency": "USD",
+      "price": 354.0,
+      "change_pct": -1.27,
+      "market_cap": 5144392499200,
+      "per": 39.12,
+      "pbr": 45.9,
+      "div_yield": 0.3,
+      "eps": 9.05,
+      "bps": null,
+      "high52": 360.83,
+      "low52": 243.42,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/AAPL/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AAPL&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "분할 매수 우위",
+        "score": 4.0,
+        "counts": {
+          "buy": 2,
+          "neutral": 3,
+          "sell": 0
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "정배열",
+            "bias": "buy"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "강세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 위·호전",
+            "bias": "buy"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 350.03,
+            "basis": [
+              "일목 전환선",
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "일목 전환선 · 20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 343.08,
+            "basis": [
+              "일목 기준선",
+              "60일선"
+            ],
+            "label": "일목 기준선 · 60일선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 360.83,
+            "basis": [
+              "20일 고점",
+              "60일 고점",
+              "52주 고점",
+              "볼린저 상단"
+            ],
+            "label": "20일 고점 · 60일 고점 · 52주 고점 · 볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 368.99,
+            "label": "1차 목표 + ATR14",
+            "basis": [
+              "상위 저항 부재 — 변동성 기준 확장"
+            ],
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 317.17,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 325.33 아래로 이탈 시 추세 훼손",
+              "ATR14 8.16"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 8.16,
+          "risk_reward": 0.19
+        }
+      }
+    },
+    {
+      "code": "MSFT",
+      "name": "Microsoft",
+      "market": "US",
+      "sector": "소프트웨어",
+      "currency": "USD",
+      "price": 487.2,
+      "change_pct": -1.15,
+      "market_cap": 3618042019840,
+      "per": 25.43,
+      "pbr": 7.69,
+      "div_yield": 0.8,
+      "eps": 19.16,
+      "bps": null,
+      "high52": 559.15,
+      "low52": 349.2,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/MSFT/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=MSFT&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 4,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "하단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 477.39,
+            "basis": [
+              "20일 저점",
+              "60일 저점",
+              "볼린저 하단",
+              "120일선"
+            ],
+            "label": "20일 저점 · 60일 저점 · 볼린저 하단 · 120일선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 349.2,
+            "basis": [
+              "52주 저점"
+            ],
+            "label": "52주 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 501.94,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 513.54,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "60일선",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 60일선 · 일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 461.34,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 477.39 아래로 이탈 시 추세 훼손",
+              "ATR14 16.05"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 16.05,
+          "risk_reward": 0.57
+        }
+      }
+    },
+    {
+      "code": "TSLA",
+      "name": "Tesla",
+      "market": "US",
+      "sector": "자동차",
+      "currency": "USD",
+      "price": 413.73,
+      "change_pct": 3.43,
+      "market_cap": 1635374596096,
+      "per": 454.65,
+      "pbr": 18.32,
+      "div_yield": 0.0,
+      "eps": 0.91,
+      "bps": null,
+      "high52": 498.83,
+      "low52": 297.38,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/TSLA/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=TSLA&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "적극 매수 고려",
+        "score": 6.0,
+        "counts": {
+          "buy": 3,
+          "neutral": 2,
+          "sell": 0
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "정배열",
+            "bias": "buy"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "상단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "강세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 위·호전",
+            "bias": "buy"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 382.68,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "일목 전환선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 377.57,
+            "basis": [
+              "일목 전환선",
+              "일목 기준선",
+              "60일선"
+            ],
+            "label": "일목 전환선 · 일목 기준선 · 60일선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 417.0,
+            "basis": [
+              "20일 고점",
+              "60일 고점",
+              "볼린저 상단"
+            ],
+            "label": "20일 고점 · 60일 고점 · 볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 498.83,
+            "basis": [
+              "52주 고점"
+            ],
+            "label": "52주 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 318.66,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 338.15 아래로 이탈 시 추세 훼손",
+              "ATR14 19.49"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 19.49,
+          "risk_reward": 0.03
+        }
+      }
+    },
+    {
+      "code": "AVGO",
+      "name": "Broadcom",
+      "market": "US",
+      "sector": "반도체",
+      "currency": "USD",
+      "price": 324.3,
+      "change_pct": 3.83,
+      "market_cap": 1548088115200,
+      "per": 41.42,
+      "pbr": 15.53,
+      "div_yield": 0.83,
+      "eps": 7.83,
+      "bps": null,
+      "high52": 495.0,
+      "low52": 278.0,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/AVGO/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AVGO&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "분할 매도·차익 실현",
+        "score": -4.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 3,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 323.63,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 284.75,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 325.27,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 341.69,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 258.72,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 278.0 아래로 이탈 시 추세 훼손",
+              "ATR14 19.28"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 19.28,
+          "risk_reward": 0.01
+        }
+      }
+    },
+    {
+      "code": "PLTR",
+      "name": "Palantir",
+      "market": "US",
+      "sector": "소프트웨어",
+      "currency": "USD",
+      "price": 168.39,
+      "change_pct": -2.2,
+      "market_cap": 405735309312,
+      "per": 118.58,
+      "pbr": 36.13,
+      "div_yield": 0.0,
+      "eps": 1.42,
+      "bps": null,
+      "high52": 212.94,
+      "low52": 106.37,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/PLTR/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=PLTR&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 164.31,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "120일선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 120일선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 158.22,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 172.06,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 180.58,
+            "basis": [
+              "60일선",
+              "볼린저 상단"
+            ],
+            "label": "60일선 · 볼린저 상단",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 132.86,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 142.28 아래로 이탈 시 추세 훼손",
+              "ATR14 9.42"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 9.42,
+          "risk_reward": 0.1
+        }
+      }
+    },
+    {
+      "code": "GOOGL",
+      "name": "Alphabet",
+      "market": "US",
+      "sector": "인터넷",
+      "currency": "USD",
+      "price": 295.16,
+      "change_pct": 7.35,
+      "market_cap": 3628696862720,
+      "per": 15.31,
+      "pbr": 5.5,
+      "div_yield": 0.32,
+      "eps": 19.28,
+      "bps": null,
+      "high52": 408.61,
+      "low52": 262.73,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/GOOGL/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=GOOGL&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "상단 근접",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 283.37,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 279.24,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 299.99,
+            "basis": [
+              "볼린저 상단"
+            ],
+            "label": "볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 304.97,
+            "basis": [
+              "20일 고점"
+            ],
+            "label": "20일 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 250.39,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 262.73 아래로 이탈 시 추세 훼손",
+              "ATR14 12.34"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 12.34,
+          "risk_reward": 0.11
+        }
+      }
+    },
+    {
+      "code": "AMZN",
+      "name": "Amazon",
+      "market": "US",
+      "sector": "커머스",
+      "currency": "USD",
+      "price": 258.74,
+      "change_pct": 1.82,
+      "market_cap": 2797791084544,
+      "per": 20.92,
+      "pbr": 4.56,
+      "div_yield": 0.0,
+      "eps": 12.37,
+      "bps": null,
+      "high52": 287.2,
+      "low52": 196.0,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/AMZN/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AMZN&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 4,
+          "sell": 0
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "정배열",
+            "bias": "buy"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 내부",
+            "bias": "neutral"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 254.98,
+            "basis": [
+              "일목 전환선",
+              "60일선",
+              "120일선",
+              "일목 기준선"
+            ],
+            "label": "일목 전환선 · 60일선 · 120일선 · 일목 기준선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 243.1,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 274.15,
+            "basis": [
+              "볼린저 상단",
+              "20일 고점",
+              "60일 고점"
+            ],
+            "label": "볼린저 상단 · 20일 고점 · 60일 고점",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 287.2,
+            "basis": [
+              "52주 고점"
+            ],
+            "label": "52주 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 225.73,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 235.96 아래로 이탈 시 추세 훼손",
+              "ATR14 10.23"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 10.23,
+          "risk_reward": 0.47
+        }
+      }
+    },
+    {
+      "code": "META",
+      "name": "Meta Platforms",
+      "market": "US",
+      "sector": "인터넷",
+      "currency": "USD",
+      "price": 633.47,
+      "change_pct": 0.72,
+      "market_cap": 1619302023168,
+      "per": 21.61,
+      "pbr": 5.94,
+      "div_yield": 0.33,
+      "eps": 29.31,
+      "bps": null,
+      "high52": 779.82,
+      "low52": 520.26,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/META/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=META&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": 0.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 3,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 629.15,
+            "basis": [
+              "120일선"
+            ],
+            "label": "120일선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 616.41,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 648.45,
+            "basis": [
+              "20일 고점",
+              "볼린저 상단"
+            ],
+            "label": "20일 고점 · 볼린저 상단",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 667.81,
+            "basis": [
+              "60일선"
+            ],
+            "label": "60일선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 533.61,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 558.68 아래로 이탈 시 추세 훼손",
+              "ATR14 25.07"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 25.07,
+          "risk_reward": 0.15
+        }
+      }
+    },
+    {
+      "code": "AMD",
+      "name": "AMD",
+      "market": "US",
+      "sector": "반도체",
+      "currency": "USD",
+      "price": 427.78,
+      "change_pct": 0.76,
+      "market_cap": 708003954688,
+      "per": 91.41,
+      "pbr": 10.26,
+      "div_yield": 0.0,
+      "eps": 4.68,
+      "bps": null,
+      "high52": 658.52,
+      "low52": 188.22,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/AMD/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=AMD&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 4,
+          "sell": 1
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "단기 열위(혼조)",
+            "bias": "neutral"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 376.76,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 370.4,
+            "basis": [
+              "20일 저점",
+              "60일 저점"
+            ],
+            "label": "20일 저점 · 60일 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 462.71,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 478.28,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 327.5,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 370.4 아래로 이탈 시 추세 훼손",
+              "ATR14 42.9"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 42.9,
+          "risk_reward": 0.35
+        }
+      }
+    },
+    {
+      "code": "TSM",
+      "name": "TSMC",
+      "market": "US",
+      "sector": "반도체",
+      "currency": "USD",
+      "price": 365.37,
+      "change_pct": 3.4,
+      "market_cap": 1894981566464,
+      "per": 22.94,
+      "pbr": 70.18,
+      "div_yield": 1.07,
+      "eps": 15.93,
+      "bps": null,
+      "high52": 487.47,
+      "low52": 275.08,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/TSM/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=TSM&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "분할 매도·차익 실현",
+        "score": -4.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 3,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 352.69,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 323.68,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 373.54,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 379.68,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 296.64,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 318.48 아래로 이탈 시 추세 훼손",
+              "ATR14 21.84"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 21.84,
+          "risk_reward": 0.12
+        }
+      }
+    },
+    {
+      "code": "MU",
+      "name": "Micron",
+      "market": "US",
+      "sector": "반도체",
+      "currency": "USD",
+      "price": 690.46,
+      "change_pct": 6.73,
+      "market_cap": 783626731520,
+      "per": 8.63,
+      "pbr": 5.64,
+      "div_yield": 0.09,
+      "eps": 79.98,
+      "bps": null,
+      "high52": 1255.0,
+      "low52": 221.69,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/MU/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=MU&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 654.07,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 573.59,
+            "basis": [
+              "볼린저 하단"
+            ],
+            "label": "볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 718.72,
+            "basis": [
+              "20일선",
+              "볼린저 중심"
+            ],
+            "label": "20일선 · 볼린저 중심",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 769.07,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 481.26,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 548.13 아래로 이탈 시 추세 훼손",
+              "ATR14 66.87"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 66.87,
+          "risk_reward": 0.14
+        }
+      }
+    },
+    {
+      "code": "NFLX",
+      "name": "Netflix",
+      "market": "US",
+      "sector": "미디어",
+      "currency": "USD",
+      "price": 61.58,
+      "change_pct": 1.07,
+      "market_cap": 252867559424,
+      "per": 17.35,
+      "pbr": 8.63,
+      "div_yield": 0.0,
+      "eps": 3.55,
+      "bps": null,
+      "high52": 109.73,
+      "low52": 56.56,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/NFLX/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=NFLX&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "중립·관망",
+        "score": -2.0,
+        "counts": {
+          "buy": 1,
+          "neutral": 2,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 양전",
+            "bias": "buy"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "중립",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 59.2,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 56.56,
+            "basis": [
+              "20일 저점",
+              "60일 저점",
+              "52주 저점",
+              "볼린저 하단"
+            ],
+            "label": "20일 저점 · 60일 저점 · 52주 저점 · 볼린저 하단",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 62.19,
+            "basis": [
+              "일목 기준선"
+            ],
+            "label": "일목 기준선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 66.71,
+            "basis": [
+              "볼린저 상단",
+              "20일 고점"
+            ],
+            "label": "볼린저 상단 · 20일 고점",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 54.56,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 56.56 아래로 이탈 시 추세 훼손",
+              "ATR14 2.0"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 2.0,
+          "risk_reward": 0.09
+        }
+      }
+    },
+    {
+      "code": "JPM",
+      "name": "JPMorgan Chase",
+      "market": "US",
+      "sector": "금융",
+      "currency": "USD",
+      "price": 322.31,
+      "change_pct": -0.2,
+      "market_cap": 855929520128,
+      "per": 13.26,
+      "pbr": 2.44,
+      "div_yield": 2.04,
+      "eps": 24.31,
+      "bps": null,
+      "high52": 366.5,
+      "low52": 279.1,
+      "biz_no": null,
+      "biz_no_note": "미국 법인 — 사업자등록번호 해당 없음(SEC EDGAR 참고)",
+      "asof": "2026-11-30T23:30:00+09:00",
+      "links": {
+        "dart": null,
+        "naver": "https://m.stock.naver.com/worldstock/stock/JPM/total",
+        "naver_disclosure": null,
+        "sec": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=JPM&type=10-K"
+      },
+      "financials": null,
+      "disclosures": [],
+      "tech": {
+        "verdict": "분할 매도·차익 실현",
+        "score": -4.0,
+        "counts": {
+          "buy": 0,
+          "neutral": 3,
+          "sell": 2
+        },
+        "techniques": {
+          "ma": {
+            "name": "이동평균선",
+            "state": "역배열",
+            "bias": "sell"
+          },
+          "bb": {
+            "name": "볼린저 밴드",
+            "state": "밴드 내부",
+            "bias": "neutral"
+          },
+          "macd": {
+            "name": "MACD",
+            "state": "히스토그램 음전",
+            "bias": "neutral"
+          },
+          "rsi": {
+            "name": "RSI",
+            "state": "약세권",
+            "bias": "neutral"
+          },
+          "ichimoku": {
+            "name": "일목균형표",
+            "state": "구름대 아래·역전",
+            "bias": "sell"
+          }
+        },
+        "levels": {
+          "entry1": {
+            "price": 309.18,
+            "basis": [
+              "20일 저점",
+              "60일 저점",
+              "볼린저 하단"
+            ],
+            "label": "20일 저점 · 60일 저점 · 볼린저 하단",
+            "kind": "1차 매수 고려(직전 지지)"
+          },
+          "entry2": {
+            "price": 279.1,
+            "basis": [
+              "52주 저점"
+            ],
+            "label": "52주 저점",
+            "kind": "2차 분할 매수(보조 지지)"
+          },
+          "target1": {
+            "price": 323.04,
+            "basis": [
+              "일목 전환선"
+            ],
+            "label": "일목 전환선",
+            "kind": "목표·차익실현 1차"
+          },
+          "target2": {
+            "price": 331.89,
+            "basis": [
+              "20일선",
+              "볼린저 중심",
+              "일목 기준선"
+            ],
+            "label": "20일선 · 볼린저 중심 · 일목 기준선",
+            "kind": "목표·차익실현 2차"
+          },
+          "stop": {
+            "price": 301.38,
+            "label": "20일 저점 - ATR14",
+            "basis": [
+              "20일 저점 309.18 아래로 이탈 시 추세 훼손",
+              "ATR14 7.8"
+            ],
+            "kind": "손절·리스크 관리선"
+          },
+          "atr14": 7.8,
+          "risk_reward": 0.03
+        }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "name": "네이버 증권 기업실적(annual/quarter)",
+      "use": "매출·영업이익·순이익·ROE(억원)"
+    },
+    {
+      "name": "네이버 증권 공시 목록",
+      "use": "최근 공시 5건"
+    },
+    {
+      "name": "네이버 증권·DART 전자공시",
+      "use": "원문 바로가기 링크"
+    }
+  ],
+  "limits": [
+    "사업자등록번호는 네이버·DART 공개 페이지에서 기계적으로 추출할 수 없어 수록하지 않았습니다(DART OpenAPI·국세청 API는 인증키 필요).",
+    "사업자번호로 검색할 때는 DART 공시통합검색(사업자등록번호 검색) 링크를 안내합니다.",
+    "재무제표는 네이버 증권이 제공하는 최근 확정 연간·분기 값이며, 추정(컨센서스) 기간은 제외했습니다.",
+    "미국 기업의 재무제표는 네이버 해외주식 페이지에 동일 항목이 없을 수 있어 비어 있을 수 있습니다.",
+    "공시 목록은 KOSCOM 제공 네이버 증권 데이터로, 실시간 DART 원문과 지연이 있을 수 있습니다."
+  ]
+}

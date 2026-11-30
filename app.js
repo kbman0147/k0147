@@ -11,6 +11,7 @@
     filters: [],             // 선택된 스크리너 태그
     sort: { key: 'change_pct', dir: -1 },
     charts: [],
+    chartEls: [],
     syncing: false,
     region: 'ALL',           // 지수 카드 지역 필터
     tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false },
@@ -221,6 +222,19 @@
     });
   }
 
+  /* 차트를 만든 뒤 숨겨진 탭 때문에 폭이 0으로 잡힌 경우, 탭을 보여 줄 때 실제 폭으로 다시 맞춘다. */
+  function trackChart(chart, el) {
+    STATE.charts.push(chart);
+    STATE.chartEls.push({ chart: chart, el: el });
+  }
+
+  function fitCharts() {
+    STATE.chartEls.forEach(function (p) {
+      var w = p.el && p.el.clientWidth;
+      if (w && w > 80) { try { p.chart.applyOptions({ width: w }); } catch (e) {} }
+    });
+  }
+
   function switchTab(tab) {
     STATE.tab = tab;
     $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-tab') === tab); });
@@ -229,6 +243,7 @@
     });
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'company') { loadKrx(); renderCompany(); }
+    fitCharts();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -451,6 +466,7 @@
     }));
     chart.timeScale().fitContent();
     STATE.charts.push(chart);
+    trackChart(chart, el);
   }
 
   /* ---------------------------------------------------------------- 유동성 탭 */
@@ -578,6 +594,7 @@
       localization: { locale: 'ko-KR' }
     });
     STATE.charts.push(chart);
+    trackChart(chart, el);
     function seriesFor(item, color, title) {
       var s = chart.addLineSeries({ color: color, lineWidth: 1.8, priceLineVisible: false, title: title });
       var dates = item.spark_dates || [];
@@ -1122,6 +1139,7 @@
   function disposeCharts() {
     STATE.charts.forEach(function (c) { try { c.remove(); } catch (e) {} });
     STATE.charts = [];
+    STATE.chartEls = [];
   }
 
   function chartBaseOptions(height) {
@@ -1160,6 +1178,7 @@
     var width = priceEl.clientWidth || 600;
     var priceChart = LightweightCharts.createChart(priceEl, Object.assign(chartBaseOptions(priceEl.clientHeight || 380), { width: width }));
     STATE.charts.push(priceChart);
+    trackChart(priceChart, priceEl);
 
     var candleSeries = priceChart.addCandlestickSeries({
       upColor: cssVar('--up'), downColor: cssVar('--down'),
@@ -1241,6 +1260,7 @@
         rightPriceScale: { borderColor: cssVar('--line'), scaleMargins: { top: 0.15, bottom: 0.15 } }
       }));
       STATE.charts.push(rsiChart);
+      trackChart(rsiChart, rsiEl);
       charts.push(rsiChart);
       var rsiSeries = rsiChart.addLineSeries({ color: cssVar('--accent'), lineWidth: 1.6, priceLineVisible: false, lastValueVisible: true });
       rsiSeries.setData(lineData(rsiCalc(closes, 14)));
@@ -1258,6 +1278,7 @@
         rightPriceScale: { borderColor: cssVar('--line'), scaleMargins: { top: 0.2, bottom: 0.2 } }
       }));
       STATE.charts.push(macdChart);
+      trackChart(macdChart, macdEl);
       charts.push(macdChart);
       var histSeries = macdChart.addHistogramSeries({
         priceLineVisible: false, lastValueVisible: false,

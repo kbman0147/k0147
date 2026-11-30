@@ -14,6 +14,7 @@ import quickjs
 
 ROOT = "stock-platform"
 DATA = open(f"{ROOT}/data/market_data.json", encoding="utf-8").read()
+COMPANIES = open(f"{ROOT}/data/company_reports.json", encoding="utf-8").read()
 APP = open(f"{ROOT}/app.js", encoding="utf-8").read()
 
 SHIM = r"""
@@ -51,8 +52,8 @@ function elFor(sel) {
   return __els[sel];
 }
 
-// 탭 버튼 5개
-['indices','supply','liquidity','screener','chart'].forEach(function(t){
+// 탭 버튼 6개
+['indices','supply','liquidity','screener','chart','company'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -99,7 +100,12 @@ var localStorage = { _d: {}, getItem: function(k){ return this._d[k] || null; },
 function getComputedStyle(node) { return { getPropertyValue: function(n){ return ({'--up':'#ff4d6a','--down':'#2ebd85','--warn':'#ffb020','--accent':'#4f8cff','--text-faint':'#66748c','--line':'#232c3d','--line-soft':'#1b2432'})[n] || '#888'; } }; }
 
 var DATA = null;
+var DATA2 = null;
+function payloadFor(url) {
+  return (String(url).indexOf("company_reports") >= 0 && DATA2) ? DATA2 : DATA;
+}
 function fetchStub(url) {
+  var __payload = payloadFor(url);
   return {
     then: function(onOk) {
       try {
@@ -108,7 +114,7 @@ function fetchStub(url) {
           json: function() {
             return {
               then: function(cb) {
-                try { cb(DATA); } catch (e) { __errors.push('render: ' + (e && e.stack ? e.stack : e)); }
+                try { cb(__payload); } catch (e) { __errors.push('render: ' + (e && e.stack ? e.stack : e)); }
                 return { then: function(){ return this; }, catch: function(){ return this; } };
               },
               catch: function(){ return this; }
@@ -228,6 +234,24 @@ if (sel && sel._h && sel._h.change) {
 } else {
   out.inter.selectChange = 'select 핸들러 없음';
 }
+// 기업분석: 종목명 검색 → 리포트 발행
+out.company = {};
+try {
+  var q1 = __els['#companyQuery'];
+  var b1 = __els['#companySearchBtn'];
+  if (q1) q1.value = '삼성전자';
+  if (b1 && b1._h && b1._h.click) b1._h.click();
+  out.company.byName = (__els['#companyBody'] || {})._html || '';
+} catch (e) { out.errors.push('company name search: ' + (e && e.stack ? e.stack : e)); }
+// 기업분석: 미수록 사업자번호 → DART 안내 카드
+try {
+  var q2 = __els['#companyQuery'];
+  var b2 = __els['#companySearchBtn'];
+  if (q2) q2.value = '123-45-67890';
+  if (b2 && b2._h && b2._h.click) b2._h.click();
+  out.company.byBizUnknown = (__els['#companyBody'] || {})._html || '';
+  if (q2) q2.value = '';
+} catch (e) { out.errors.push('company biz search: ' + (e && e.stack ? e.stack : e)); }
 // 테마 토글
 try { var tb = (__els['#themeBtn']._h || {}).click; if (tb) tb(); } catch(e) { out.errors.push('theme: ' + e); }
 // 새로고침
@@ -249,6 +273,7 @@ fetch = function(){ return {
 };};
 ''')
     ctx.eval("var __DATA__ = " + json.dumps(json.loads(DATA)) + ";")
+    ctx.eval("var DATA2 = " + json.dumps(json.loads(COMPANIES)) + ";")
     ctx.eval(APP)
     ctx.eval("var __BOOT__ = __bootFn;")
     runner = RUNNER.replace("__BOOT__", "__bootFn")
@@ -294,6 +319,22 @@ fetch = function(){ return {
         ("차트 안내문", "투자 자문이 아닙니다" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
     ]
+    comp = (res.get("company") or {})
+    by_name = comp.get("byName") or ""
+    by_biz = comp.get("byBizUnknown") or ""
+    checks += [
+        ("차트 5대 기법 표", "차트 5대 기법 비교" in res["afterTabs"]["chart"]),
+        ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
+        ("유동성 국채금리", "주요국 국채금리" in res["html"]["#liquidityBody"]),
+        ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),
+        ("기업분석 검색 리포트", "기업 개요" in by_name and "사업자등록번호" in by_name),
+        ("기업분석 미수록 안내", "DART" in by_biz and "찾지 못했습니다" in by_biz),
+    ]
+    for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
+        if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
+            ok = False
+            print(f"  !! {label} HTML에 undefined/NaN")
+            break
     print("\n== 콘텐츠 확인 ==")
     for name, passed in checks:
         print(f"  {'OK ' if passed else 'FAIL'} {name}")
@@ -326,6 +367,9 @@ fetch = function(){ return {
         print("  없음")
 
     # 샘플 HTML 일부 출력
+    print("\n== 기업분석 렌더 ==")
+    print("  리포트 길이:", len(by_name), "바이트 · 미수록 안내 길이:", len(by_biz), "바이트")
+
     print("\n== 샘플 (지수 카드 1개) ==")
     m = re.search(r"<article.*?</article>", res["html"]["#indexGrid"], re.S)
     if m:

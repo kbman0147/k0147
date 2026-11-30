@@ -20,7 +20,8 @@
     companyQuery: '',
     companyMiss: '',
     favs: [],                // 관심종목 종목코드(localStorage)
-    favOnly: false,          // ★ 관심종목만 보기
+    favOnly: false,          // ★ 관심종목만 보기(스크리너)
+    chartFavOnly: false,     // ★ 관심종목만 보기(차트 선택 목록)
     preset: null,            // 조건 검색 프리셋 id
     krx: null,              // 상장법인 목록(지연 로드)
     krxLoading: false,
@@ -961,10 +962,16 @@
             (cur.kind === 'index' && cur.obj.key === x.key ? ' selected' : '') + '>' + x.name + '</option>';
         }).join('') + '</optgroup>';
     var options = indexGroups +
-      '<optgroup label="국내 종목">' + (d.stocks || []).filter(function (x) { return x.market === 'KR'; }).map(function (x) {
+      '<optgroup label="국내 종목' + (STATE.chartFavOnly ? ' · 관심종목' : '') + '">' +
+      (d.stocks || []).filter(function (x) {
+        return x.market === 'KR' && (!STATE.chartFavOnly || isFav(x.code));
+      }).map(function (x) {
         return '<option value="stock:' + x.code + '"' + (cur.kind === 'stock' && cur.obj.code === x.code ? ' selected' : '') + '>' + x.name + '</option>';
       }).join('') + '</optgroup>' +
-      '<optgroup label="미국 종목">' + (d.stocks || []).filter(function (x) { return x.market === 'US'; }).map(function (x) {
+      '<optgroup label="미국 종목' + (STATE.chartFavOnly ? ' · 관심종목' : '') + '">' +
+      (d.stocks || []).filter(function (x) {
+        return x.market === 'US' && (!STATE.chartFavOnly || isFav(x.code));
+      }).map(function (x) {
         return '<option value="stock:' + x.code + '"' + (cur.kind === 'stock' && cur.obj.code === x.code ? ' selected' : '') + '>' + x.name + '</option>';
       }).join('') + '</optgroup>';
 
@@ -1009,6 +1016,7 @@
       '<div class="chart-toolbar">' +
         '<select id="symbolSelect" aria-label="종목 또는 지수 선택">' + options + '</select>' +
         (cur.kind === 'stock' ? starBtn(cur.obj.code, 'star-lg') : '') +
+        '<button class="chip fav-chip' + (STATE.chartFavOnly ? ' on' : '') + '" data-chartfav="1">★ 관심종목만</button>' +
         '<span class="pill">' + (isIndex ? ('지수 · ' + (o.region || '')) : (o.market === 'KR' ? (o.krx || '국내 종목') : '미국 종목')) + '</span>' +
         '<span class="pill">일봉 6개월</span>' +
         '<span class="pill" id="rangeStats"></span>' +
@@ -1062,6 +1070,16 @@
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
         toggleFav(b.getAttribute('data-fav'));
+      });
+    });
+    $$('#chartBody [data-chartfav]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.chartFavOnly = !STATE.chartFavOnly;
+        if (STATE.chartFavOnly && STATE.target && STATE.target.type === 'stock' && !isFav(STATE.target.key)) {
+          var firstFav = (STATE.data.stocks || []).filter(function (s) { return isFav(s.code); })[0];
+          if (firstFav) STATE.target = { type: 'stock', key: firstFav.code };
+        }
+        renderChartTab();
       });
     });
 

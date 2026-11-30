@@ -65,7 +65,14 @@ function elFor(sel) {
 
 var document = {
   querySelector: function(sel) { return elFor(sel); },
-  querySelectorAll: function(sel) { return parseEls(sel, (__els['#screenBody'] || {})._html || ''); },
+  querySelectorAll: function(sel) {
+    // '#chartBody [data-fav]' 처럼 범위가 붙은 선택자는 해당 요소의 HTML에서 판다.
+    var scope = null;
+    var m = sel.match(/^#([A-Za-z0-9_-]+)\s+(.+)$/);
+    if (m && __els['#' + m[1]]) scope = __els['#' + m[1]]._html || '';
+    if (scope === null) scope = (__els['#screenBody'] || {})._html || '';
+    return parseEls(sel, scope);
+  },
   addEventListener: function(ev, fn) { if (ev === 'DOMContentLoaded') __bootFn = fn; },
   createElement: function() { return makeEl('new'); },
   documentElement: { _attrs: {}, setAttribute: function(k,v){ this._attrs[k]=v; }, getAttribute: function(k){ return this._attrs[k] || 'dark'; } },
@@ -89,6 +96,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-company]') attr = 'data-company';
   else if (sel === '[data-suggest]') attr = 'data-suggest';
   else if (sel === '#chartBody [data-fav]') attr = 'data-fav';
+  else if (sel === '#chartBody [data-chartfav]') attr = 'data-chartfav';
   else if (sel === '#companyBody [data-fav]') attr = 'data-fav';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
@@ -308,6 +316,15 @@ if (sbtn.length) {
     var st = (__parsed['[data-target]'] || []).filter(function(x){ return x.getAttribute('data-target').indexOf('stock:') === 0; })[0];
     if (st) st._h.click();
     out.newfeat.chartStar = ((__els['#chartBody']._html || '').match(/class="star[^"]*" data-fav=/g) || []).length;
+    var cf = fresh('#chartBody [data-chartfav]', '#chartBody');
+    if (cf.length) {
+      try { cf[0]._h.click(); } catch(e) { out.errors.push('chartfav: ' + e); }
+      var chh = __els['#chartBody']._html || '';
+      out.newfeat.chartFav = { on: chh.indexOf('fav-chip on') >= 0,
+                               optgroup: chh.indexOf('· 관심종목') >= 0 };
+      var cf2 = fresh('#chartBody [data-chartfav]', '#chartBody');
+      if (cf2.length) { try { cf2[0]._h.click(); } catch(e) {} }
+    }
   } catch(e) { out.errors.push('chart star: ' + e); }
 }
 
@@ -493,6 +510,10 @@ fetch = function(){ return {
     if nf.get("chartStar") == 0:
         ok = False
         print("  !! 차트 탭 ★ 버튼 없음")
+    cf = nf.get("chartFav") or {}
+    if not (cf.get("on") and cf.get("optgroup")):
+        ok = False
+        print("  !! 차트 탭 관심종목만 필터 이상")
     krx = nf.get("krx") or {}
     if krx:
         if not (krx.get("hasBasic") and krx.get("hasNaver") and krx.get("hasDart")):

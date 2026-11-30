@@ -231,7 +231,14 @@
   function fitCharts() {
     STATE.chartEls.forEach(function (p) {
       var w = p.el && p.el.clientWidth;
-      if (w && w > 80) { try { p.chart.applyOptions({ width: w }); } catch (e) {} }
+      if (!w || w <= 80) return;
+      var prev = p.width || 0;
+      if (Math.abs(w - prev) <= 1) return;          // 폭이 그대로면 손대지 않는다
+      try {
+        p.chart.applyOptions({ width: w });
+        if (!prev) p.chart.timeScale().fitContent();  // 술김 탭에서 0폭으로 만들어진 차트만 범위를 다시 맞춘다
+        p.width = w;
+      } catch (e) {}
     });
   }
 

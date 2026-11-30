@@ -45,13 +45,16 @@ jobs:
           fi
 
       - name: Fetch market data
+        env:
+          # DART OpenAPI 기업개황·공시를 함께 받고 싶으면 저장소 Settings → Secrets 에 DART_API_KEY 추가
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: python scripts/fetch_data.py --verbose
 
       - name: Commit and push if changed
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/market_data.json
+          git add data/market_data.json data/company_reports.json data/krx_list.json
           if git diff --cached --quiet; then
             echo "변경 없음 — 커밋 생략"
             exit 0

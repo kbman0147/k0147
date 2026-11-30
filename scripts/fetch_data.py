@@ -11,7 +11,13 @@
 1) Yahoo Finance v8 chart API      : 지수/종목 일봉 시세(시·고·저·종가·거래량), 글로벌 지표
 2) Yahoo Finance v7 quote API      : 미국 종목 PER/PBR/배당수익률/시가총액 (crumb 쿠키 사용)
 3) NAVER 주식 모바일 API           : 국내 지수·종목 시세, 국내 종목 PER/PBR/배당수익률,
-                                     투자자별(개인/외국인/기관) 순매수, 프로그램 매매, 선물 수급
+                                     투자자별(개인/외국인/기관) 순매수, 프로그램 매매, 선물 수급,
+                                     상장법인 목록(KOSPI·KOSDAQ)·업종 분류
+4) NAVER 증시자금동향(신형)         : 고객예탁금·신용잔고(신용거래융자) 일별 잔고
+5) NAVER 일봉(siseJson)            : 코스피·코스닥 일봉 OHLCV — Yahoo 가 시·고·저를 비울 때 보완
+6) 한국은행 ECOS OpenAPI           : M2 통화량(평잔, 원계열) 월별
+7) CNBC quote API                  : 주요국 국채금리, 일부 해외지수의 당일 시·고·저 보완
+8) DART OpenAPI(선택)              : 사용자 인증키를 넣었을 때만 기업개황·공시 원문 조회
 
 원칙
 ----
@@ -25,11 +31,14 @@
     python3 scripts/fetch_data.py                 # data/market_data.json 갱신
     python3 scripts/fetch_data.py --verbose       # 수집 로그 상세 출력
     python3 scripts/fetch_data.py --out /tmp/x.json
+    python3 scripts/fetch_data.py --refresh-list  # 상장법인 목록(krx_list.json) 캐시 무시하고 재수집
+    python3 scripts/fetch_data.py --dart-key KEY  # DART OpenAPI 키(없으면 환경변수 DART_API_KEY)
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import http.cookiejar
 import json
@@ -37,11 +46,12 @@ import os
 import random
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 # --------------------------------------------------------------------------------------
 # 수집 대상 정의
@@ -73,23 +83,45 @@ LIQUIDITY: Sequence[Dict[str, Any]] = (
     {"key": "WTI", "name": "WTI 유가(선물)", "symbol": "CL=F", "unit": "USD", "digits": 2, "kind": "commodity"},
 )
 
-# 종목 유니버스 (국내 14 / 미국 14 = 28종목)
+# 종목 유니버스: 상세 리포트 대상(국내 32 / 미국 14 = 46종목).
+# krx 는 국내 시장구분(KOSPI/KOSDAQ)이며, 상세 수록 대상이 아닌 나머지 상장사는
+# data/krx_list.json(전 상장법인 목록)으로 검색·기본정보를 제공한다.
 STOCKS: Sequence[Dict[str, str]] = (
-    # 국내
-    {"code": "005930", "ticker": "005930.KS", "name": "삼성전자", "market": "KR", "sector": "반도체"},
-    {"code": "000660", "ticker": "000660.KS", "name": "SK하이닉스", "market": "KR", "sector": "반도체"},
-    {"code": "005380", "ticker": "005380.KS", "name": "현대차", "market": "KR", "sector": "자동차"},
-    {"code": "000270", "ticker": "000270.KS", "name": "기아", "market": "KR", "sector": "자동차"},
-    {"code": "105560", "ticker": "105560.KS", "name": "KB금융", "market": "KR", "sector": "금융"},
-    {"code": "035420", "ticker": "035420.KS", "name": "NAVER", "market": "KR", "sector": "인터넷"},
-    {"code": "035720", "ticker": "035720.KS", "name": "카카오", "market": "KR", "sector": "인터넷"},
-    {"code": "068270", "ticker": "068270.KS", "name": "셀트리온", "market": "KR", "sector": "바이오"},
-    {"code": "207940", "ticker": "207940.KS", "name": "삼성바이오로직스", "market": "KR", "sector": "바이오"},
-    {"code": "012450", "ticker": "012450.KS", "name": "한화에어로스페이스", "market": "KR", "sector": "방산"},
-    {"code": "329180", "ticker": "329180.KS", "name": "HD현대중공업", "market": "KR", "sector": "조선"},
-    {"code": "034020", "ticker": "034020.KS", "name": "두산에너빌리티", "market": "KR", "sector": "기계"},
-    {"code": "005490", "ticker": "005490.KS", "name": "POSCO홀딩스", "market": "KR", "sector": "철강"},
-    {"code": "006400", "ticker": "006400.KS", "name": "삼성SDI", "market": "KR", "sector": "2차전지"},
+    # 국내 · 코스피
+    {"code": "005930", "ticker": "005930.KS", "name": "삼성전자", "market": "KR", "krx": "KOSPI", "sector": "반도체"},
+    {"code": "000660", "ticker": "000660.KS", "name": "SK하이닉스", "market": "KR", "krx": "KOSPI", "sector": "반도체"},
+    {"code": "005380", "ticker": "005380.KS", "name": "현대차", "market": "KR", "krx": "KOSPI", "sector": "자동차"},
+    {"code": "000270", "ticker": "000270.KS", "name": "기아", "market": "KR", "krx": "KOSPI", "sector": "자동차"},
+    {"code": "105560", "ticker": "105560.KS", "name": "KB금융", "market": "KR", "krx": "KOSPI", "sector": "금융"},
+    {"code": "035420", "ticker": "035420.KS", "name": "NAVER", "market": "KR", "krx": "KOSPI", "sector": "인터넷"},
+    {"code": "035720", "ticker": "035720.KS", "name": "카카오", "market": "KR", "krx": "KOSPI", "sector": "인터넷"},
+    {"code": "068270", "ticker": "068270.KS", "name": "셀트리온", "market": "KR", "krx": "KOSPI", "sector": "바이오"},
+    {"code": "207940", "ticker": "207940.KS", "name": "삼성바이오로직스", "market": "KR", "krx": "KOSPI", "sector": "바이오"},
+    {"code": "012450", "ticker": "012450.KS", "name": "한화에어로스페이스", "market": "KR", "krx": "KOSPI", "sector": "방산"},
+    {"code": "329180", "ticker": "329180.KS", "name": "HD현대중공업", "market": "KR", "krx": "KOSPI", "sector": "조선"},
+    {"code": "034020", "ticker": "034020.KS", "name": "두산에너빌리티", "market": "KR", "krx": "KOSPI", "sector": "기계"},
+    {"code": "005490", "ticker": "005490.KS", "name": "POSCO홀딩스", "market": "KR", "krx": "KOSPI", "sector": "철강"},
+    {"code": "006400", "ticker": "006400.KS", "name": "삼성SDI", "market": "KR", "krx": "KOSPI", "sector": "2차전지"},
+    {"code": "373220", "ticker": "373220.KS", "name": "LG에너지솔루션", "market": "KR", "krx": "KOSPI", "sector": "2차전지"},
+    {"code": "028260", "ticker": "028260.KS", "name": "삼성물산", "market": "KR", "krx": "KOSPI", "sector": "건설·상사"},
+    {"code": "012330", "ticker": "012330.KS", "name": "현대모비스", "market": "KR", "krx": "KOSPI", "sector": "자동차부품"},
+    {"code": "051910", "ticker": "051910.KS", "name": "LG화학", "market": "KR", "krx": "KOSPI", "sector": "화학"},
+    {"code": "055550", "ticker": "055550.KS", "name": "신한지주", "market": "KR", "krx": "KOSPI", "sector": "금융"},
+    {"code": "086790", "ticker": "086790.KS", "name": "하나금융지주", "market": "KR", "krx": "KOSPI", "sector": "금융"},
+    {"code": "009150", "ticker": "009150.KS", "name": "삼성전기", "market": "KR", "krx": "KOSPI", "sector": "전자부품"},
+    {"code": "066570", "ticker": "066570.KS", "name": "LG전자", "market": "KR", "krx": "KOSPI", "sector": "가전"},
+    {"code": "096770", "ticker": "096770.KS", "name": "SK이노베이션", "market": "KR", "krx": "KOSPI", "sector": "정유"},
+    {"code": "259960", "ticker": "259960.KS", "name": "크래프톤", "market": "KR", "krx": "KOSPI", "sector": "게임"},
+    {"code": "352820", "ticker": "352820.KS", "name": "하이브", "market": "KR", "krx": "KOSPI", "sector": "엔터테인먼트"},
+    {"code": "017670", "ticker": "017670.KS", "name": "SK텔레콤", "market": "KR", "krx": "KOSPI", "sector": "통신"},
+    {"code": "033780", "ticker": "033780.KS", "name": "KT&G", "market": "KR", "krx": "KOSPI", "sector": "담배"},
+    {"code": "090430", "ticker": "090430.KS", "name": "아모레퍼시픽", "market": "KR", "krx": "KOSPI", "sector": "화장품"},
+    {"code": "018260", "ticker": "018260.KS", "name": "삼성에스디에스", "market": "KR", "krx": "KOSPI", "sector": "IT서비스"},
+    # 국내 · 코스닥
+    {"code": "247540", "ticker": "247540.KQ", "name": "에코프로비엠", "market": "KR", "krx": "KOSDAQ", "sector": "2차전지"},
+    {"code": "196170", "ticker": "196170.KQ", "name": "알테오젠", "market": "KR", "krx": "KOSDAQ", "sector": "바이오"},
+    {"code": "058470", "ticker": "058470.KQ", "name": "리노공업", "market": "KR", "krx": "KOSDAQ", "sector": "반도체부품"},
+    {"code": "293490", "ticker": "293490.KQ", "name": "카카오게임즈", "market": "KR", "krx": "KOSDAQ", "sector": "게임"},
     # 미국
     {"code": "NVDA", "ticker": "NVDA", "name": "NVIDIA", "market": "US", "sector": "반도체"},
     {"code": "AAPL", "ticker": "AAPL", "name": "Apple", "market": "US", "sector": "하드웨어"},
@@ -148,21 +180,29 @@ def warn(msg: str) -> None:
 # HTTP
 # --------------------------------------------------------------------------------------
 
-_OPENER: Optional[urllib.request.OpenerDirector] = None
+_TL = threading.local()
 _YAHOO_CRUMB: Optional[str] = None
+_CRUMB_LOCK = threading.Lock()
+
+
+def _new_opener() -> urllib.request.OpenerDirector:
+    cj = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    op.addheaders = [
+        ("User-Agent", USER_AGENT),
+        ("Accept", "application/json,text/plain,*/*"),
+        ("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.8"),
+    ]
+    return op
 
 
 def _opener() -> urllib.request.OpenerDirector:
-    global _OPENER
-    if _OPENER is None:
-        cj = http.cookiejar.CookieJar()
-        _OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-        _OPENER.addheaders = [
-            ("User-Agent", USER_AGENT),
-            ("Accept", "application/json,text/plain,*/*"),
-            ("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.8"),
-        ]
-    return _OPENER
+    """스레드별 opener. 병렬 수집(ThreadPoolExecutor)에서 쿠키·커넥션 상태가 섞이지 않게 한다."""
+    op = getattr(_TL, "opener", None)
+    if op is None:
+        op = _new_opener()
+        _TL.opener = op
+    return op
 
 
 def http_get(url: str, *, timeout: int = 25, retries: int = 3,
@@ -424,6 +464,158 @@ def naver_stock(code: str) -> Optional[Dict[str, Any]]:
         } if consensus else None,
         "deal": deals[0] if deals else None,
     }
+
+
+# --------------------------------------------------------------------------------------
+# NAVER 신형 증권 웹(stock.naver.com) 공개 API — 상장법인 목록 / 증시자금동향
+# --------------------------------------------------------------------------------------
+
+NAVER_WEB = "https://stock.naver.com"
+
+NAVER_WEB_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Referer": NAVER_WEB + "/",
+    "Accept": "application/json",
+}
+
+
+def naver_web_json(path: str) -> Optional[Any]:
+    return get_json(NAVER_WEB + path, headers=NAVER_WEB_HEADERS, retries=3, timeout=25)
+
+
+def naver_market_list(market: str, page_size: int = 100, max_pages: int = 40) -> List[Dict[str, Any]]:
+    """코스피·코스닥 전 종목 목록(시가총액순). ETF·ETN 은 제외한다."""
+    first = naver_json(f"/stocks/marketValue/{market}?page=1&pageSize={page_size}")
+    if not first:
+        return []
+    rows: List[Dict[str, Any]] = list(first.get("stocks") or [])
+    total = int(first.get("totalCount") or 0)
+    pages = min(max_pages, max(1, (total + page_size - 1) // page_size)) if total else 1
+    if pages > 1:
+        def fetch(page: int) -> List[Dict[str, Any]]:
+            d = naver_json(f"/stocks/marketValue/{market}?page={page}&pageSize={page_size}")
+            return list((d or {}).get("stocks") or [])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            for chunk in ex.map(fetch, range(2, pages + 1)):
+                rows.extend(chunk)
+    return [r for r in rows if (r.get("stockEndType") or "stock") == "stock"]
+
+
+def naver_industry_map() -> Dict[str, str]:
+    """업종 그룹별 종목을 모아 {종목코드: 업종명} 을 만든다(업종 그룹 79개 × 페이지)."""
+    groups: List[Dict[str, Any]] = []
+    page = 1
+    while page <= 5:
+        d = naver_json(f"/stocks/industry?page={page}&pageSize=100")
+        if not d:
+            break
+        rows = d.get("groups") or []
+        total = int(d.get("totalCount") or 0)
+        groups.extend(rows)
+        if not rows or len(groups) >= total:
+            break
+        page += 1
+    name_by_no = {int(g["no"]): g.get("name") for g in groups if g.get("no") is not None}
+
+    def fetch(no: int) -> Tuple[int, List[Dict[str, Any]]]:
+        items: List[Dict[str, Any]] = []
+        page = 1
+        while page <= 20:
+            dd = naver_json(f"/stocks/industry/{no}?page={page}&pageSize=100")
+            if not dd:
+                break
+            rows = dd.get("stocks") or []
+            total = int(dd.get("totalCount") or 0)
+            items.extend(rows)
+            if not rows or len(items) >= total:
+                break
+            page += 1
+        return no, items
+
+    mapping: Dict[str, str] = {}
+    if not name_by_no:
+        return mapping
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for no, items in ex.map(fetch, list(name_by_no.keys())):
+            industry = name_by_no.get(no)
+            for it in items:
+                code = it.get("itemCode")
+                if code and code not in mapping and industry:
+                    mapping[code] = industry
+    return mapping
+
+
+def naver_daily(symbol: str, days: int = 45) -> Dict[str, Dict[str, float]]:
+    """네이버 일봉(siseJson) — 날짜별 OHLCV. Yahoo 가 시·고·저를 비우는 국내 지수 보완용."""
+    end = dt.datetime.now().astimezone()
+    start = end - dt.timedelta(days=days)
+    url = ("https://api.finance.naver.com/siseJson.naver?symbol=" + urllib.parse.quote(symbol)
+           + "&requestType=1&startTime=" + start.strftime("%Y%m%d")
+           + "&endTime=" + end.strftime("%Y%m%d") + "&timeframe=day")
+    raw = http_get(url, retries=2, timeout=20)
+    if not raw:
+        return {}
+    text = raw.decode("utf-8", "replace")
+    out: Dict[str, Dict[str, float]] = {}
+    for m in re.finditer(r'\["(\d{8})",\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+),\s*(-?[\d.]+)', text):
+        d = m.group(1)
+        try:
+            out[f"{d[:4]}-{d[4:6]}-{d[6:]}"] = {
+                "o": float(m.group(2)), "h": float(m.group(3)),
+                "l": float(m.group(4)), "c": float(m.group(5)), "v": float(m.group(6)),
+            }
+        except ValueError:
+            continue
+    return out
+
+
+def naver_kr_deposit(page_size: int = 80) -> List[Dict[str, Any]]:
+    """네이버 증시자금동향 — 고객예탁금·신용잔고(신용거래융자) 일별 잔고(단위 억원)."""
+    d = naver_web_json(f"/api/domestic/market/trendDeposit?startIdx=0&pageSize={page_size}")
+    rows = (d or {}).get("content") or []
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        out.append({
+            "date": r.get("bizdate"),
+            "deposit": num(r.get("customerDeposit")),
+            "deposit_diff": num(r.get("customerDepositDiff")),
+            "credit": num(r.get("creditLoan")),
+            "credit_diff": num(r.get("creditLoanDiff")),
+            "fund_stock": num(r.get("beneficiaryCertificateStock")),
+            "fund_stock_diff": num(r.get("beneficiaryCertificateStockDiff")),
+        })
+    out = [r for r in out if r["date"]]
+    out.sort(key=lambda r: r["date"])
+    return out
+
+
+# 한국은행 ECOS OpenAPI — M2(평잔, 원계열) 월별. 인증키가 없으면 공개 샘플키(호출당 10건) 사용.
+ECOS_KEY = os.environ.get("ECOS_API_KEY", "sample")
+ECOS_M2_URL = ("https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/10/161Y006/M/"
+               "{start}/{end}/BBHA00")
+
+
+def ecos_m2(months: int = 24) -> List[Dict[str, Any]]:
+    """최근 months 개월 M2(평잔, 원계열). 반환값 단위는 조원(원천 십억원 ÷ 1,000)."""
+    today = dt.date.today()
+    last = today.year * 12 + today.month - 1
+    first = last - (months - 1)
+    got: Dict[str, float] = {}
+    start = first
+    while start <= last:
+        end = min(start + 9, last)          # 샘플키 제한(호출당 10건)에 맞춰 10개월씩
+        sa = f"{start // 12}{start % 12 + 1:02d}"
+        sb = f"{end // 12}{end % 12 + 1:02d}"
+        d = get_json(ECOS_M2_URL.format(key=urllib.parse.quote(ECOS_KEY), start=sa, end=sb),
+                     retries=2, timeout=25)
+        for r in ((d or {}).get("StatisticSearch") or {}).get("row") or []:
+            t = str(r.get("TIME") or "")
+            v = num(r.get("DATA_VALUE"))
+            if len(t) == 6 and v is not None:
+                got[t] = v
+        start = end + 1
+    return [{"month": f"{k[:4]}-{k[4:]}", "value": round(v / 1000.0, 1)}
+            for k, v in sorted(got.items())]
 
 
 # --------------------------------------------------------------------------------------
@@ -1224,6 +1416,58 @@ def candles_for_chart(rows: List[Dict[str, Any]], days: int = CANDLE_DAYS) -> Di
 
 
 # --------------------------------------------------------------------------------------
+# 마지막 일봉 보완 — Yahoo 가 당일 시·고·저를 0/종가로 주는 경우
+# --------------------------------------------------------------------------------------
+
+# 네이버 일봉(siseJson) 심볼 — 국내 지수
+NAVER_INDEX_SYMBOL = {"KOSPI": "KOSPI", "KOSDAQ": "KOSDAQ"}
+# CNBC 심볼 — 해외 지수의 당일 시·고·저 보완
+CNBC_INDEX_SYMBOL = {"STOXX50E": ".STOXX50E", "N225": ".N225", "HSI": ".HSI",
+                     "SSEC": ".SSEC", "NIFTY": ".NSEI", "SP500": ".SPX"}
+
+
+def _flat_bar(bar: Dict[str, Any]) -> bool:
+    """시·고·저가 모두 종가와 같거나 0인 퇴화 봉인가."""
+    o, h, l, c = bar["o"], bar["h"], bar["l"], bar["c"]
+    if h <= 0 or l <= 0:
+        return True
+    return abs(h - l) <= 1e-9 and abs(h - c) <= 1e-9 and abs(o - c) <= 1e-9
+
+
+def last_bar_patch(spec: Dict[str, str], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """마지막 일봉이 퇴화(점)일 때 실제 OHLCV 로 보완한다. 불가능하면 None."""
+    if not rows:
+        return None
+    bar = rows[-1]
+    if not _flat_bar(bar):
+        return None
+    day = dt.datetime.fromtimestamp(bar["t"], dt.timezone.utc).date().isoformat()
+
+    # 1) 국내 지수 → 네이버 일봉
+    kr_symbol = NAVER_INDEX_SYMBOL.get(spec.get("key"))
+    if kr_symbol:
+        row = naver_daily(kr_symbol).get(day)
+        if row and row["c"] > 0 and row["h"] >= row["l"]:
+            o, h, l, c = row["o"], row["h"], row["l"], row["c"]
+            return {"o": o, "h": max(h, c, o), "l": min(l, c, o), "c": c,
+                    "v": row["v"], "date": day, "source": "NAVER 일봉(siseJson)"}
+
+    # 2) 해외 지수 → CNBC 당일 호가
+    cn = CNBC_INDEX_SYMBOL.get(spec.get("key"))
+    if cn:
+        q = _cnbc_quotes([cn]).get(cn) or {}
+        o, h, l = _num_from(q.get("open")), _num_from(q.get("high")), _num_from(q.get("low"))
+        last = _num_from(q.get("last"))
+        m = re.match(r"(\d{4}-\d{2}-\d{2})", str(q.get("last_time") or ""))
+        qday = m.group(1) if m else None
+        if None not in (o, h, l, last) and o and h and l and last and (qday is None or qday == day):
+            vol = _num_from(q.get("volume")) or 0.0
+            return {"o": o, "h": max(h, last, o), "l": min(l, last, o), "c": last,
+                    "v": vol, "date": day, "source": "CNBC quote"}
+    return None
+
+
+# --------------------------------------------------------------------------------------
 # 수집 단계
 # --------------------------------------------------------------------------------------
 
@@ -1235,10 +1479,22 @@ def collect_indices() -> List[Dict[str, Any]]:
             warn(f"지수 {spec['name']}({spec['symbol']}) 시세 수집 실패")
             continue
         rows = ch["rows"]
+        patch = last_bar_patch(spec, rows)
+        if patch:
+            last_bar = rows[-1]
+            vol = patch.get("v") or 0
+            rows[-1] = {"t": last_bar["t"], "o": patch["o"], "h": patch["h"], "l": patch["l"],
+                        "c": patch["c"], "v": vol if vol > 0 else last_bar["v"]}
+            log(f"마지막 봉 보완 {spec['key']} {patch['date']} ← {patch['source']}")
         tech = technical_block(rows)
         ta = technique_analysis(rows)
         sig = technique_signal(ta)
         advice = timing_advice(rows, ta, sig)
+        candles = candles_for_chart(rows)
+        if patch:
+            candles["last_bar"] = {"date": patch["date"], "source": patch["source"],
+                                   "patched": ["open", "high", "low"] +
+                                              (["volume"] if (patch.get("v") or 0) > 0 else [])}
         out.append({
             "key": spec["key"], "name": spec["name"], "symbol": spec["symbol"],
             "market": spec["market"], "region": spec.get("region", spec["market"]),
@@ -1260,7 +1516,7 @@ def collect_indices() -> List[Dict[str, Any]]:
                        "tone": sig["tone"], "reasons": sig["reasons"]},
             "advice": advice,
             "spark": tech["spark"],
-            "candles": candles_for_chart(rows),
+            "candles": candles,
         })
         log(f"지수 수집 {spec['key']} {tech['close']} ({tech['change_pct']}%) → {sig['label']}")
     return out
@@ -1438,6 +1694,151 @@ def collect_bonds() -> Dict[str, Any]:
             {"name": "CNBC quote API (Tradeweb 호가)", "use": "주요국 국채 2·10·30년물 금리와 전일 대비"},
             {"name": "U.S. Department of the Treasury", "use": "미국 2·10·30년물 공식 일별 수익률 교차검증"},
         ],
+    }
+
+
+def collect_kr_liquidity() -> Dict[str, Any]:
+    """국내 증시 유동성 — 고객예탁금·신용잔고(네이버 증시자금동향), M2(한국은행 ECOS).
+
+    네이버 증시자금동향의 금액 단위는 억원, ECOS M2 단위는 십억원이므로 M2 는 조원으로 환산한다.
+    값이 없으면 카드를 만들지 않고 warnings 에 남긴다(추정치 생성 없음).
+    """
+    def iso(d: Any) -> Optional[str]:
+        s = str(d or "")
+        return f"{s[:4]}-{s[4:6]}-{s[6:]}" if len(s) == 8 else None
+
+    items: List[Dict[str, Any]] = []
+    rows = naver_kr_deposit(80)
+    asof = iso(rows[-1].get("date")) if rows else None
+    if rows:
+        last, prev = rows[-1], (rows[-2] if len(rows) > 1 else {})
+        for key, name in (("deposit", "고객예탁금"),
+                          ("credit", "신용거래융자 잔고(신용잔고)"),
+                          ("fund_stock", "주식형 펀드(수익증권) 잔고")):
+            vals = [r[key] for r in rows if r.get(key) is not None]
+            if not vals:
+                continue
+            v, p = last.get(key), prev.get(key)
+            items.append({
+                "key": key.upper(), "name": name, "unit": "억원", "digits": 0, "freq": "일",
+                "value": rnd(v, 0), "prev": rnd(p, 0),
+                "change": rnd(v - p, 0) if (v is not None and p is not None) else None,
+                "change_pct": pct(v, p),
+                "asof": asof, "spark": [rnd(x, 0) for x in vals[-60:]],
+                "spark_dates": [iso(r["date"]) for r in rows if r.get(key) is not None][-60:],
+            })
+        ratio = [(r["date"], r["credit"] / r["deposit"] * 100)
+                 for r in rows if r.get("deposit") and r.get("credit") is not None]
+        if ratio:
+            v = ratio[-1][1]
+            p = ratio[-2][1] if len(ratio) > 1 else None
+            items.append({
+                "key": "CREDIT_RATIO", "name": "신용잔고 / 예탁금", "unit": "%", "digits": 2,
+                "freq": "일", "value": rnd(v, 2),
+                "change": rnd(v - p, 2) if p is not None else None, "change_pct": pct(v, p),
+                "asof": iso(ratio[-1][0]), "spark": [rnd(x, 2) for _, x in ratio[-60:]],
+                "spark_dates": [iso(d2) for d2, _ in ratio[-60:]],
+                "derived": "신용거래융자 잔고 ÷ 고객예탁금 × 100 (수집한 두 값으로만 계산)",
+            })
+    else:
+        warn("국내 증시자금(고객예탁금·신용잔고) 수집 실패 — 네이버 증시자금동향")
+
+    m2 = ecos_m2(24)
+    if m2:
+        vals = [m["value"] for m in m2]
+        v = vals[-1]
+        p = vals[-2] if len(vals) > 1 else None
+        items.append({
+            "key": "M2", "name": "M2 통화량(평잔, 원계열)", "unit": "조원", "digits": 1, "freq": "월",
+            "value": v, "prev": p, "change": rnd(v - p, 1) if p is not None else None,
+            "change_pct": pct(v, p),
+            "asof": m2[-1]["month"] + "-01", "asof_label": m2[-1]["month"],
+            "spark": vals[-24:], "spark_labels": [m["month"] for m in m2[-24:]],
+        })
+    else:
+        warn("M2 통화량 수집 실패 — 한국은행 ECOS OpenAPI")
+
+    return {
+        "items": items,
+        "asof": asof,
+        "note": ("고객예탁금·신용잔고는 네이버 금융 증시자금동향(금융투자협회 통계 기반)의 최신 확정치이고, "
+                 "M2는 한국은행 ECOS OpenAPI의 월별 M2(평잔, 원계열)입니다. 신용잔고/예탁금 비율은 "
+                 "이 두 값을 나눠 계산한 참고 지표입니다."),
+        "limits": [
+            "증시자금동향의 금액 단위는 억원이며, 발표 기준일(영업일)과 거래일은 다를 수 있습니다.",
+            "신용거래융자 잔고(신용잔고)는 증권사 신용공여 중 신용융자 잔고이며, 신용대주·예탁증권담보융자는 포함하지 않습니다.",
+            "M2는 월평균 잔액(평잔, 원계열)으로 발표 주기가 월 1회이고, 최근 1~2개월은 잠정치입니다.",
+            "ECOS OpenAPI 인증키가 없는 경우 공개 샘플키를 사용하므로 호출당 10건까지만 받을 수 있습니다(기간을 나눠 호출).",
+            "수집되지 않은 항목은 추정치를 만들지 않고 카드를 비웁니다.",
+        ],
+        "sources": [
+            {"name": "NAVER 증시자금동향(stock.naver.com)", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
+            {"name": "한국은행 ECOS OpenAPI (161Y006)", "use": "M2(평잔, 원계열) 월별 — 십억원을 조원으로 환산"},
+        ],
+    }
+
+
+KRX_LIST_CACHE_HOURS = 72
+
+
+def collect_krx_list(path: str, refresh: bool = False) -> Dict[str, Any]:
+    """코스피·코스닥 전 상장사 목록(종목명·종목코드·시장구분·업종 + 수집 시점 시세/시가총액).
+
+    네이버 증권 공개 API 기준. 상세 리포트 대상이 아닌 종목까지 검색할 수 있게 하는 경량 색인이며,
+    매번 100여 회를 호출하지 않도록 72시간 캐시를 파일로 둔다(data/krx_list.json 이 커밋되면 재사용).
+    """
+    if not refresh and os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                old = json.load(f)
+            gen = dt.datetime.fromisoformat(old.get("generated_at"))
+            age = dt.datetime.now().astimezone() - gen
+            if old.get("items") and len(old["items"]) > 1500 and age < dt.timedelta(hours=KRX_LIST_CACHE_HOURS):
+                log(f"상장법인 목록 재사용 {len(old['items'])}종목 (생성 {old.get('generated_at')})")
+                return old
+        except (OSError, ValueError, TypeError):
+            pass
+
+    kospi = naver_market_list("KOSPI")
+    kosdaq = naver_market_list("KOSDAQ")
+    industries = naver_industry_map()
+
+    items: List[Dict[str, Any]] = []
+    for market, rows in (("KOSPI", kospi), ("KOSDAQ", kosdaq)):
+        for r in rows:
+            code = r.get("itemCode")
+            name = r.get("stockName")
+            if not code or not name:
+                continue
+            cap = num(str(r.get("marketValue") or "").replace(",", ""))
+            items.append({
+                "code": code, "name": name, "market": market,
+                "industry": industries.get(code),
+                "price": num(r.get("closePrice")),
+                "change_pct": num(r.get("fluctuationsRatio")),
+                "market_cap": int(cap * 1e8) if cap else None,
+            })
+    items.sort(key=lambda x: (-(x.get("market_cap") or 0), x["code"]))
+    if not items:
+        warn("상장법인 목록 수집 실패 — 네이버 증권 종목 목록")
+
+    missing_industry = sum(1 for i in items if not i.get("industry"))
+    return {
+        "generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "counts": {
+            "total": len(items),
+            "KOSPI": sum(1 for i in items if i["market"] == "KOSPI"),
+            "KOSDAQ": sum(1 for i in items if i["market"] == "KOSDAQ"),
+            "industry_missing": missing_industry,
+        },
+        "note": ("코스피·코스닥 상장 종목(ETF·ETN 제외)의 종목명·종목코드·시장구분·업종을 담은 검색용 색인입니다. "
+                 "가격·시가총액은 수집 시점 스냅샷이며 실시간이 아닙니다. "
+                 f"업종은 네이버 증권 업종 분류 기준이고, 미분류 {missing_industry}건은 업종이 비어 있습니다."),
+        "sources": [
+            {"name": "NAVER 증권 종목 목록(marketValue)", "use": "종목명·종목코드·시장구분·가격·시가총액"},
+            {"name": "NAVER 증권 업종 분류(industry)", "use": "종목별 업종명"},
+        ],
+        "items": items,
     }
 
 
@@ -1637,6 +2038,57 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+PRE: Dict[str, Dict[str, Any]] = {"charts": {}, "chart_alt": {}, "naver": {}, "finance": {},
+                                 "disclosure": {}, "dart": {}}
+
+
+def prefetch_all() -> None:
+    """종목별 느린 요청(일봉·시세·재무·공시·DART)을 병렬로 미리 받아 둔다.
+
+    본 수집 루프는 이 캐시만 읽으므로 종목이 늘어나도 전체 실행 시간이 크게 늘지 않는다.
+    """
+    def chart_job(spec: Dict[str, str]):
+        ch = yahoo_chart(spec["ticker"], "1y")
+        alt = None
+        if not ch and spec["market"] == "KR" and spec["ticker"].endswith(".KS"):
+            alt_ticker = spec["ticker"][:-3] + ".KQ"
+            alt_ch = yahoo_chart(alt_ticker, "1y")
+            if alt_ch:
+                alt, ch = alt_ticker, alt_ch
+        return spec["code"], ch, alt
+
+    def naver_job(spec: Dict[str, str]):
+        return spec["code"], (naver_stock(spec["code"]) if spec["market"] == "KR" else None)
+
+    def finance_job(spec: Dict[str, str]):
+        if spec["market"] != "KR":
+            return spec["code"], (None, None)
+        return spec["code"], (naver_finance(spec["code"], "annual"),
+                              naver_finance(spec["code"], "quarter"))
+
+    def misc_job(spec: Dict[str, str]):
+        if spec["market"] != "KR":
+            return spec["code"], ([], {"biz_no": None, "corp_code": None})
+        return spec["code"], (naver_disclosures(spec["code"], 5),
+                              dart_biz_no(spec["name"] or "", spec["code"]))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        for code, ch, alt in ex.map(chart_job, STOCKS):
+            if ch:
+                PRE["charts"][code] = ch
+            if alt:
+                PRE["chart_alt"][code] = alt
+        for code, nv in ex.map(naver_job, STOCKS):
+            if nv:
+                PRE["naver"][code] = nv
+        for code, pair in ex.map(finance_job, STOCKS):
+            PRE["finance"][code] = pair
+        for code, pair in ex.map(misc_job, STOCKS):
+            PRE["disclosure"][code], PRE["dart"][code] = pair
+    log(f"사전 병렬 수집 완료 — 일봉 {len(PRE['charts'])} · 국내시세 {len(PRE['naver'])} · "
+        f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))}")
+
+
 def collect_stocks() -> List[Dict[str, Any]]:
     us_symbols = [s["ticker"] for s in STOCKS if s["market"] == "US"]
     us_quotes = yahoo_quotes(us_symbols)
@@ -1647,21 +2099,27 @@ def collect_stocks() -> List[Dict[str, Any]]:
     for spec in STOCKS:
         row: Dict[str, Any] = {
             "code": spec["code"], "ticker": spec["ticker"], "name": spec["name"],
-            "market": spec["market"], "sector": spec.get("sector"),
+            "market": spec["market"], "krx": spec.get("krx"), "sector": spec.get("sector"),
         }
 
-        # 1) 가격·지표: Yahoo 일봉
-        ch = yahoo_chart(spec["ticker"], "1y")
-        if not ch and spec["market"] == "KR" and spec["ticker"].endswith(".KS"):
-            alt = spec["ticker"][:-3] + ".KQ"
-            ch = yahoo_chart(alt, "1y")
-            if ch:
-                row["ticker"] = alt
+        # 1) 가격·지표: Yahoo 일봉(사전 병렬 수집 결과)
+        ch = PRE["charts"].get(spec["code"])
+        if PRE["chart_alt"].get(spec["code"]):
+            row["ticker"] = PRE["chart_alt"][spec["code"]]
         if not ch:
             warn(f"종목 {spec['name']}({spec['ticker']}) 시세 수집 실패 — 목록에서 제외")
             continue
-        tech = technical_block(ch["rows"])
-        ta = technique_analysis(ch["rows"])
+        rows = ch["rows"]
+        if spec["market"] == "KR" and rows and _flat_bar(rows[-1]):
+            day = dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).date().isoformat()
+            nb = naver_daily(spec["code"]).get(day)
+            if nb and nb["c"] > 0 and nb["h"] >= nb["l"]:
+                rows[-1] = {"t": rows[-1]["t"], "o": nb["o"],
+                            "h": max(nb["h"], nb["c"], nb["o"]),
+                            "l": min(nb["l"], nb["c"], nb["o"]), "c": nb["c"],
+                            "v": nb["v"] if nb["v"] > 0 else rows[-1]["v"]}
+        tech = technical_block(rows)
+        ta = technique_analysis(rows)
         sig = technique_signal(ta)
         row.update({k: tech[k] for k in (
             "close", "prev_close", "change", "change_pct", "ma", "ma_position_pct",
@@ -1680,7 +2138,7 @@ def collect_stocks() -> List[Dict[str, Any]]:
 
         # 2) 밸류에이션
         if spec["market"] == "KR":
-            nv = naver_stock(spec["code"])
+            nv = PRE["naver"].get(spec["code"])
             if nv:
                 row["name"] = nv.get("name") or row["name"]
                 row["per"] = nv.get("per")
@@ -1873,6 +2331,62 @@ def dart_biz_no(name: str, code: str) -> Dict[str, Any]:
     return {"biz_no": None, "corp_code": None}
 
 
+# DART OpenAPI (선택 — 사용자 인증키가 있을 때만). 키는 저장소에 커밋되지 않고 이 실행에서만 사용된다.
+DART_API_KEY: Optional[str] = None
+DART_API = "https://opendart.fss.or.kr/api"
+
+
+def _dart_api_json(path: str, key: str) -> Optional[Dict[str, Any]]:
+    sep = "&" if "?" in path else "?"
+    url = f"{DART_API}/{path}{sep}crtfc_key={urllib.parse.quote(key)}"
+    raw = http_get(url, retries=2, timeout=25)
+    if not raw:
+        return None
+    try:
+        d = json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+DART_PROFILE_FIELDS = {
+    "corp_name": "기업명", "corp_name_eng": "영문명", "stock_name": "종목명", "ceo_nm": "대표자",
+    "corp_cls": "법인구분", "bizr_no": "사업자등록번호", "jurir_no": "법인등록번호", "adres": "주소",
+    "hm_url": "홈페이지", "phn_no": "대표전화", "induty_code": "업종코드", "est_dt": "설립일",
+    "acc_mt": "결산월",
+}
+
+
+def dart_api_company(key: str, corp_code: str) -> Dict[str, Any]:
+    """DART OpenAPI 기업개황(company.json). 인증키가 유효하지 않으면 status/message 를 싣는다."""
+    d = _dart_api_json(f"company.json?corp_code={urllib.parse.quote(corp_code)}", key)
+    if not d:
+        return {"error": "응답 없음(네트워크 또는 DART 점검)"}
+    if d.get("status") != "000":
+        return {"error": d.get("message") or f"status {d.get('status')}", "status": d.get("status")}
+    profile = {label: d.get(field) for field, label in DART_PROFILE_FIELDS.items() if d.get(field)}
+    return {"profile": profile}
+
+
+def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int = 8) -> List[Dict[str, Any]]:
+    """DART OpenAPI 공시검색(list.json) — 최근 days 일, 최대 limit 건."""
+    end = dt.date.today()
+    start = end - dt.timedelta(days=days)
+    d = _dart_api_json(
+        "list.json?corp_code=" + urllib.parse.quote(corp_code)
+        + f"&bgn_de={start:%Y%m%d}&end_de={end:%Y%m%d}&page_count={limit}&sort=date&sort_mth=desc", key)
+    if not d or d.get("status") != "000":
+        return []
+    out: List[Dict[str, Any]] = []
+    for it in (d.get("list") or [])[:limit]:
+        out.append({
+            "date": it.get("rcept_dt"), "title": it.get("report_nm"), "corp": it.get("corp_name"),
+            "filer": it.get("flr_nm"), "url": ("https://dart.fss.or.kr/dsaf001/main.do?rcpNo="
+                                                 + str(it.get("rcept_no") or "")),
+        })
+    return out
+
+
 def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다."""
     reports: List[Dict[str, Any]] = []
@@ -1881,6 +2395,8 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         kr = s.get("market") == "KR"
         rep: Dict[str, Any] = {
             "code": code, "name": s.get("name"), "market": s.get("market"),
+            "krx": s.get("krx") or ("KOSPI" if str(s.get("ticker") or "").endswith(".KS") else
+                                     ("KOSDAQ" if str(s.get("ticker") or "").endswith(".KQ") else None)),
             "sector": s.get("sector"), "currency": "KRW" if kr else "USD",
             "price": s.get("close"), "change_pct": s.get("change_pct"),
             "market_cap": s.get("market_cap"), "per": s.get("per"), "pbr": s.get("pbr"),
@@ -1900,14 +2416,23 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             },
         }
         if kr:
-            dart = dart_biz_no(s.get("name") or "", code)
+            dart = PRE["dart"].get(code) or {"biz_no": None, "corp_code": None}
             if dart.get("biz_no"):
                 rep["biz_no"] = dart["biz_no"]
                 rep["biz_no_note"] = "금융감독원 DART 기업개황 기준 (" + dart["biz_no"] + ")"
             if dart.get("corp_code"):
                 rep["dart_corp_code"] = dart["corp_code"]
-        fin_annual = naver_finance(code, "annual")
-        fin_quarter = naver_finance(code, "quarter")
+            if DART_API_KEY and rep.get("dart_corp_code"):
+                api = dart_api_company(DART_API_KEY, rep["dart_corp_code"])
+                discs = dart_api_disclosures(DART_API_KEY, rep["dart_corp_code"])
+                rep["dart_api"] = {"profile": api.get("profile"), "error": api.get("error"),
+                                   "disclosures": discs, "key_source": "DART OpenAPI(인증키)"}
+                prof = api.get("profile") or {}
+                if prof.get("사업자등록번호") and not rep.get("biz_no"):
+                    rep["biz_no"] = prof["사업자등록번호"]
+                    rep["biz_no_note"] = "DART OpenAPI 기업개황 기준 (" + prof["사업자등록번호"] + ")"
+                log(f"DART OpenAPI {rep['name']} 프로필 {'O' if prof else 'X'} / 공시 {len(discs)}건")
+        fin_annual, fin_quarter = PRE["finance"].get(code, (None, None))
         if fin_annual:
             act = [p for p in fin_annual["periods"] if not p["consensus"]]
             rep["financials"] = {"annual": act[-3:], "quarter": (fin_quarter or {}).get("periods", [])[-2:],
@@ -1920,7 +2445,7 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             if kr:
                 warn(f"기업실적 수집 실패 {s.get('name')}({code})")
         if kr:
-            rep["disclosures"] = naver_disclosures(code, 5)
+            rep["disclosures"] = PRE["disclosure"].get(code, [])
         else:
             rep["disclosures"] = []
         rep["tech"] = {
@@ -1941,11 +2466,15 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         "sources": [
             {"name": "네이버 증권 기업실적(annual/quarter)", "use": "매출·영업이익·순이익·ROE(억원)"},
             {"name": "네이버 증권 공시 목록", "use": "최근 공시 5건"},
+            {"name": "금융감독원 DART 공개 페이지", "use": "기업개황의 사업자등록번호·DART 고유번호"},
+            {"name": "DART OpenAPI(인증키 입력 시)", "use": "기업개황·최근 공시 원문(선택)"},
             {"name": "네이버 증권·DART 전자공시", "use": "원문 바로가기 링크"},
         ],
         "limits": [
-            "사업자등록번호는 네이버·DART 공개 페이지에서 기계적으로 추출할 수 없어 수록하지 않았습니다"
-            "(DART OpenAPI·국세청 API는 인증키 필요).",
+            "상세 리포트는 코스피·코스닥 32개 + 미국 14개사만 수록하며, 나머지 상장사는 "
+            "data/krx_list.json(전 상장법인 목록)으로 기본 정보와 원문 링크를 제공합니다.",
+            "사업자등록번호는 DART 기업개황 팝업에서 종목코드가 일치하는 기업만 채택하고, 확인되지 않으면 비웁니다.",
+            "DART OpenAPI(기업개황·공시 원문)는 사용자가 인증키를 넣었을 때만 수집합니다(키가 없으면 미수집).",
             "사업자번호로 검색할 때는 DART 공시통합검색(사업자등록번호 검색) 링크를 안내합니다.",
             "재무제표는 네이버 증권이 제공하는 최근 확정 연간·분기 값이며, 추정(컨센서스) 기간은 제외했습니다.",
             "미국 기업의 재무제표는 네이버 해외주식 페이지에 동일 항목이 없을 수 있어 비어 있을 수 있습니다.",
@@ -2013,26 +2542,35 @@ def load_previous(path: str) -> Dict[str, Any]:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    global VERBOSE
+    global VERBOSE, DART_API_KEY
     here = os.path.dirname(os.path.abspath(__file__))
     project = os.path.dirname(here)
     ap = argparse.ArgumentParser(description="시장 데이터 수집 → market_data.json")
     ap.add_argument("--out", default=os.path.join(project, "data", "market_data.json"))
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--refresh-list", action="store_true",
+                    help="상장법인 목록(data/krx_list.json) 캐시를 무시하고 재수집")
+    ap.add_argument("--dart-key", default=os.environ.get("DART_API_KEY", "").strip(),
+                    help="DART OpenAPI 인증키(선택). 없으면 DART API 수집을 건너뜁니다.")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
+    DART_API_KEY = (args.dart_key or None) if args.dart_key else None
 
     started = dt.datetime.now(dt.timezone.utc)
     prev = load_previous(args.out)
     prev_history = (prev.get("supply") or {}).get("history") or []
+    data_dir = os.path.dirname(args.out)
 
     print(f"[fetch] 수집 시작 {started.astimezone().isoformat(timespec='seconds')}")
     indices = collect_indices()
     liquidity = collect_liquidity()
+    kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
     supply = collect_supply(prev_history)
+    prefetch_all()
     stocks = collect_stocks()
     companies = collect_companies(stocks)
+    krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
 
     now_local = dt.datetime.now().astimezone()
     data = {
@@ -2045,7 +2583,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "sources": [
                 {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표"},
                 {"name": "Yahoo Finance quote/v7 API", "use": "미국 종목 PER/PBR/배당수익률/시총"},
-                {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물"},
+                {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
+                {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
+                {"name": "NAVER 일봉(siseJson)", "use": "코스피·코스닥 일봉 OHLCV 보완"},
+                {"name": "한국은행 ECOS OpenAPI", "use": "M2 통화량(평잔, 원계열) 월별"},
+                {"name": "금융감독원 DART OpenAPI(선택)", "use": "기업개황·최근 공시(사용자 인증키 입력 시)"},
             ],
             "regions": _region_order(indices),
             "techniques": [
@@ -2059,9 +2601,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "indices": len(indices),
                 "indices_regions": len({i.get("market") for i in indices}),
                 "stocks": len(stocks),
+                "stocks_kr": sum(1 for s in stocks if s.get("market") == "KR"),
+                "stocks_us": sum(1 for s in stocks if s.get("market") == "US"),
                 "liquidity": len(liquidity["indicators"]),
+                "liquidity_kr": len(kr_liquidity["items"]),
                 "bonds": len(bonds["items"]),
                 "companies": len(companies["reports"]),
+                "krx_list": (krx.get("counts") or {}).get("total", 0),
                 "supply_spot_markets": sum(1 for v in supply["spot"].values() if v),
                 "supply_history_days": len(supply["history"]),
             },
@@ -2069,6 +2615,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         },
         "indices": indices,
         "liquidity": liquidity,
+        "liquidity_kr": kr_liquidity,
         "bonds": bonds,
         "supply": supply,
         "stocks": stocks,
@@ -2081,15 +2628,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
 
-    companies_path = os.path.join(os.path.dirname(args.out), "company_reports.json")
+    companies_path = os.path.join(data_dir, "company_reports.json")
     with open(companies_path, "w", encoding="utf-8") as f:
         json.dump(companies, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
 
+    krx_path = os.path.join(data_dir, "krx_list.json")
+    with open(krx_path, "w", encoding="utf-8") as f:
+        json.dump(krx, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+
     size = os.path.getsize(args.out)
     print(f"[fetch] 완료 {args.out} ({size/1024:.1f} KB) / {companies_path} "
-          f"({os.path.getsize(companies_path)/1024:.1f} KB)")
-    print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} / 유동성 {len(liquidity['indicators'])} / "
-          f"국채금리 {len(bonds['items'])} / 기업리포트 {len(companies['reports'])} / "
+          f"({os.path.getsize(companies_path)/1024:.1f} KB) / {krx_path} "
+          f"({os.path.getsize(krx_path)/1024:.1f} KB)")
+    print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} / 유동성 {len(liquidity['indicators'])}+"
+          f"{len(kr_liquidity['items'])} / 국채금리 {len(bonds['items'])} / "
+          f"기업리포트 {len(companies['reports'])} / 상장법인 {krx.get('counts', {}).get('total', 0)} / "
           f"수급 기준일 {supply.get('bizdate')} (이력 {len(supply['history'])}일)")
     if WARNINGS:
         print(f"[fetch] 경고 {len(WARNINGS)}건:")

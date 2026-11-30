@@ -14,10 +14,65 @@
     syncing: false,
     region: 'ALL',           // 지수 카드 지역 필터
     tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false },
-    company: null,
+    company: null,           // 상세 리포트 객체
+    companyBasic: null,      // 상세 미수록 종목의 기본정보(krx_list)
     companyQuery: '',
-    companyMiss: ''
+    companyMiss: '',
+    favs: [],                // 관심종목 종목코드(localStorage)
+    favOnly: false,          // ★ 관심종목만 보기
+    preset: null,            // 조건 검색 프리셋 id
+    krx: null,              // 상장법인 목록(지연 로드)
+    krxLoading: false,
+    dartKey: '',             // DART OpenAPI 키(브라우저 localStorage에만 저장)
+    dart: null,              // DART 실시간 조회 결과
+    dartBusy: false
   };
+
+  // 조건 검색 프리셋 — 화면의 모든 값은 수집된 실데이터(signal/지표)로만 판정한다.
+  var PRESETS = [
+    { id: 'golden', label: '📈 골든크로스·정배열', hint: '20·60·120일선 정배열 + MACD 상향',
+      test: function (s) {
+        var m = s.macd || {};
+        return s.ma_alignment === '정배열' && m.macd !== null && m.macd !== undefined &&
+          m.macd_signal !== null && m.macd_signal !== undefined && m.macd > m.macd_signal;
+      } },
+    { id: 'value', label: '💎 저평가 가치주', hint: 'PER 10배 이하 · PBR 1배 이하',
+      test: function (s) { return s.per > 0 && s.per <= 10 && s.pbr > 0 && s.pbr <= 1; } },
+    { id: 'oversold', label: '🔥 과매도 반등', hint: 'RSI(14) 35 이하',
+      test: function (s) { return s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 <= 35; } },
+    { id: 'dividend', label: '💰 고배당', hint: '배당수익률 3% 이상',
+      test: function (s) { return s.div_yield !== null && s.div_yield !== undefined && s.div_yield >= 3; } },
+    { id: 'surge', label: '🚀 거래량 급증 상승', hint: '거래량 1.5배 이상 + 상승',
+      test: function (s) { return (s.volume_ratio || 0) >= 1.5 && (s.change_pct || 0) > 0; } }
+  ];
+
+  /* ---------------------------------------------------------------- 관심종목 */
+  function loadFavs() {
+    try {
+      var raw = localStorage.getItem('si-favs');
+      var a = raw ? JSON.parse(raw) : [];
+      return Array.isArray(a) ? a.map(String) : [];
+    } catch (e) { return []; }
+  }
+  function saveFavs() {
+    try { localStorage.setItem('si-favs', JSON.stringify(STATE.favs)); } catch (e) {}
+  }
+  function isFav(code) { return STATE.favs.indexOf(String(code)) >= 0; }
+  function toggleFav(code) {
+    code = String(code);
+    var i = STATE.favs.indexOf(code);
+    if (i >= 0) STATE.favs.splice(i, 1); else STATE.favs.push(code);
+    saveFavs();
+    renderScreener();
+    if (STATE.tab === 'chart') renderChartTab();
+    if (STATE.tab === 'company') renderCompany();
+  }
+  function starBtn(code, extra) {
+    var on = isFav(code);
+    return '<button class="star' + (on ? ' on' : '') + (extra ? ' ' + extra : '') +
+      '" data-fav="' + code + '" title="' + (on ? '관심종목에서 빼기' : '관심종목에 추가') +
+      '" aria-pressed="' + (on ? 'true' : 'false') + '">' + (on ? '★' : '☆') + '</button>';
+  }
 
   var TECH_ORDER = ['ma', 'bb', 'macd', 'rsi', 'ichimoku'];
   var TECH_LABEL = { ma: '이동평균선', bb: '볼린저 밴드', macd: 'MACD', rsi: 'RSI', ichimoku: '일목균형표' };
@@ -115,6 +170,8 @@
   function boot() {
     initTheme();
     bindTabs();
+    STATE.favs = loadFavs();
+    try { STATE.dartKey = localStorage.getItem('si-dart-key') || ''; } catch (e) { STATE.dartKey = ''; }
     $('#reloadBtn').addEventListener('click', function () { loadData(true); });
     loadData(false);
   }
@@ -132,6 +189,7 @@
         $('#errorBox').hidden = true;
         renderAll();
         loadCompanies();
+        loadKrx();
       })
       .catch(function (err) {
         var box = $('#errorBox');
@@ -170,7 +228,7 @@
       $('#panel-' + t).hidden = (t !== tab);
     });
     if (tab === 'chart' && STATE.data) renderChartTab();
-    if (tab === 'company') renderCompany();
+    if (tab === 'company') { loadKrx(); renderCompany(); }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -442,7 +500,98 @@
       '<div class="card" style="margin-bottom:12px">' + gauge + '</div>' +
       '<div class="grid-cards">' + cards + '</div>' +
       '<div class="note">' + (L.note || '') + '</div>' +
+      krLiquidityHtml() +
       '<div class="card" style="margin-top:12px">' + bondsHtml() + '</div>';
+    drawKrLiquidityChart();
+  }
+
+  /* ---- 국내 증시 유동성(고객예탁금·신용잔고·M2) ---- */
+  var KR_UNIT_HINT = { '억원': '조원 환산', '%': '', '조원': '' };
+
+  function krValueText(x) {
+    if (x.unit === '억원' && x.value !== null && x.value !== undefined) {
+      return fmt(x.value / 10000, 2) + '<small>조원</small>';
+    }
+    return fmt(x.value, x.digits === undefined ? 2 : x.digits) + '<small>' + x.unit + '</small>';
+  }
+
+  function krChangeText(x) {
+    if (x.change === null || x.change === undefined) return '—';
+    var d = x.unit === '억원' ? (x.change / 10000) : x.change;
+    var digits = x.unit === '억원' ? 2 : (x.digits === undefined ? 1 : x.digits);
+    var sign2 = d > 0 ? '+' : '';
+    return sign2 + fmt(d, digits) + (x.unit === '억원' ? '조' : (x.unit === '%' ? '%p' : x.unit)) +
+      (x.change_pct !== null && x.change_pct !== undefined ? ' (' + pct(x.change_pct) + ')' : '');
+  }
+
+  function krLiquidityHtml() {
+    var K = (STATE.data && STATE.data.liquidity_kr) || {};
+    var items = K.items || [];
+    if (!items.length) {
+      return '<div class="card" style="margin-top:12px"><div class="block-title">국내 증시 유동성</div>' +
+        '<div class="note">고객예탁금·신용잔고·M2 통화량을 수집하지 못했습니다. (원천: 네이버 증시자금동향 / 한국은행 ECOS)</div></div>';
+    }
+    var cards = items.map(function (x) {
+      var freq = x.freq === '월' ? '전월 대비' : '전일 대비';
+      return '<div class="card kr-liq-card">' +
+        '<div class="card-top"><span class="card-name">' + x.name + '</span>' +
+        '<span class="card-sym">' + (x.freq || '') + '·' + (x.asof_label || x.asof || '') + '</span></div>' +
+        '<div class="price-row"><span class="price">' + krValueText(x) + '</span>' +
+        '<span class="chg ' + cls(x.change) + '">' + krChangeText(x) + '</span></div>' +
+        sparkline(x.spark, cls(x.change) === 'up' ? cssVar('--up') : cssVar('--down'), 32) +
+        '<div class="ma-list"><div><span>' + freq + '</span><b class="' + cls(x.change) + '">' +
+        krChangeText(x) + '</b><em></em></div>' +
+        '<div><span>원천 단위</span><b>' + (x.unit === '억원' ? fmt(x.value, 0) + '억원' : (x.unit || '')) + '</b><em></em></div></div>' +
+        (x.derived ? '<div class="hint" style="margin-top:6px">' + x.derived + '</div>' : '') +
+        '</div>';
+    }).join('');
+
+    var hasChart = items.some(function (x) { return x.key === 'DEPOSIT' || x.key === 'CREDIT'; });
+    return '<div class="block-title" style="margin-top:18px">국내 증시 유동성 <span class="hint" style="font-weight:400">' +
+        '고객예탁금·신용잔고(네이버 증시자금동향) · M2(한국은행 ECOS)</span></div>' +
+      '<div class="grid-cards">' + cards + '</div>' +
+      (hasChart ? '<div class="card" style="margin-top:12px"><div class="block-title">고객예탁금 · 신용잔고 추이' +
+        ' <span class="hint" style="font-weight:400">단위 조원 · 최근 60영업일</span></div>' +
+        '<div id="krLiqChart" style="height:210px"></div></div>' : '') +
+      '<div class="note">' + (K.note || '') +
+      ((K.limits || []).length ? '<ul>' + K.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
+      '</div>';
+  }
+
+  function drawKrLiquidityChart() {
+    if (typeof LightweightCharts === 'undefined') return;
+    var el = $('#krLiqChart');
+    if (!el) return;
+    var K = (STATE.data && STATE.data.liquidity_kr) || {};
+    var items = K.items || [];
+    var by = {};
+    items.forEach(function (x) { by[x.key] = x; });
+    var dep = by.DEPOSIT, cre = by.CREDIT;
+    if (!dep || !cre) return;
+    var chart = LightweightCharts.createChart(el, {
+      height: 210,
+      layout: { background: { color: 'transparent' }, textColor: cssVar('--text-faint'), fontSize: 10 },
+      grid: { vertLines: { color: cssVar('--line-soft') }, horzLines: { color: cssVar('--line-soft') } },
+      rightPriceScale: { borderColor: cssVar('--line'), scaleMargins: { top: 0.12, bottom: 0.12 } },
+      timeScale: { borderColor: cssVar('--line'), rightOffset: 2 },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      localization: { locale: 'ko-KR' }
+    });
+    STATE.charts.push(chart);
+    function seriesFor(item, color, title) {
+      var s = chart.addLineSeries({ color: color, lineWidth: 1.8, priceLineVisible: false, title: title });
+      var dates = item.spark_dates || [];
+      var pts = [];
+      (item.spark || []).forEach(function (v, i) {
+        if (v === null || v === undefined || !dates[i]) return;
+        pts.push({ time: dates[i], value: Math.round(v / 1000) / 10 });   // 억원 → 조원(소수 1자리)
+      });
+      s.setData(pts);
+      return s;
+    }
+    seriesFor(dep, cssVar('--accent'), '고객예탁금');
+    seriesFor(cre, cssVar('--down'), '신용잔고');
+    chart.timeScale().fitContent();
   }
 
   /* ---- 주요국 국채금리 ---- */
@@ -529,6 +678,16 @@
     return counts;
   }
 
+  function activePreset() {
+    var found = null;
+    PRESETS.forEach(function (p) { if (p.id === STATE.preset) found = p; });
+    return found;
+  }
+
+  function presetCount(p) {
+    return (STATE.data.stocks || []).filter(function (s) { return p.test(s); }).length;
+  }
+
   function renderScreener() {
     var counts = allTags();
     var order = ['저평가', 'PBR 1배 이하', '고배당', '과매도', '과매수', '정배열', '역배열',
@@ -538,7 +697,17 @@
         t + '<span class="cnt">' + counts[t] + '</span></button>';
     }).join('');
 
+    var presetHtml = PRESETS.map(function (p) {
+      return '<button class="preset' + (STATE.preset === p.id ? ' on' : '') + '" data-preset="' + p.id +
+        '" title="' + p.hint + '">' + p.label + '<span class="cnt">' + presetCount(p) + '</span></button>';
+    }).join('');
+
+    var favCount = (STATE.data.stocks || []).filter(function (s) { return isFav(s.code); }).length;
+    var preset = activePreset();
+
     var stocks = (STATE.data.stocks || []).filter(function (s) {
+      if (STATE.favOnly && !isFav(s.code)) return false;
+      if (preset && !preset.test(s)) return false;
       return STATE.filters.every(function (t) { return (s.tags || []).indexOf(t) >= 0; });
     });
 
@@ -556,16 +725,17 @@
       return (av - bv) * dir;
     });
 
-    var head = SCREEN_COLUMNS.map(function (c) {
+    var head = '<th class="fav-col">★</th>' + SCREEN_COLUMNS.map(function (c) {
       var ind = STATE.sort.key === c.key ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '';
       return '<th data-sort="' + c.key + '">' + c.label + ind + '</th>';
     }).join('');
 
     var rows = stocks.map(function (s) {
       var m = s.macd || {};
-      return '<tr>' +
+      return '<tr class="' + (isFav(s.code) ? 'is-fav' : '') + '">' +
+        '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
-        '<small>' + s.code + ' · ' + (s.market === 'KR' ? '국내' : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
+        '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td class="num">' + fmtPrice(s.close, s.market === 'US' ? 'USD' : 'KRW') + '</td>' +
         '<td class="num ' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</td>' +
         '<td class="num">' + fmt(s.per, 2) + '</td>' +
@@ -579,15 +749,26 @@
         '</tr>';
     }).join('');
 
+    var activeNote = [];
+    if (preset) activeNote.push('프리셋 ' + preset.label + ' (' + preset.hint + ')');
+    if (STATE.favOnly) activeNote.push('★ 관심종목만');
+    if (STATE.filters.length) activeNote.push('조건 ' + STATE.filters.join('·'));
+
     $('#screenBody').innerHTML =
-      '<div class="chips">' + chipHtml + '</div>' +
+      '<div class="preset-bar"><span class="preset-label">조건 프리셋</span>' + presetHtml +
+        '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
+      '<div class="chips">' + chipHtml +
+        '<button class="chip fav-chip' + (STATE.favOnly ? ' on' : '') + '" data-favonly="1">★ 관심종목만<span class="cnt">' +
+        favCount + '</span></button></div>' +
       '<div class="hint" style="margin:-4px 0 10px">' + stocks.length + ' / ' + (STATE.data.stocks || []).length + '종목' +
-      (STATE.filters.length ? ' · 선택 조건을 모두 만족하는 종목' : ' · 전체') + '</div>' +
+      (activeNote.length ? ' · ' + activeNote.join(' · ') : ' · 전체') +
+      ' <span style="color:var(--text-faint)">(행의 ☆를 누르면 관심종목에 저장됩니다 · 브라우저에 유지)</span></div>' +
       '<div class="table-wrap"><table><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="11" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다.</td></tr>') +
+      (rows || '<tr><td colspan="12" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다.</td></tr>') +
       '</tbody></table></div>' +
       '<div class="note">PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
-      '거래량배는 당일 거래량 ÷ 직전 20거래일 평균입니다. 값이 없는 항목은 원천 미제공으로 표시하지 않았습니다.</div>';
+      '거래량배는 당일 거래량 ÷ 직전 20거래일 평균입니다. 프리셋 판정은 수집된 실제 지표만 사용하며, ' +
+      '값이 없는 종목은 어떤 프리셋에도 잡히지 않습니다.</div>';
 
     $$('[data-tag]', $('#screenBody')).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -595,6 +776,32 @@
         var i = STATE.filters.indexOf(t);
         if (i >= 0) STATE.filters.splice(i, 1); else STATE.filters.push(t);
         renderScreener();
+      });
+    });
+    $$('[data-preset]', $('#screenBody')).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-preset');
+        STATE.preset = STATE.preset === id ? null : id;
+        renderScreener();
+      });
+    });
+    $$('[data-favonly]', $('#screenBody')).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.favOnly = !STATE.favOnly;
+        renderScreener();
+      });
+    });
+    $$('[data-reset]', $('#screenBody')).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
+        STATE.sort = { key: 'change_pct', dir: -1 };
+        renderScreener();
+      });
+    });
+    $$('[data-fav]', $('#screenBody')).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        toggleFav(b.getAttribute('data-fav'));
       });
     });
     $$('th[data-sort]', $('#screenBody')).forEach(function (th) {
@@ -614,10 +821,13 @@
     if (!d || !t) return null;
     if (t.type === 'index') {
       var ix = (d.indices || []).filter(function (x) { return x.key === t.key; })[0];
-      return ix ? { kind: 'index', obj: ix, name: ix.name, code: ix.symbol, currency: ix.currency } : null;
+      return ix ? { kind: 'index', obj: ix, name: ix.name, code: ix.symbol, currency: ix.currency,
+                    lastBar: (ix.candles || {}).last_bar || null } : null;
     }
     var s = (d.stocks || []).filter(function (x) { return x.code === t.key; })[0];
-    return s ? { kind: 'stock', obj: s, name: s.name, code: s.code, currency: s.market === 'US' ? 'USD' : 'KRW' } : null;
+    return s ? { kind: 'stock', obj: s, name: s.name, code: s.code,
+                 currency: s.market === 'US' ? 'USD' : 'KRW',
+                 lastBar: (s.candles || {}).last_bar || null } : null;
   }
 
   function fmtLevel(v, cur, isIndex) {
@@ -774,7 +984,8 @@
       techTableHtml(o) +
       '<div class="chart-toolbar">' +
         '<select id="symbolSelect" aria-label="종목 또는 지수 선택">' + options + '</select>' +
-        '<span class="pill">' + (isIndex ? ('지수 · ' + (o.region || '')) : (o.market === 'KR' ? '국내 종목' : '미국 종목')) + '</span>' +
+        (cur.kind === 'stock' ? starBtn(cur.obj.code, 'star-lg') : '') +
+        '<span class="pill">' + (isIndex ? ('지수 · ' + (o.region || '')) : (o.market === 'KR' ? (o.krx || '국내 종목') : '미국 종목')) + '</span>' +
         '<span class="pill">일봉 6개월</span>' +
         '<span class="pill" id="rangeStats"></span>' +
       '</div>' +
@@ -812,7 +1023,8 @@
       '합산한 <b>기술적 지표 기반 참고 시그널</b>이며 투자 자문이 아닙니다. 지지·저항과 목표·손절 가격대는 ' +
       '일봉 실데이터(이동평균·볼린저밴드·일목균형표·스윙 고저점·ATR)로 계산한 참고 수치이고, 미래 수익을 보장하지 않습니다. ' +
       '시세 출처: ' + (cur.kind === 'stock' && o.market === 'KR' ? 'NAVER(종가)/Yahoo(일봉)' : 'Yahoo Finance') +
-      (o.close_source_note ? ' — ' + o.close_source_note : '') + '</div>';
+      (o.close_source_note ? ' — ' + o.close_source_note : '') +
+      (cur.lastBar ? ' — 마지막 봉(' + cur.lastBar.date + ')의 시·고·저는 ' + cur.lastBar.source + '로 보완했습니다.' : '') + '</div>';
 
     var sel = $('#symbolSelect');
     if (sel) {
@@ -822,6 +1034,12 @@
         renderChartTab();
       });
     }
+    $$('#chartBody [data-fav]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        toggleFav(b.getAttribute('data-fav'));
+      });
+    });
 
     $$('.tech-toggle [data-tech], tr[data-tech]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -1170,6 +1388,14 @@
     var links = c.links || {};
     var cur = c.currency;
     var counts = tech.counts || {};
+    // 기업리포트 데이터가 오래되어도 종목 시세는 market_data(최신)를 우선해 보여 준다.
+    var live = null;
+    (STATE.data.stocks || []).forEach(function (s) { if (s.code === c.code) live = s; });
+    var price = (live && live.close !== null && live.close !== undefined) ? live.close : c.price;
+    var chgPct = (live && live.change_pct !== undefined) ? live.change_pct : c.change_pct;
+    var priceAsof = (live && live.asof) ? live.asof : c.asof;
+    var liveNote = (live && c.price !== null && c.price !== undefined && price !== c.price)
+      ? ' · 리포트 수록 시세 ' + (isKR ? fmt(c.price, 0) + '원' : '$' + fmt(c.price, 2)) + ' (시세는 최신 수집값 우선)' : '';
 
     var techRows = TECH_ORDER.map(function (k) {
       var t = tq[k];
@@ -1195,11 +1421,11 @@
 
     return '<div class="report-card" id="reportCard">' +
       '<div class="report-head">' +
-        '<div><h3>' + c.name + ' <small>' + c.code + '</small></h3>' +
-        '<p class="hint">' + (isKR ? '국내' : '미국') + ' 상장 · ' + (c.sector || '업종 미분류') +
-        ' · 기준 ' + fmtDateTime(c.asof) + '</p></div>' +
-        '<div class="report-price"><b>' + (isKR ? fmt(c.price, 0) + '원' : '$' + fmt(c.price, 2)) + '</b>' +
-        '<span class="chg ' + cls(c.change_pct) + '">' + pct(c.change_pct) + '</span></div>' +
+        '<div><h3>' + c.name + ' <small>' + c.code + '</small>' + (isKR ? starBtn(c.code, 'star-lg') : '') + '</h3>' +
+        '<p class="hint">' + (isKR ? (c.krx || '국내') : '미국') + ' 상장 · ' + (c.sector || '업종 미분류') +
+        ' · 기준 ' + fmtDateTime(priceAsof) + liveNote + '</p></div>' +
+        '<div class="report-price"><b>' + (isKR ? fmt(price, 0) + '원' : '$' + fmt(price, 2)) + '</b>' +
+        '<span class="chg ' + cls(chgPct) + '">' + pct(chgPct) + '</span></div>' +
       '</div>' +
 
       '<div class="report-sec"><div class="block-title">1. 기업 개요</div>' +
@@ -1208,7 +1434,7 @@
           '<div><span>종목코드</span><b>' + c.code + '</b></div>' +
           '<div><span>사업자등록번호</span><b>' + (c.biz_no || '-') + '</b></div>' +
           '<div><span>업종</span><b>' + (c.sector || '-') + '</b></div>' +
-          '<div><span>현재가</span><b>' + (isKR ? fmt(c.price, 0) + '원' : '$' + fmt(c.price, 2)) + '</b></div>' +
+          '<div><span>현재가</span><b>' + (isKR ? fmt(price, 0) + '원' : '$' + fmt(price, 2)) + '</b></div>' +
           '<div><span>시가총액</span><b>' + capFmt(c.market_cap) + '</b></div>' +
         '</div>' +
         '<div class="hint">' + (c.biz_no_note || '') + '</div></div>' +
@@ -1228,6 +1454,7 @@
 
       '<div class="report-sec"><div class="block-title">3. 최근 공시 (금융감독원·거래소)</div>' + disclosures +
         (links.dart ? '<div class="company-links small"><a href="' + links.dart + '" target="_blank" rel="noopener">DART에서 전체 공시 보기</a></div>' : '') +
+        dartLiveHtml(c) +
       '</div>' +
 
       '<div class="report-sec"><div class="block-title">4. 차트 5대 기법 기술적 요약</div>' +
@@ -1249,34 +1476,207 @@
       '</div>';
   }
 
+  /* ---------------------------------------------------------------- 전 상장사 색인 */
+  function loadKrx() {
+    if (STATE.krx || STATE.krxLoading) return;
+    STATE.krxLoading = true;
+    fetch('data/krx_list.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (json) {
+        STATE.krx = json;
+        STATE.krxLoading = false;
+        if (STATE.tab === 'company') renderCompany();
+      })
+      .catch(function (err) {
+        STATE.krx = { items: [], error: String(err.message || err) };
+        STATE.krxLoading = false;
+        if (STATE.tab === 'company') renderCompany();
+      });
+  }
+
+  function krxItems() { return (STATE.krx && STATE.krx.items) || []; }
+
+  function findKrx(q) {
+    var s = String(q || '').trim();
+    if (!s) return null;
+    var list = krxItems();
+    if (!list.length) return null;
+    var up = s.toUpperCase();
+    var byCode = list.filter(function (c) { return String(c.code).toUpperCase() === up; })[0];
+    if (byCode) return byCode;
+    var exact = list.filter(function (c) { return c.name === s; });
+    if (exact.length) return exact[0];
+    var starts = list.filter(function (c) { return c.name.indexOf(s) === 0; });
+    if (starts.length) return starts[0];
+    return list.filter(function (c) { return c.name.indexOf(s) >= 0; })[0] || null;
+  }
+
+  function krxSuggest(q) {
+    var s = String(q || '').trim();
+    if (!s) return [];
+    var out = [], list = krxItems();
+    for (var i = 0; i < list.length && out.length < 8; i++) {
+      var c = list[i];
+      if (c.name.indexOf(s) === 0 || String(c.code).indexOf(s) === 0 || c.name.indexOf(s) >= 0) out.push(c);
+    }
+    return out;
+  }
+
+  function basicCardHtml(k) {
+    var cur = 'KRW';
+    var priced = k.price !== null && k.price !== undefined;
+    return '<div class="report-card basic-card">' +
+      '<div class="report-head">' +
+        '<div><h3>' + (k.name || '—') + ' <small>' + k.code + '</small>' + starBtn(k.code, 'star-lg') + '</h3>' +
+        '<p class="hint">' + (k.market || '') + ' 상장 · ' + (k.industry || '업종 미분류') + '</p></div>' +
+        '<div class="report-price"><b>' + (priced ? fmtPrice(k.price, cur) : '—') + '</b>' +
+        '<span class="chg ' + cls(k.change_pct) + '">' + pct(k.change_pct) + '</span></div>' +
+      '</div>' +
+      '<div class="report-sec"><div class="block-title">기본 기업 정보</div>' +
+        '<div class="kv-grid">' +
+          '<div><span>기업명</span><b>' + (k.name || '—') + '</b></div>' +
+          '<div><span>종목코드</span><b>' + k.code + '</b></div>' +
+          '<div><span>시장구분</span><b>' + (k.market || '—') + '</b></div>' +
+          '<div><span>업종</span><b>' + (k.industry || '미분류') + '</b></div>' +
+          '<div><span>현재가(수집 시점)</span><b>' + (priced ? fmtPrice(k.price, cur) : '—') + '</b></div>' +
+          '<div><span>시가총액</span><b>' + (k.market_cap ? capFmt(k.market_cap) : '—') + '</b></div>' +
+        '</div>' +
+        '<div class="hint">전 상장사 색인(data/krx_list.json)에서 찾은 기본 정보입니다. 가격·시가총액은 수집 시점 스냅샷이며 ' +
+        '실시간이 아니어서, 실시간 시세·차트는 아래 네이버 증권 링크에서 확인해 주세요.</div>' +
+      '</div>' +
+      '<div class="note"><b>상세 리포트(재무·공시·차트 5기법)는 이 종목을 수록하고 있지 않습니다.</b><br>' +
+        '이 화면은 코스피·코스닥 <b>전 상장사</b>를 검색할 수 있도록 종목명·코드·시장구분·업종 색인을 함께 제공하고, ' +
+        '재무·공시·차트까지 묶은 상세 리포트는 주요 상장사(국내 33·미국 14)만 발행합니다.</div>' +
+      '<div class="report-tools">' +
+        '<a href="https://finance.naver.com/item/main.naver?code=' + k.code + '" target="_blank" rel="noopener">네이버 증권 (실시간 시세)</a>' +
+        '<a href="https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=' + encodeURIComponent(k.name || '') + '" target="_blank" rel="noopener">DART 전자공시</a>' +
+        '<a href="https://m.stock.naver.com/domestic/stock/' + k.code + '/total" target="_blank" rel="noopener">네이버 증권(모바일)</a>' +
+      '</div>' +
+      dartLiveHtml(k) +
+      '</div>';
+  }
+
+  /* ---------------------------------------------------------------- DART OpenAPI(선택) */
+  function dartKeyStatus() {
+    if (!STATE.dartKey) return '키 없음';
+    var tail = STATE.dartKey.slice(-4);
+    return '키 저장됨 (끝 ' + tail + ')';
+  }
+
+  function dartPanelHtml() {
+    return '<div class="card dart-panel">' +
+      '<div class="block-title">DART OpenAPI 키 설정 <span class="hint" style="font-weight:400">(선택 · 브라우저에만 저장)</span></div>' +
+      '<div class="hint">무료 인증키를 넣으면 이 브라우저에서 기업개황·최근 공시를 DART OpenAPI로 조회해 봅니다. ' +
+      '키는 이 브라우저(localStorage)에만 저장되고 저장소나 다른 곳으로 전송되지 않으며, 요청은 opendart.fss.or.kr 로만 나갑니다. ' +
+      '키가 없어도 수록 종목의 상세 리포트는 그대로 열립니다.</div>' +
+      '<div class="dart-row">' +
+        '<input id="dartKey" type="password" autocomplete="off" aria-label="DART OpenAPI 인증키" placeholder="DART 인증키(40자리)" value="' + (STATE.dartKey || '') + '" />' +
+        '<button id="dartSave" class="btn-primary">저장</button>' +
+        '<button id="dartClear" class="chip ghost"' + (STATE.dartKey ? '' : ' disabled') + '>삭제</button>' +
+        '<span class="pill" id="dartStatus">' + dartKeyStatus() + '</span>' +
+      '</div>' +
+      '<div class="hint" id="dartHint">키 발급: <a href="https://opendart.fss.or.kr/uss/umt/cmm/EgovMberSbscrbView.do" target="_blank" rel="noopener">opendart.fss.or.kr → 개발가이드·인증키 신청</a></div>' +
+      '</div>';
+  }
+
+  function dartLiveHtml(c) {
+    if (!STATE.dartKey) return '';
+    var corp = c && (c.dart_corp_code || (c.__krx && c.__krx.corp_code));
+    if (!STATE.dart || STATE.dart.code !== (c && c.code)) {
+      return '<div class="dart-live"><div class="block-title" style="font-size:13px">DART OpenAPI 실시간 조회</div>' +
+        (corp ? '<button id="dartLookup" class="btn-primary">이 기업 DART 조회</button>' +
+                 '<span class="hint" style="margin-left:8px">DART 고유번호 ' + corp + '</span>'
+               : '<div class="hint">이 종목은 DART 고유번호를 확보하지 못해 실시간 조회를 할 수 없습니다. ' +
+                 'DART 공시통합검색에서 종목명으로 확인해 주세요.</div>') + '</div>';
+    }
+    var r = STATE.dart;
+    if (r.error) {
+      return '<div class="dart-live"><div class="block-title" style="font-size:13px">DART OpenAPI 실시간 조회</div>' +
+        '<div class="note">' + r.error + '</div>' +
+        '<div class="hint">브라우저 보안(CORS)으로 막힌 경우, 키를 알려 주시면 수집 스크립트가 DART OpenAPI로 ' +
+        '기업개황·공시를 받아 리포트에 싣도록 만들 수 있습니다(python3 scripts/fetch_data.py --dart-key KEY).</div></div>';
+    }
+    var p = r.profile || {};
+    var rows = Object.keys(p).map(function (k) {
+      return '<div><span>' + k + '</span><b>' + p[k] + '</b></div>';
+    }).join('');
+    var list = (r.disclosures || []).map(function (d) {
+      return '<li><span class="d-date">' + String(d.rcept_dt || '').slice(0, 10) + '</span>' +
+        '<span class="d-title"><a href="https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + (d.rcept_no || '') +
+        '" target="_blank" rel="noopener">' + (d.report_nm || '') + '</a></span></li>';
+    }).join('');
+    return '<div class="dart-live"><div class="block-title" style="font-size:13px">DART OpenAPI 실시간 조회</div>' +
+      (rows ? '<div class="kv-grid">' + rows + '</div>' : '<div class="hint">기업개황 응답이 비어 있습니다.</div>') +
+      (list ? '<div class="block-title" style="margin-top:10px;font-size:13px">DART 공시</div><ul class="disc-list">' + list + '</ul>' : '') +
+      '</div>';
+  }
+
+  function dartLookup(corpCode, code) {
+    if (!STATE.dartKey || !corpCode) return;
+    STATE.dartBusy = true;
+    STATE.dart = { code: code, error: 'DART OpenAPI에 요청하는 중…' };
+    renderCompany();
+    var base = 'https://opendart.fss.or.kr/api/';
+    var key = encodeURIComponent(STATE.dartKey);
+    fetch(base + 'company.json?crtfc_key=' + key + '&corp_code=' + encodeURIComponent(corpCode), { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (prof) {
+        var st = prof && prof.status;
+        if (st && st !== '000') {
+          var msg = { '010': '인증키가 유효하지 않습니다(010).', '011': '사용할 수 없는 키입니다(011).',
+                      '013': 'DART에 해당 기업 정보가 없습니다(013).', '020': '요청 한도를 초과했습니다(020).' }[st];
+          STATE.dart = { code: code, error: msg || ((prof && prof.message) || ('status ' + st)) };
+          STATE.dartBusy = false;
+          renderCompany();
+          return;
+        }
+        STATE.dart = { code: code, profile: prof || {}, disclosures: [] };
+        STATE.dartBusy = false;
+        renderCompany();
+      })
+      .catch(function (err) {
+        STATE.dartBusy = false;
+        STATE.dart = { code: code, error: 'DART OpenAPI 호출 실패: ' + String((err && err.message) || err) };
+        renderCompany();
+      });
+  }
+
   function renderCompany() {
     var box = $('#companyBody');
     if (!box) return;
     var list = companyList();
-    var quick = ['삼성전자', 'SK하이닉스', '현대차', 'NAVER', '셀트리온', 'NVIDIA'];
+    var quick = ['삼성전자', 'SK하이닉스', '현대차', 'NAVER', '셀트리온', '에코프로비엠', 'NVIDIA'];
     var quickChips = quick.filter(function (n) {
       return list.some(function (c) { return c.name === n; });
     }).map(function (n) {
       return '<button class="chip" data-company="' + n + '">' + n + '</button>';
     }).join('');
 
+    var krxCount = krxItems().length;
     var html = '<div class="company-search">' +
-      '<input id="companyQuery" type="search" aria-label="기업 검색" placeholder="사업자등록번호(000-00-00000) · 종목명 · 종목코드" value="' +
+      '<input id="companyQuery" type="search" aria-label="기업 검색" autocomplete="off" placeholder="종목명 · 종목코드 · 사업자등록번호(000-00-00000)" value="' +
       (STATE.companyQuery || '') + '" />' +
       '<button id="companySearchBtn" class="btn-primary">리포트 발행</button></div>' +
-      '<div class="chips quick-chips">' + quickChips + '</div>';
+      '<div class="chips quick-chips">' + quickChips +
+      (krxCount ? '<span class="hint" style="align-self:center">전 상장사 ' + krxCount + '종목 검색 가능</span>'
+                : '<span class="hint" style="align-self:center">상장사 목록 불러오는 중…</span>') + '</div>' +
+      '<div id="companySuggest" class="suggest"></div>' +
+      dartPanelHtml();
 
     if (!list.length) {
       html += '<div class="note">기업분석 데이터(data/company_reports.json)를 불러오는 중이거나 수집되지 않았습니다.' +
         (STATE.companies && STATE.companies.error ? ' (' + STATE.companies.error + ')' : '') + '</div>';
     } else if (STATE.company) {
       html += STATE.company.__biz ? bizFallbackHtml(STATE.company.__biz) : reportHtml(STATE.company);
+    } else if (STATE.companyBasic) {
+      html += basicCardHtml(STATE.companyBasic);
     } else if (STATE.companyMiss) {
       html += '<div class="note">“' + STATE.companyMiss + '” 에 해당하는 기업을 찾지 못했습니다. ' +
         '종목명·종목코드로 다시 검색하거나, 사업자번호 10자리를 입력하시면 DART 조회 경로를 안내합니다.</div>';
     } else {
-      html += '<div class="note">' + list.length + '개 상장사 리포트가 준비되어 있습니다. 종목명·종목코드를 넣거나 위 칩을 누르세요. ' +
-        '국내 상장사 사업자번호는 금융감독원 DART 기업개황 기준으로 수록했습니다.</div>';
+      html += '<div class="note">상세 리포트 ' + list.length + '개사 · 전 상장사 ' + krxCount + '종목을 검색할 수 있습니다. ' +
+        '종목명·종목코드를 넣거나 위 칩을 누르세요. 상세 수록 종목은 재무·공시·차트까지 발행하고, ' +
+        '그 외 상장사는 기본 정보와 네이버 증권·DART 바로가기를 보여 줍니다.</div>';
     }
 
     box.innerHTML = html;
@@ -1285,28 +1685,96 @@
     var run = function () {
       var q = input ? input.value : '';
       STATE.companyQuery = q;
+      STATE.dart = null;
       var found = findCompany(q);
-      STATE.company = found;
-      STATE.companyMiss = found ? '' : q;
+      STATE.company = (found && !found.__biz) ? found : null;
+      STATE.companyBasic = null;
+      STATE.companyMiss = '';
+      if (!STATE.company) {
+        var k = findKrx(q);
+        if (k) STATE.companyBasic = k;
+        else if (found && found.__biz) STATE.company = found;
+        else STATE.companyMiss = q;
+      }
       renderCompany();
     };
     if (input) {
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') run(); });
+      input.addEventListener('input', function () {
+        var box2 = $('#companySuggest');
+        if (!box2) return;
+        var sug = krxSuggest(input.value);
+        box2.innerHTML = sug.length ? sug.map(function (c) {
+          return '<button class="chip" data-suggest="' + c.code + '">' + c.name +
+            ' <small>' + c.code + ' · ' + c.market + '</small></button>';
+        }).join('') : '';
+        $$('[data-suggest]', box2).forEach(function (b) {
+          b.addEventListener('click', function () {
+            var code = b.getAttribute('data-suggest');
+            STATE.companyQuery = code;
+            var found = findCompany(code);
+            STATE.company = (found && !found.__biz) ? found : null;
+            STATE.companyBasic = null; STATE.companyMiss = ''; STATE.dart = null;
+            if (!STATE.company) {
+              var k = findKrx(code);
+              if (k) STATE.companyBasic = k; else STATE.companyMiss = code;
+            }
+            renderCompany();
+          });
+        });
+      });
     }
     if ($('#companySearchBtn')) $('#companySearchBtn').addEventListener('click', run);
     $$('[data-company]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         var n = b.getAttribute('data-company');
         STATE.companyQuery = n;
-        STATE.company = findCompany(n);
-        STATE.companyMiss = '';
+        STATE.dart = null;
+        var found = findCompany(n);
+        STATE.company = (found && !found.__biz) ? found : null;
+        STATE.companyBasic = null; STATE.companyMiss = '';
+        if (!STATE.company) {
+          var k = findKrx(n);
+          if (k) STATE.companyBasic = k; else STATE.companyMiss = n;
+        }
         renderCompany();
       });
     });
+    $$('#companyBody [data-fav]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        toggleFav(b.getAttribute('data-fav'));
+      });
+    });
+    var keyInput = $('#dartKey');
+    if ($('#dartSave')) {
+      $('#dartSave').addEventListener('click', function () {
+        STATE.dartKey = keyInput ? input_value(keyInput) : '';
+        try { localStorage.setItem('si-dart-key', STATE.dartKey); } catch (e) {}
+        STATE.dart = null;
+        renderCompany();
+      });
+    }
+    if ($('#dartClear')) {
+      $('#dartClear').addEventListener('click', function () {
+        STATE.dartKey = '';
+        STATE.dart = null;
+        try { localStorage.removeItem('si-dart-key'); } catch (e) {}
+        renderCompany();
+      });
+    }
+    if ($('#dartLookup')) {
+      $('#dartLookup').addEventListener('click', function () {
+        var c = STATE.company || STATE.companyBasic || {};
+        dartLookup(c.dart_corp_code || (c.__krx && c.__krx.corp_code), c.code);
+      });
+    }
     if ($('#printReport')) {
       $('#printReport').addEventListener('click', function () { window.print(); });
     }
   }
+
+  function input_value(el) { return el ? String(el.value || '').trim() : ''; }
 
   document.addEventListener('DOMContentLoaded', boot);
 })();

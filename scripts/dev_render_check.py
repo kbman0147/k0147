@@ -15,6 +15,10 @@ import quickjs
 ROOT = "stock-platform"
 DATA = open(f"{ROOT}/data/market_data.json", encoding="utf-8").read()
 COMPANIES = open(f"{ROOT}/data/company_reports.json", encoding="utf-8").read()
+try:
+    KRX = open(f"{ROOT}/data/krx_list.json", encoding="utf-8").read()
+except OSError:
+    KRX = '{"items":[]}'
 APP = open(f"{ROOT}/app.js", encoding="utf-8").read()
 
 SHIM = r"""
@@ -74,15 +78,21 @@ function parseEls(sel, html) {
   var key = sel + '|' + html.length + '|' + html.slice(0, 40);
   if (__parseCache[key]) { __parsed[sel] = __parseCache[key]; return __parseCache[key]; }
   var out = [], m, re, e;
-  if (sel === '[data-tag]') {
-    re = /data-tag="([^"]+)"/g;
-    while ((m = re.exec(html))) { e = makeEl('chip:' + m[1]); e.setAttribute('data-tag', m[1]); out.push(e); }
-  } else if (sel === 'th[data-sort]') {
-    re = /data-sort="([^"]+)"/g;
-    while ((m = re.exec(html))) { e = makeEl('th:' + m[1]); e.setAttribute('data-sort', m[1]); out.push(e); }
-  } else if (sel === '[data-target]') {
-    re = /data-target="([^"]+)"/g;
-    while ((m = re.exec(html))) { e = makeEl('tgt:' + m[1]); e.setAttribute('data-target', m[1]); out.push(e); }
+  var attr = null;
+  if (sel === '[data-tag]') attr = 'data-tag';
+  else if (sel === 'th[data-sort]') attr = 'data-sort';
+  else if (sel === '[data-target]') attr = 'data-target';
+  else if (sel === '[data-fav]') attr = 'data-fav';
+  else if (sel === '[data-preset]') attr = 'data-preset';
+  else if (sel === '[data-favonly]') attr = 'data-favonly';
+  else if (sel === '[data-reset]') attr = 'data-reset';
+  else if (sel === '[data-company]') attr = 'data-company';
+  else if (sel === '[data-suggest]') attr = 'data-suggest';
+  else if (sel === '#chartBody [data-fav]') attr = 'data-fav';
+  else if (sel === '#companyBody [data-fav]') attr = 'data-fav';
+  if (attr) {
+    re = new RegExp(attr + '="([^"]+)"', 'g');
+    while ((m = re.exec(html))) { e = makeEl(sel + ':' + m[1]); e.setAttribute(attr, m[1]); out.push(e); }
   }
   __parseCache[key] = out;
   __parsed[sel] = out;
@@ -96,13 +106,16 @@ var window = {
   ResizeObserver: undefined
 };
 var location = { protocol: 'https:', href: 'https://example.invalid/' };
-var localStorage = { _d: {}, getItem: function(k){ return this._d[k] || null; }, setItem: function(k,v){ this._d[k]=v; } };
+var localStorage = { _d: {}, getItem: function(k){ return this._d[k] || null; }, setItem: function(k,v){ this._d[k]=v; }, removeItem: function(k){ delete this._d[k]; } };
 function getComputedStyle(node) { return { getPropertyValue: function(n){ return ({'--up':'#ff4d6a','--down':'#2ebd85','--warn':'#ffb020','--accent':'#4f8cff','--text-faint':'#66748c','--line':'#232c3d','--line-soft':'#1b2432'})[n] || '#888'; } }; }
 
 var DATA = null;
 var DATA2 = null;
 function payloadFor(url) {
-  return (String(url).indexOf("company_reports") >= 0 && DATA2) ? DATA2 : DATA;
+  var u = String(url);
+  if (u.indexOf("company_reports") >= 0 && DATA2) return DATA2;
+  if (u.indexOf("krx_list") >= 0 && DATA3) return DATA3;
+  return DATA;
 }
 function fetchStub(url) {
   var __payload = payloadFor(url);
@@ -178,7 +191,7 @@ out.afterTabs = {
 };
 
 // 스크리너 상호작용: 필터 칩 클릭 → 행 수, 정렬 클릭 → 첫 행
-function rowCount(html) { return (html.match(/<tr>/g) || []).length; }
+function rowCount(html) { var m = html.match(/<tr[ >]/g) || []; return Math.max(0, m.length - 1); }
 function firstName(html) { var m = html.match(/<td class="name-cell"[^>]*>([^<]+)</); return m ? m[1] : null; }
 out.inter = {};
 var chips = __parsed['[data-tag]'] || [];
@@ -256,6 +269,98 @@ try {
 try { var tb = (__els['#themeBtn']._h || {}).click; if (tb) tb(); } catch(e) { out.errors.push('theme: ' + e); }
 // 새로고침
 try { var rb = (__els['#reloadBtn']._h || {}).click; if (rb) rb(); } catch(e) { out.errors.push('reload: ' + e); }
+
+// ---- 관심종목 · 조건 프리셋 · 전 상장사 검색 · DART 패널 ----
+function fresh(sel, name) { return parseEls(sel, (__els[name] || {})._html || ''); }
+out.newfeat = {};
+
+// 1) 조건 프리셋 클릭 → 행 수 변화 · 활성 표시
+var pbtn = fresh('[data-preset]', '#screenBody');
+if (pbtn.length) {
+  var pBefore = rowCount(__els['#screenBody']._html);
+  try { pbtn[0]._h.click(); } catch(e) { out.errors.push('preset: ' + e); }
+  var pAfter = rowCount(__els['#screenBody']._html);
+  out.newfeat.preset = { id: pbtn[0].getAttribute('data-preset'), before: pBefore, after: pAfter,
+                         on: (__els['#screenBody']._html.match(/class="preset on"/g) || []).length };
+  var rbtn = fresh('[data-reset]', '#screenBody');
+  if (rbtn.length) { try { rbtn[0]._h.click(); } catch(e) { out.errors.push('reset: ' + e); } }
+  out.newfeat.reset = { rows: rowCount(__els['#screenBody']._html),
+                        on: (__els['#screenBody']._html.match(/class="preset on"/g) || []).length };
+}
+
+// 2) ★ 관심종목 토글 → 저장 · 필터
+var sbtn = fresh('[data-fav]', '#screenBody');
+if (sbtn.length) {
+  var fcode = sbtn[0].getAttribute('data-fav');
+  try { sbtn[0]._h.click(); } catch(e) { out.errors.push('fav: ' + e); }
+  out.newfeat.fav = { code: fcode, stored: localStorage.getItem('si-favs'),
+                      onCount: (__els['#screenBody']._html.match(/class="star on"/g) || []).length };
+  var fbtn = fresh('[data-favonly]', '#screenBody');
+  if (fbtn.length) {
+    try { fbtn[0]._h.click(); } catch(e) { out.errors.push('favonly: ' + e); }
+    out.newfeat.favOnly = { rows: rowCount(__els['#screenBody']._html),
+                            on: (__els['#screenBody']._html.match(/fav-chip on/g) || []).length };
+    var fbtn2 = fresh('[data-favonly]', '#screenBody');
+    if (fbtn2.length) { try { fbtn2[0]._h.click(); } catch(e) {} }
+  }
+  // 차트 탭 상단 ★ 버튼도 같은 저장소를 쓰는지
+  try {
+    var st = (__parsed['[data-target]'] || []).filter(function(x){ return x.getAttribute('data-target').indexOf('stock:') === 0; })[0];
+    if (st) st._h.click();
+    out.newfeat.chartStar = ((__els['#chartBody']._html || '').match(/class="star[^"]*" data-fav=/g) || []).length;
+  } catch(e) { out.errors.push('chart star: ' + e); }
+}
+
+// 3) 전 상장사 검색 → 기본 정보 카드
+out.newfeat.krx = {};
+try {
+  var reports = (DATA2 && DATA2.reports) ? DATA2.reports : [];
+  var have = {};
+  reports.forEach(function(c){ have[String(c.code)] = 1; });
+  var items = (DATA3 && DATA3.items) ? DATA3.items : [];
+  var cand = null;
+  for (var i = 0; i < items.length; i++) { if (!have[String(items[i].code)]) { cand = items[i]; break; } }
+  if (cand) {
+    var qel = __els['#companyQuery'];
+    var bel = __els['#companySearchBtn'];
+    if (qel) qel.value = cand.name;
+    if (bel && bel._h && bel._h.click) bel._h.click();
+    var chtml = (__els['#companyBody'] || {})._html || '';
+    out.newfeat.krx = { name: cand.name, code: cand.code,
+                        hasBasic: chtml.indexOf('기본 기업 정보') >= 0,
+                        hasNaver: chtml.indexOf('finance.naver.com/item/main.naver?code=' + cand.code) >= 0,
+                        hasDart: chtml.indexOf('dart.fss.or.kr') >= 0, len: chtml.length };
+  }
+} catch (e) { out.errors.push('krx search: ' + (e && e.stack ? e.stack : e)); }
+
+// 4) DART 키 저장 → 상태 표시
+out.newfeat.dart = {};
+try {
+  var dk = __els['#dartKey'];
+  if (dk) dk.value = '0123456789abcdef0123456789abcdef01234567';
+  var ds = __els['#dartSave'];
+  if (ds && ds._h && ds._h.click) ds._h.click();
+  var dhtml = (__els['#companyBody'] || {})._html || '';
+  out.newfeat.dart = { stored: localStorage.getItem('si-dart-key') ? 'yes' : 'no',
+                       panel: dhtml.indexOf('DART OpenAPI 키 설정') >= 0,
+                       saved: dhtml.indexOf('키 저장됨') >= 0,
+                       statusPill: (dhtml.match(/id="dartStatus"/g) || []).length };
+} catch (e) { out.errors.push('dart: ' + (e && e.stack ? e.stack : e)); }
+
+// 5) 유동성 국내 카드 · 6) 마지막 봉 OHLC 정합성
+var lhtml = __els['#liquidityBody']._html || '';
+out.newfeat.krLiq = { deposit: lhtml.indexOf('고객예탁금') >= 0, credit: lhtml.indexOf('신용거래융자') >= 0,
+                      m2: lhtml.indexOf('M2 통화량') >= 0, ratio: lhtml.indexOf('신용잔고 / 예탁금') >= 0,
+                      chart: lhtml.indexOf('krLiqChart') >= 0 };
+out.newfeat.candles = {};
+(DATA.indices || []).forEach(function(ix){
+  var c = ix.candles || {};
+  if (!c.time || !c.time.length) { out.newfeat.candles[ix.key] = 'no-candles'; return; }
+  var j = c.time.length - 1;
+  var o = c.open[j], h = c.high[j], l = c.low[j], cl = c.close[j];
+  out.newfeat.candles[ix.key] = (h >= o && h >= cl && l <= o && l <= cl && h > l) ? 'ok' : 'flat';
+});
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 """
@@ -274,6 +379,7 @@ fetch = function(){ return {
 ''')
     ctx.eval("var __DATA__ = " + json.dumps(json.loads(DATA)) + ";")
     ctx.eval("var DATA2 = " + json.dumps(json.loads(COMPANIES)) + ";")
+    ctx.eval("var DATA3 = " + json.dumps(json.loads(KRX)) + ";")
     ctx.eval(APP)
     ctx.eval("var __BOOT__ = __bootFn;")
     runner = RUNNER.replace("__BOOT__", "__bootFn")
@@ -357,6 +463,57 @@ fetch = function(){ return {
     if inter.get("selectChange") and "NVIDIA" not in str(inter["selectChange"]):
         ok = False
         print("  !! 셀렉트 변경 반영 안 됨")
+
+    print("\n== 새 기능(관심종목·프리셋·전상장사·DART·국내유동성) ==")
+    nf = res.get("newfeat") or {}
+    for k, v in nf.items():
+        print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    pr = nf.get("preset") or {}
+    if pr:
+        if pr.get("on") != 1 or not pr.get("after"):
+            ok = False
+            print("  !! 프리셋 활성/결과 이상")
+    rs = nf.get("reset") or {}
+    if rs and (not rs.get("rows") or rs.get("on") != 0):
+        ok = False
+        print("  !! 프리셋 초기화 이상")
+    fv = nf.get("fav") or {}
+    if fv:
+        if not fv.get("stored") or str(fv.get("code")) not in str(fv.get("stored")):
+            ok = False
+            print("  !! 관심종목 저장 안 됨")
+        if (fv.get("onCount") or 0) < 1:
+            ok = False
+            print("  !! ★ 표시 안 됨")
+    fo = nf.get("favOnly") or {}
+    if fo and fo.get("rows") != 1:
+        ok = False
+        print("  !! ★ 관심종목만 보기 필터 이상")
+    if nf.get("chartStar") == 0:
+        ok = False
+        print("  !! 차트 탭 ★ 버튼 없음")
+    krx = nf.get("krx") or {}
+    if krx:
+        if not (krx.get("hasBasic") and krx.get("hasNaver") and krx.get("hasDart")):
+            ok = False
+            print("  !! 전 상장사 기본 카드/링크 미출력")
+    else:
+        ok = False
+        print("  !! 전 상장사 검색 테스트 미실행(krx_list.json 없음?)")
+    dt = nf.get("dart") or {}
+    if dt and not (dt.get("panel") and dt.get("saved")):
+        ok = False
+        print("  !! DART 키 패널/저장 상태 이상")
+    kl = nf.get("krLiq") or {}
+    if not (kl.get("deposit") and kl.get("credit") and kl.get("m2")):
+        ok = False
+        print("  !! 국내 유동성 카드(예탁금·신용잔고·M2) 누락")
+    cb = nf.get("candles") or {}
+    flat = [k for k, v in cb.items() if v != "ok"]
+    if flat:
+        ok = False
+        print("  !! 마지막 봉 시·고·저 비정상:", flat)
 
     print("\n== 런타임 오류 ==")
     if res["errors"]:

@@ -507,7 +507,8 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
   .panel[hidden] { display: none !important; }
   .report-card { border: 0; box-shadow: none; padding: 0; background: #fff; }
   .report-sec, .advice-card, .card, .level-box, .kv-grid > div { break-inside: avoid; }
-  .kv-grid b { white-space: nowrap; }
+  .kv-grid { grid-template-columns: repeat(auto-fit, minmax(215px, 1fr)); }
+  .kv-grid b { overflow: visible; text-overflow: clip; }
   .report-card .company-links a[href]::after { content: none; }
   .report-sec { border-bottom: 1px solid #d8dbe2; }
   .report-card a { color: #111; text-decoration: underline; }

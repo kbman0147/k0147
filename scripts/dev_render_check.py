@@ -192,7 +192,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
-['#marketStrip','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -559,6 +559,10 @@ fetch = function(){ return {
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
         ("시황 스트립 핵심 6개", _ms_core.count('class="strip-item') == 6),
         ("시황 기타 환율 접힘", "strip-more" in res["html"]["#marketStrip"]),
+        ("시황 요약 의견 카드", "market-opinion" in res["html"]["#marketOpinion"]
+            and "주요 지수·시황 요약" in res["html"]["#marketOpinion"]),
+        ("시황 요약 핵심 체크 3줄", "① 국내" in res["html"]["#marketOpinion"]
+            and "③ 환율·변동성" in res["html"]["#marketOpinion"]),
         ("수급 투자의견 요약", "supply-opinion" in res["html"]["#supplyBody"]
             and "현물·선물 수급 투자의견" in res["html"]["#supplyBody"]),
         ("수급 핵심 체크 3줄", res["html"]["#supplyBody"].count("① 현물") == 1

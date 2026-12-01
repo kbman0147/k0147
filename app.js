@@ -512,9 +512,104 @@
     bindTargetCards(box);
   }
 
+  /* ---- 지수·시황 탭: 오늘의 주요 지수·시황 요약 의견 ---- */
+  function marketOpinionHtml(d) {
+    var idx = (d || {}).indices || [];
+    if (!idx.length) return '';
+    var byKey = {};
+    idx.forEach(function (x) { byKey[x.key] = x; });
+    var pick = function (keys) { return keys.map(function (k) { return byKey[k]; }).filter(Boolean); };
+    var dom = pick(['KOSPI', 'KOSDAQ']);
+    var us = pick(['SP500', 'NDX', 'SOX', 'NASDAQ']);
+    var world = pick(['STOXX50E', 'N225', 'SSEC', 'HSI', 'NSEI']);
+    var avg = function (arr) {
+      var v = arr.filter(function (x) { return typeof x.change_pct === 'number'; });
+      if (!v.length) return null;
+      return v.reduce(function (a, x) { return a + x.change_pct; }, 0) / v.length;
+    };
+    var domAvg = avg(dom), usAvg = avg(us), worldAvg = avg(world);
+
+    var fx = null;
+    ((d.fx || {}).items || []).forEach(function (x) { if (x.key === 'USDKRW') fx = x; });
+    var vix = null;
+    (((d || {}).liquidity || {}).indicators || []).forEach(function (x) { if (x.key === 'VIX') vix = x; });
+
+    var upCount = idx.filter(function (x) { return (x.change_pct || 0) > 0; }).length;
+    var downCount = idx.filter(function (x) { return (x.change_pct || 0) < 0; }).length;
+
+    var sc = 0;
+    if (domAvg !== null) sc += domAvg * 0.8;
+    if (usAvg !== null) sc += usAvg * 0.8;
+    if (worldAvg !== null) sc += worldAvg * 0.5;
+    if (fx && typeof fx.change_pct === 'number') sc += fx.change_pct < 0 ? 0.3 : -0.3;
+    var vixLevel = vix ? vix.value : null;
+    if (vixLevel !== null) sc += vixLevel <= 15 ? 0.6 : (vixLevel <= 20 ? 0.2 : (vixLevel <= 25 ? -0.2 : -0.7));
+
+    var kind = sc >= 1 ? 'buy' : (sc <= -1 ? 'sell' : 'neutral');
+    var verdict = kind === 'buy' ? '강세·매수 우호' : (kind === 'sell' ? '약세·경계' : '중립·혼조');
+    var nm = function (x) { return x.name + ' ' + pct(x.change_pct, 2); };
+
+    // ① 국내
+    var sent1 = dom.length
+      ? (domAvg > 0.2 ? '코스피·코스닥이 ' + (dom.length > 1 ? '모두 ' : '') + '올랐어요(' + dom.map(nm).join(', ') + ').'
+        : domAvg < -0.2 ? '코스피·코스닥이 내렸어요(' + dom.map(nm).join(', ') + ').'
+          : '코스피·코스닥은 거의 제자리였어요(' + dom.map(nm).join(', ') + ').')
+      : '';
+
+    // ② 해외: 동반 상승 / 엇갈림
+    var sent2 = '';
+    if (us.length) {
+      var same = (domAvg === null || usAvg === null) ? true : ((domAvg > 0 && usAvg > 0) || (domAvg < 0 && usAvg < 0));
+      sent2 = same
+        ? '미국 증시도 ' + (usAvg > 0 ? '같이 올라 ' : '같이 내려 ') + '방향이 같아요(' + us.map(nm).join(', ') + ').'
+        : '미국 증시는 ' + (usAvg > 0 ? '올랐는데 ' : '내렸는데 ') + '우리 시장과 방향이 엇갈렸어요(' + us.map(nm).join(', ') + ') — 우리 시장만의 재료인지 살펴보세요.';
+    }
+
+    // ③ 환율·변동성
+    var sent3 = '';
+    if (fx) {
+      sent3 = '원/달러는 ' + fmt(fx.value, 2) + '원으로 ' + (fx.change_pct < 0
+        ? '원화가 강해졌어요(외국인 돈이 들어오기 좋은 쪽).'
+        : '원화가 약해졌어요(외국인 돈이 빠져나가기 쉬운 쪽).');
+    }
+    if (vixLevel !== null) {
+      sent3 += ' VIX(공포지수)는 ' + fmt(vixLevel, 2) + '로 ' + (vixLevel >= 25 ? '많이 긴장한 상태예요.'
+        : (vixLevel >= 20 ? '조금 긴장한 상태예요.' : '차분한 상태예요.'));
+    }
+
+    var tip = kind === 'buy'
+      ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 하루 상승만 보고 추격 매수하기보다, 눌릴 때 나눠 담는 편이 안전해요.'
+      : kind === 'sell'
+        ? '지수가 약하고 불안한 날이에요. 무리하게 사기보다 현금을 지키고, 갖고 있는 종목의 손절선을 다시 확인하세요.'
+        : '방향이 엇갈리는 날이에요. 성급한 추격 매수보다 보유 종목을 점검하고, 다음 방향이 확인될 때 움직이세요.';
+
+    return '<div class="card supply-opinion market-opinion ' + kind + '">' +
+      '<div class="so-head">' +
+      '<div><div class="vh-kicker">오늘의 주요 지수·시황 요약 <span>기준 ' +
+      fmtBizDate((((d || {}).meta || {}).data_date) || '') + '</span></div>' +
+      '<div class="so-verdict">' + verdict + '</div></div>' +
+      triPill(kind, verdict, 'lg') +
+      '</div>' +
+      '<p class="so-summary">' + [sent1, sent2, sent3].filter(Boolean).join(' ') + ' ' + tip + '</p>' +
+      '<ul class="so-checks">' +
+      '<li><b>① 국내</b><span>' + (dom.length ? dom.map(function (x) {
+        return x.name + ' ' + fmt(x.close, 2) + ' (' + pct(x.change_pct, 2) + ')';
+      }).join(' · ') : '—') + '</span></li>' +
+      '<li><b>② 해외</b><span>' + (us.length ? us.map(nm).join(' · ') : '') +
+      (world.length ? '<br>' + world.map(nm).join(' · ') : '') + '</span></li>' +
+      '<li><b>③ 환율·변동성</b><span>' +
+      (fx ? '원/달러 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 2) + ')' : '') +
+      (vixLevel !== null ? ' · VIX ' + fmt(vixLevel, 2) + ' (' + pct(vix.change_pct, 2) + ')' : '') +
+      ' · 오른 지수 ' + upCount + '개 / 내린 지수 ' + downCount + '개<br>' + tip + '</span></li>' +
+      '</ul>' +
+      '</div>';
+  }
+
   function renderIndices() {
     var d = STATE.data, list = d.indices || [];
     renderMarketStrip();
+    var mo = $('#marketOpinion');
+    if (mo) mo.innerHTML = marketOpinionHtml(d);
     var regions = (d.meta && d.meta.regions) || [];
     if (!regions.length) {
       var seen = {};

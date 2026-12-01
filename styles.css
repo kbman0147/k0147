@@ -1054,3 +1054,9 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .ss-stats { margin-left: 0; }
   .ss-stat:first-child { border-left: 0; padding-left: 0; }
 }
+
+.screen-table td:nth-child(2), .screen-table th:nth-child(2),
+.screen-table td:nth-child(3), .screen-table th:nth-child(3),
+.screen-table td:nth-child(4), .screen-table th:nth-child(4),
+.screen-table td:nth-child(13), .screen-table th:nth-child(13),
+.screen-table td:nth-child(14), .screen-table th:nth-child(14) { text-align: left; }

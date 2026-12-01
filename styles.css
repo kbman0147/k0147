@@ -601,8 +601,10 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .strip-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .strip-title b { font-size: 13px; letter-spacing: .01em; }
 .strip-row {
-  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin;
-  padding-bottom: 4px; -webkit-overflow-scrolling: touch;
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none;
+  padding-bottom: 2px; -webkit-overflow-scrolling: touch;
+}
+.strip-row::-webkit-scrollbar { display: none; }
 }
 .strip-item {
   flex: 0 0 auto; min-width: 118px; padding: 8px 10px;

@@ -974,7 +974,7 @@
       var w = Math.min(50, Math.abs(ax.score) / 2);   // -100~100 → 막대 0~50%
       var bar = ax.score >= 0
         ? '<i style="left:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--up') + '"></i>'
-        : '<i style="right:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--down') + '"></i>';
+        : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--down') + '"></i>';
       var items = (ax.items || []).map(function (it) {
         var sc = it.score === null || it.score === undefined ? 0 : it.score;
         return '<li><span class="ax-item-label">' + it.label + '</span>' +
@@ -1244,7 +1244,7 @@
           '<div class="chg ' + cls(o.change_pct) + '">' + pct(o.change_pct) + '</div></div></div>' +
           '<div class="score-track"><i style="' + (score >= 0
             ? 'left:50%;width:' + scoreW.toFixed(1) + '%;background:' + cssVar('--up')
-            : 'right:50%;width:' + scoreW.toFixed(1) + '%;background:' + cssVar('--down')) + '"></i></div>' +
+            : 'left:' + (50 - scoreW).toFixed(1) + '%;width:' + scoreW.toFixed(1) + '%;background:' + cssVar('--down')) + '"></i></div>' +
           '<div class="score-scale"><span>매도</span><span>관망</span><span>매수</span></div>' +
           '<ul class="reason-list">' + (sig.reasons || []).map(function (r) { return '<li>' + r + '</li>'; }).join('') + '</ul>' +
           '<div class="price-levels">' + levels.map(function (l) {
@@ -1519,12 +1519,14 @@
       addLine(priceChart, tail(alignTo(ich.span_b, N)), 'rgba(255,77,106,.75)', { lineWidth: 1, lineStyle: 2 });
     }
 
-    // 지지/저항·피보나치 수평선
+    // 지지/저항·피보나치 수평선 (화면의 캔들 범위를 벗어나는 수준은 축을 늘려 캔들을 짓누르므로 그리지 않는다)
     var res = o.resistance || {}, sup = o.support || {};
+    var loBand = Math.min.apply(null, lows), hiBand = Math.max.apply(null, highs);
+    function inBand(v) { return v && v >= loBand * 0.995 && v <= hiBand * 1.005; }
     if (STATE.tech.sr) {
       [[res.r2, 'R2', cssVar('--up')], [res.r1, 'R1', cssVar('--up')],
        [sup.s1, 'S1', cssVar('--down')], [sup.s2, 'S2', cssVar('--down')]].forEach(function (lv) {
-        if (!lv[0]) return;
+        if (!inBand(lv[0])) return;
         candleSeries.createPriceLine({
           price: lv[0], color: lv[2],
           lineWidth: 1, lineStyle: 3, axisLabelVisible: true, title: lv[1]
@@ -1533,7 +1535,7 @@
     }
     if (STATE.tech.fib && o.precision && o.precision.fib) {
       (o.precision.fib.levels || []).forEach(function (f) {
-        if (f.ratio === 78.6) return;
+        if (f.ratio === 78.6 || !inBand(f.price)) return;
         candleSeries.createPriceLine({
           price: f.price, color: 'rgba(160,180,220,.55)', lineWidth: 1, lineStyle: 2,
           axisLabelVisible: true, title: 'FIB ' + f.ratio

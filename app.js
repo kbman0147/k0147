@@ -2027,9 +2027,10 @@
 
   function pfFormHtml() {
     var chosen = STATE.pfCode ? assetByCode(STATE.pfCode) : null;
-    var sug = pfSuggestList(STATE.pfQuery);
+    /* 종목을 고른 뒤에는 그 검색어의 추천 목록을 다시 띄우지 않는다(입력을 고치면 다시 나온다). */
+    var sug = STATE.pfCode ? [] : pfSuggestList(STATE.pfQuery);
     var sugHtml = pfSuggestHtml(sug);
-    var openAttr = (!STATE.portfolio.length || STATE.pfEdit) ? ' open' : '';
+    var openAttr = (!STATE.portfolio.length || STATE.pfEdit || STATE.pfCode || STATE.pfQuery) ? ' open' : '';
     return '<details class="card pf-form-card"' + openAttr + '>' +
       '<summary><span class="block-title" style="margin:0">' + (STATE.pfEdit ? '보유종목 수정' : '보유종목 추가') + '</span>' +
         '<span class="hint" style="font-weight:400;margin:0">브라우저에만 저장됩니다(localStorage)</span></summary>' +

@@ -1148,8 +1148,8 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 .pt-name:hover { color: var(--accent); }
 .pt-meta { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .pt-price { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
-.pt-price b { font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-.pt-price > span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.pt-price b { font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; flex: 0 0 auto; white-space: nowrap; }
+.pt-price > span { font-size: 12px; font-variant-numeric: tabular-nums; flex: 0 0 auto; white-space: nowrap; }
 .pt-sig { margin-left: auto; }
 .pt-why {
   margin: 9px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.6;

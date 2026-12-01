@@ -57,7 +57,7 @@ function elFor(sel) {
 }
 
 // 탭 버튼 6개
-['indices','supply','liquidity','screener','chart','portfolio','company'].forEach(function(t){
+['indices','supply','liquidity','screener','chart','portfolio','company','paper'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -117,6 +117,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfimport]') attr = 'data-pfimport';
   else if (sel === '[data-pfapply]') attr = 'data-pfapply';
   else if (sel === '[data-pftcancel]') attr = 'data-pftcancel';
+  else if (sel === '[data-strategy]') attr = 'data-strategy';
+  else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-pfcode]' || sel === '#pfSuggest [data-pfcode]') attr = 'data-pfcode';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
@@ -1061,9 +1063,105 @@ try {
   location.hash = '';
 } catch (e) { out.errors.push('hashlink: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 10대 기법 가중치 점수 · 1년 백테스트 · 증시 캘린더 ----
+out.c10 = {};
+try {
+  var chartH = (__els['#chartBody'] || {})._html || '';
+  var weights = [];
+  var wm, wre = /class="wchip">가중치 (\d+)%/g;
+  while ((wm = wre.exec(chartH))) weights.push(parseInt(wm[1], 10));
+  out.c10.cards = (chartH.match(/class="tech-card c10 /g) || []).length;
+  out.c10.weights = weights;
+  out.c10.weightSum = weights.reduce(function (a, b) { return a + b; }, 0);
+  out.c10.sumCard = chartH.indexOf('c10-sum') >= 0 && chartH.indexOf('10개 기법') >= 0;
+  out.c10.hero = chartH.indexOf('10대 기법 가중치 점수') >= 0;
+  out.c10.breakdown = chartH.indexOf('c10-breakdown') >= 0;
+  out.c10.btCard = chartH.indexOf('bt-card') >= 0;
+  out.c10.btBars = chartH.indexOf('신호 매매') >= 0 && chartH.indexOf('단순 보유') >= 0;
+  out.c10.btStats = chartH.indexOf('최대 낙폭(MDD)') >= 0 && chartH.indexOf('거래 횟수') >= 0 && chartH.indexOf('승률') >= 0;
+  out.c10.btTrades = chartH.indexOf('최근 매매') >= 0 || chartH.indexOf('bt-open') >= 0;
+  out.c10.bad = /undefined|NaN/.test(chartH);
+  // 저장 점수(파이썬) vs 화면 계산(JS) 비교
+  var cmp = [];
+  (__DATA__.stocks || []).forEach(function (s) {
+    var js = window.__siCalc.chart10Latest(s.candles);
+    cmp.push({ code: s.code, stored: s.chart10 ? s.chart10.score : null, js: js ? js.score : null });
+  });
+  out.c10.compare = cmp;
+  var bt = window.__siCalc.backtest10(((__DATA__.stocks || [])[0] || {}).candles);
+  out.c10.btNums = { signalRet: bt.signalRet, holdRet: bt.holdRet, closed: bt.closed, mdd: bt.mdd };
+  var calH = (__els['#marketCalendar'] || {})._html || '';
+  out.cal = {
+    card: calH.indexOf('cal-card') >= 0,
+    rows: (calH.match(/class="cal-row/g) || []).length,
+    dday: (calH.match(/class="dday /g) || []).length,
+    next: (calH.match(/class="cal-next">([\s\S]*?)<\/div>/) || [])[1] || '',
+    foldPast: calH.indexOf('지난 일정') >= 0
+  };
+} catch (e) { out.errors.push('c10: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 성향별 포트폴리오 전략 ----
+out.strat = {};
+try {
+  var pfTabS = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTabS && pfTabS._h && pfTabS._h.click) pfTabS._h.click();
+  var hs = (__els['#portfolioBody'] || {})._html || '';
+  var card = (hs.match(/<div class="card strat-card">[\s\S]*?<div class="hint strat-foot">/) || [''])[0];
+  out.strat.section = card.length > 0;
+  out.strat.chips = (card.match(/data-strategy="/g) || []).length;
+  out.strat.rows = (card.match(/class="strat-row/g) || []).length;
+  out.strat.picks = (card.match(/class="strat-pick"/g) || []).length;
+  out.strat.chartBtn = card.indexOf('data-target="stock:') >= 0;
+  out.strat.diag = (card.match(/class="strat-diag"/g) || []).length;
+  out.strat.gapUnder = (card.match(/gap under">([^<]+)</) || [])[1] || '';
+  var chipG = parseEls('[data-strategy]', hs).filter(function (b) { return b.getAttribute('data-strategy') === 'growth'; })[0];
+  if (chipG && chipG._h && chipG._h.click) chipG._h.click();
+  var hs2 = (__els['#portfolioBody'] || {})._html || '';
+  var card2 = (hs2.match(/<div class="card strat-card">[\s\S]*?<div class="hint strat-foot">/) || [''])[0];
+  out.strat.switched = card2.indexOf('strat-desc\">🚀') >= 0;
+  out.strat.stored = localStorage.getItem('si-strategy');
+  var chipB = parseEls('[data-strategy]', hs2).filter(function (b) { return b.getAttribute('data-strategy') === 'balanced'; })[0];
+  if (chipB && chipB._h && chipB._h.click) chipB._h.click();
+  out.strat.bad = /undefined|NaN/.test(card2);
+} catch (e) { out.errors.push('strat: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 모의투자 탭 ----
+out.paper = {};
+try {
+  var pTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'paper'; })[0];
+  out.paper.tabButton = !!pTab;
+  if (pTab && pTab._h && pTab._h.click) pTab._h.click();
+  var ph = (__els['#paperBody'] || {})._html || '';
+  out.paper.shown = !((__els['#panel-paper'] || {}).hidden);
+  out.paper.banner = ph.indexOf('paper-banner') >= 0 && ph.indexOf('원금 1억') >= 0;
+  var lead = (ph.match(/<table class="paper-table leader">[\s\S]*?<\/table>/) || [''])[0];
+  out.paper.leaderRows = Math.max(0, (lead.match(/<tr/g) || []).length - 1);
+  out.paper.leaderHasRank = lead.indexOf('🥇') >= 0;
+  out.paper.teams = (ph.match(/data-paperteam="/g) || []).length;
+  var posTable = (ph.match(/<table class="paper-table">[\s\S]*?<\/table>/) || [''])[0];
+  out.paper.posRows = Math.max(0, (posTable.match(/<tr/g) || []).length - 1);
+  var tradeTable = (ph.match(/<table class="paper-table trades">[\s\S]*?<\/table>/) || [''])[0];
+  out.paper.tradeRows = Math.max(0, (tradeTable.match(/<tr/g) || []).length - 1);
+  out.paper.basis = ph.indexOf('paper-basis') >= 0;
+  out.paper.kpis = (ph.match(/class="paper-kpis"/g) || []).length;
+  var bTab = parseEls('[data-paperteam]', ph).filter(function (b) { return b.getAttribute('data-paperteam') === 'B'; })[0];
+  if (bTab && bTab._h && bTab._h.click) bTab._h.click();
+  var ph2 = (__els['#paperBody'] || {})._html || '';
+  out.paper.switched = ph2.indexOf('균형형 종합 우선순위') >= 0;
+  out.paper.bad = /undefined|NaN/.test(ph2);
+} catch (e) { out.errors.push('paper: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
+
 """
+
+
+def tree_between(v, lo, hi) -> bool:
+    try:
+        return lo <= float(v) <= hi
+    except (TypeError, ValueError):
+        return False
 
 
 def main() -> int:
@@ -1133,7 +1231,7 @@ fetch = function(){ return {
         ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
             and "기업분석" in res["html"]["#screenBody"]),
         ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
-        ("차트 탭 시그널", "기술적 지표 종합" in res["afterTabs"]["chart"]),
+        ("차트 탭 시그널", "10대 기법 가중치 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
         ("차트 판단 기준 접힘", "판단 기준·시세 출처" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
@@ -1226,7 +1324,7 @@ fetch = function(){ return {
     if field_miss:
         print("  !! 미국 종목 필드 누락:", field_miss)
     checks += [
-        ("차트 분석 핵심 5가지", res["afterTabs"]["chart"].count('class="tech-card ') == 5),
+        ("차트 분석 10대 기법 카드", res["afterTabs"]["chart"].count('class="tech-card ') == 10),
         ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
         ("유동성 국채금리", "주요국 국채금리" in res["html"]["#liquidityBody"]),
         ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),
@@ -1398,6 +1496,55 @@ fetch = function(){ return {
             and bool((res.get("hashlink") or {}).get("chartHidden"))
             and bool((res.get("hashlink") or {}).get("chartShown"))),
     ]
+    # ---- 10대 기법 가중치 점수 · 1년 백테스트 · 증시 캘린더 · 성향 전략 · 모의투자 ----
+    c10 = res.get("c10") or {}
+    cal = res.get("cal") or {}
+    strat = res.get("strat") or {}
+    paper = res.get("paper") or {}
+    cmp_rows = c10.get("compare") or []
+    cmp_bad = [r for r in cmp_rows if r.get("stored") is None or r.get("js") is None]
+    cmp_max = max([abs((r.get("stored") or 0) - (r.get("js") or 0)) for r in cmp_rows] or [0])
+    bt = c10.get("btNums") or {}
+    m_events = (mdata.get("market_events") or {}).get("items") or []
+    paper_md = mdata.get("paper_trading") or {}
+    checks += [
+        ("10대 기법 카드 10장", c10.get("cards") == 10),
+        ("가중치 합 100%", c10.get("weightSum") == 100),
+        ("가중치 순서(18·14·13·12·10·10·8·5·5·5)",
+         c10.get("weights") == [18, 14, 13, 12, 10, 10, 8, 5, 5, 5]),
+        ("가중치 종합 점수 카드", bool(c10.get("sumCard"))),
+        ("5초 결론 카드 가중치 점수", bool(c10.get("hero"))),
+        ("기법 기여도 표", bool(c10.get("breakdown"))),
+        ("1년 신호 백테스트 카드", bool(c10.get("btCard")) and bool(c10.get("btBars"))),
+        ("백테스트 지표(승률·횟수·MDD)", bool(c10.get("btStats"))),
+        ("백테스트 매매 내역", bool(c10.get("btTrades"))),
+        ("백테스트 계산값 정상", bt.get("closed") is not None
+            and tree_between(bt.get("signalRet", 0), -100, 500)),
+        ("71종목 점수 일치(파이썬=JS ±1점)", not cmp_bad and cmp_max <= 1.0),
+        ("차트 탭 undefined/NaN 없음", not c10.get("bad")),
+        ("증시 캘린더 카드", bool(cal.get("card"))),
+        ("캘린더 일정 9건", (cal.get("rows") or 0) >= 9),
+        ("D-day 배지", (cal.get("dday") or 0) >= 1),
+        ("다음 일정 안내", str(cal.get("next")).startswith("다음 일정") and "—" in str(cal.get("next"))),
+        ("성향 전략 카드·3버튼", bool(strat.get("section")) and strat.get("chips") == 3),
+        ("성향별 배분 4줄(주식3+현금성)", (strat.get("rows") or 0) == 4),
+        ("부족 영역 진단", bool(strat.get("diag")) and bool(strat.get("gapUnder"))),
+        ("부족 영역 추천·차트 바로가기",
+         (strat.get("picks") or 0) >= 1 and bool(strat.get("chartBtn"))),
+        ("성향 전환 반영(공격 성장형)", bool(strat.get("switched")) and strat.get("stored") == "growth"),
+        ("모의투자 탭·리더보드 3팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
+            and paper.get("leaderRows") == 3 and bool(paper.get("leaderHasRank"))),
+        ("모의투자 기간 배너", bool(paper.get("banner"))),
+        ("모의투자 팀 탭 3개", paper.get("teams") == 3),
+        ("모의투자 보유 포지션 3종목 이상", (paper.get("posRows") or 0) >= 3),
+        ("모의투자 체결 일지", (paper.get("tradeRows") or 0) >= 3),
+        ("모의투자 팀 전환", bool(paper.get("switched"))),
+        ("모의투자 undefined/NaN 없음", not paper.get("bad")),
+        ("모의투자 원금 1억·3팀 저장", paper_md.get("initial_capital") == 100000000
+            and len(paper_md.get("teams") or {}) == 3),
+        ("증시 캘린더 데이터 9건", len(m_events) >= 9),
+    ]
+
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -1442,6 +1589,13 @@ fetch = function(){ return {
     if inter.get("selectChange") and "NVIDIA" not in str(inter["selectChange"]):
         ok = False
         print("  !! 셀렉트 변경 반영 안 됨")
+
+    print("\n== 10대 기법·백테스트·캘린더·성향 전략·모의투자 ==")
+    for k in ("c10", "cal", "strat", "paper"):
+        v = dict(res.get(k) or {})
+        if k == "c10":
+            v.pop("compare", None)
+        print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
 
     print("\n== 새 기능(관심종목·프리셋·전상장사·DART·국내유동성) ==")
     nf = res.get("newfeat") or {}

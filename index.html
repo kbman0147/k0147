@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Stock Insight · 개인투자용 시장 분석</title>
-<meta name="description" content="지수·환율·수급·유동성·종목 발굴·차트 4축 시그널·종목 뉴스와 실적/배당 일정·보유종목 비중/리스크 진단·타이밍 알림·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
@@ -41,6 +41,7 @@
   <button class="tab" role="tab" data-tab="chart">차트·시그널</button>
   <button class="tab" role="tab" data-tab="portfolio">보유종목·실적</button>
   <button class="tab" role="tab" data-tab="company">기업분석</button>
+  <button class="tab" role="tab" data-tab="paper">🤖 모의투자</button>
 </nav>
 
 <main id="main">
@@ -48,6 +49,7 @@
   <section class="panel" id="panel-indices" role="tabpanel" aria-labelledby="tab-indices">
     <div id="marketStrip" class="market-strip"></div>
     <div id="marketOpinion"></div>
+    <div id="marketCalendar"></div>
     <div class="panel-head">
       <h2>주요 지수</h2>
       <p class="hint">카드를 누르면 차트·시그널 탭에서 자세히 봅니다.</p>
@@ -108,6 +110,15 @@
       <p class="hint">종목명·코드로 찾고, 미국 종목은 SEC 공시·목표주가까지 봅니다.</p>
     </div>
     <div id="companyBody"></div>
+  </section>
+
+  <!-- 모의투자 -->
+  <section class="panel" id="panel-paper" role="tabpanel" aria-labelledby="tab-paper" hidden>
+    <div class="panel-head">
+      <h2>A·B·C 자동 모의투자</h2>
+      <p class="hint">원금 1억 원으로 세 팀이 경쟁합니다. 매일 장 마감 종가 기준으로 자동 매수·익절·손절합니다.</p>
+    </div>
+    <div id="paperBody"></div>
   </section>
 
   <section id="errorBox" class="error-box" hidden></section>

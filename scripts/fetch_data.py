@@ -320,6 +320,38 @@ HISTORY_KEEP = 120         # 수급 이력 보관 일수
 NEWS_LIMIT = 3             # 종목별 최근 뉴스 최대 건수
 KST = dt.timezone(dt.timedelta(hours=9))
 
+# 주요 증시 빅 이벤트 — 공식 발표 일정(연준 FOMC·미 노동통계국·미 노동부·한국은행)만 싣는다.
+# 임의 추정 날짜를 만들지 않으며, 지난 일정도 기록으로 남겨 화면에서 "지난 일정"으로 접어 보여 준다.
+MARKET_EVENTS: List[Dict[str, Any]] = [
+    {"date": "2026-12-04", "time_kst": "22:30", "country": "US", "kind": "고용",
+     "title": "미국 11월 고용보고서",
+     "impact": "고용이 예상보다 강하면 금리 인하 기대가 줄어 성장주에 부담, 약하면 위험자산에 우호적입니다."},
+    {"date": "2026-12-10", "time_kst": "04:00", "country": "US", "kind": "FOMC",
+     "title": "미국 FOMC 금리 결정·점도표",
+     "impact": "금리 결정과 점도표(향후 금리 전망)가 함께 나와 달러·미국 성장주 방향을 가릅니다."},
+    {"date": "2026-12-10", "time_kst": "09:00", "country": "KR", "kind": "만기",
+     "title": "한국 선물·옵션 동시만기일(네 마녀의 날)",
+     "impact": "수급이 몰려 장중 변동성이 커지는 날입니다 — 추격 매수보다 관망이 안전합니다."},
+    {"date": "2026-12-10", "time_kst": "22:30", "country": "US", "kind": "CPI",
+     "title": "미국 11월 소비자물가지수(CPI)",
+     "impact": "물가가 예상보다 높으면 금리 인하 기대가 후퇴해 지수 조정 위험이 커집니다."},
+    {"date": "2027-01-13", "time_kst": "22:30", "country": "US", "kind": "CPI",
+     "title": "미국 12월 소비자물가지수(CPI)",
+     "impact": "연초 물가 흐름을 확인하는 지표 — 인하 시점 기대가 달러와 금리에 반영됩니다."},
+    {"date": "2027-01-14", "time_kst": "10:00", "country": "KR", "kind": "금통위",
+     "title": "한국은행 금통위 통화정책방향 회의",
+     "impact": "기준금리 결정과 총재 기자회견 — 원/달러와 은행·성장주에 직접 영향입니다."},
+    {"date": "2027-01-28", "time_kst": "04:00", "country": "US", "kind": "FOMC",
+     "title": "미국 1월 FOMC 금리 결정",
+     "impact": "연준의 첫 회의 — 금리 동결 여부와 향후 인하 시점 신호를 봅니다."},
+    {"date": "2027-02-11", "time_kst": "22:30", "country": "US", "kind": "CPI",
+     "title": "미국 1월 소비자물가지수(CPI)",
+     "impact": "1월 물가로 올해 인하 경로를 가늠합니다."},
+    {"date": "2027-02-25", "time_kst": "10:00", "country": "KR", "kind": "금통위",
+     "title": "한국은행 2월 금통위",
+     "impact": "국내 기준금리 결정 — 예금·대출 금리와 원화 자산에 영향입니다."},
+]
+
 VERBOSE = False
 WARNINGS: List[str] = []
 
@@ -1961,6 +1993,315 @@ def obv_series(closes: Sequence[float], vols: Sequence[float]) -> List[float]:
     return out
 
 
+# --------------------------------------------------------------------------------------
+# 10대 차트 기법 가중치 점수
+#   각 기법을 0~100점(50=중립)으로 점수화하고 가중치(합 100)를 곱해 0~100점 종합 점수를 낸다.
+#   화면(app.js)의 같은 계산과 값이 일치해야 하므로 두 구현의 수식을 같게 유지한다.
+# --------------------------------------------------------------------------------------
+
+CHART10 = (
+    ("ma", "이동평균선", 18, "MA 5·20·60·200"),
+    ("ichimoku", "일목균형표", 14, "전환 9 · 기준 26 · 구름 52"),
+    ("macd", "MACD", 13, "12·26·9"),
+    ("obv", "OBV 거래량 누적", 12, "종가 방향 × 거래량 누적"),
+    ("adx", "ADX 추세강도+DI", 10, "14 · +DI / -DI"),
+    ("rsi", "RSI", 10, "14일"),
+    ("stoch", "스토캐스틱 %K/%D", 8, "14 · 3 · 3"),
+    ("boll", "볼린저 밴드", 5, "20일 · ±2σ"),
+    ("cci", "CCI", 5, "20일"),
+    ("fib", "피보나치 되돌림", 5, "최근 120봉 스윙"),
+)
+CHART10_WEIGHT = {k: w for k, _, w, _ in CHART10}
+CHART10_BUY = 62.0        # 이 점수 이상이면 매수 진입
+CHART10_SELL = 42.0       # 이 점수 이하이면 청산
+
+
+def _c1(x: Optional[float]) -> float:
+    """-1 ~ +1 로 자른다(계산 불가 값은 0 = 중립)."""
+    if x is None or x != x:
+        return 0.0
+    return -1.0 if x < -1 else (1.0 if x > 1 else x)
+
+
+def _sgn(x: Optional[float]) -> float:
+    return 0.0 if x is None else (1.0 if x > 0 else (-1.0 if x < 0 else 0.0))
+
+
+def cci_series(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+               n: int = 20) -> List[Optional[float]]:
+    """CCI(Commodity Channel Index). 기준선 대비 평균편차로 과열·침체를 잰다."""
+    size = len(closes)
+    tp = [(h + l + c) / 3.0 for h, l, c in zip(highs, lows, closes)]
+    base = sma(tp, n)
+    out: List[Optional[float]] = [None] * size
+    for i in range(n - 1, size):
+        m = base[i]
+        if m is None:
+            continue
+        md = sum(abs(tp[j] - m) for j in range(i - n + 1, i + 1)) / n
+        out[i] = None if md == 0 else (tp[i] - m) / (0.015 * md)
+    return out
+
+
+def atr_sma_series(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+                   n: int = 14) -> List[Optional[float]]:
+    """ATR(단순이동평균 방식) — MACD 히스토그램을 종목 간 비교할 수 있게 정규화할 때 쓴다."""
+    size = len(closes)
+    tr: List[float] = [0.0] * size
+    if not size:
+        return []
+    tr[0] = highs[0] - lows[0]
+    for i in range(1, size):
+        tr[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+    return sma(tr, n)
+
+
+def chart10_series(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """봉별 10대 기법 점수(0~100)와 가중치 종합 점수(0~100)를 계산한다.
+
+    기법별 점수는 CHART10 의 키(ma·ichimoku·macd·obv·adx·rsi·stoch·boll·cci·fib)에,
+    계산에 쓴 원시 지표는 'i_' 접두사 키에 담는다(이름 충돌 방지).
+    """
+    closes = [r["c"] for r in rows]
+    highs = [r["h"] for r in rows]
+    lows = [r["l"] for r in rows]
+    vols = [r["v"] for r in rows]
+    n = len(closes)
+    arr: Dict[str, Any] = {"close": closes, "high": highs, "low": lows, "vol": vols}
+    for k, _, _, _ in CHART10:
+        arr[k] = [50.0] * n
+    arr["total"] = [50.0] * n
+    if n < 30:
+        return arr
+
+    ma20, ma60, ma120, ma200 = sma(closes, 20), sma(closes, 60), sma(closes, 120), sma(closes, 200)
+    line, sig, hist = macd(closes)
+    rsi_s = rsi(closes, 14)
+    bu, bm, bl = bollinger(closes, 20, 2.0)
+    st_k, st_d = stochastic_slow(highs, lows, closes, 14, 3, 3)
+    adx_all = adx_wilder(highs, lows, closes, 14)
+    adx_s = adx_all["series"]["adx"]
+    pdi_s = adx_all["series"]["plus_di"]
+    ndi_s = adx_all["series"]["minus_di"]
+    atr_s = atr_sma_series(highs, lows, closes, 14)
+    obv = obv_series(closes, vols)
+    cci = cci_series(highs, lows, closes, 20)
+    tenkan, kijun, span_a, span_b, _ = ichimoku(highs, lows, closes)
+    arr.update({"i_ma20": ma20, "i_ma60": ma60, "i_ma120": ma120, "i_ma200": ma200,
+                "i_macd": line, "i_macd_sig": sig, "i_macd_hist": hist, "i_rsi": rsi_s,
+                "i_bb_u": bu, "i_bb_m": bm, "i_bb_l": bl, "i_k": st_k, "i_d": st_d,
+                "i_adx": adx_s, "i_pdi": pdi_s, "i_ndi": ndi_s, "i_atr": atr_s, "i_obv": obv,
+                "i_cci": cci, "i_tenkan": tenkan, "i_kijun": kijun,
+                "i_span_a": span_a, "i_span_b": span_b})
+
+    for i in range(n):
+        c = closes[i]
+
+        # ① 이동평균선 — 가격·평균선 간격(ATR 대비) 0.50 + 20일선 기울기 0.30 + 200일선 위치 0.20
+        a14 = atr_s[i]
+        def _gap(x: Optional[float], mult: float = 2.0) -> float:
+            if x is None or not a14:
+                return 0.0
+            return _c1(x / a14 / mult)
+        align = 0.0
+        if ma20[i] is not None and ma60[i] is not None and ma120[i] is not None:
+            align = (0.45 * _gap(c - ma20[i]) +
+                     0.30 * _gap(ma20[i] - ma60[i]) +
+                     0.25 * _gap(ma60[i] - ma120[i]))
+        slope = 0.0
+        if i >= 5 and ma20[i] is not None and ma20[i - 5]:
+            slope = _c1((ma20[i] / ma20[i - 5] - 1) * 100 / 3.0)
+        m200 = 0.0 if ma200[i] is None else _gap(c - ma200[i], 4.0)
+        arr["ma"][i] = _clamp(50 + 50 * (0.50 * align + 0.30 * slope + 0.20 * m200), 0, 100)
+
+        # ② 일목균형표 — 구름대와의 거리(0.45) + 전환/기준선(0.30) + 후행스팬(0.25)
+        cloud = 0.0
+        if span_a[i] is not None and span_b[i] is not None and a14:
+            top, bot = max(span_a[i], span_b[i]), min(span_a[i], span_b[i])
+            cloud = (_c1((c - top) / a14 / 3.0) if c > top else
+                     (-_c1((bot - c) / a14 / 3.0) if c < bot else 0.0))
+        tk = 0.0 if (tenkan[i] is None or kijun[i] is None) else (
+            _c1((tenkan[i] - kijun[i]) / a14 / 2.0) if a14 else 0.0)
+        chik = _c1((c - closes[i - 26]) / a14 / 3.0) if (i >= 26 and a14) else 0.0
+        arr["ichimoku"][i] = _clamp(50 + 50 * (0.45 * cloud + 0.30 * tk + 0.25 * chik), 0, 100)
+
+        # ③ MACD — 히스토그램 크기(ATR 대비, 0.5) + 0선 위치(0.3) + 히스토그램 방향(0.2)
+        hs = 0.0
+        if hist[i] is not None:
+            den = max((atr_s[i] or 0) * 0.6, 1e-9)
+            hs = _c1(hist[i] / den)
+        z = 0.0 if line[i] is None else _sgn(line[i])
+        mom = _sgn(hist[i] - hist[i - 1]) if (i >= 1 and hist[i] is not None and hist[i - 1] is not None) else 0.0
+        arr["macd"][i] = _clamp(50 + 50 * (0.5 * hs + 0.3 * z + 0.2 * mom), 0, 100)
+
+        # ④ OBV — 20일 누적 거래량 대비 OBV 변화(0.6) + OBV 20일선 위치(0.4)
+        c1 = c2 = 0.0
+        if i >= 20:
+            vsum = sum(vols[i - 19:i + 1])
+            if vsum > 0:
+                c1 = _c1((obv[i] - obv[i - 20]) / vsum * 3)
+                c2 = _c1((obv[i] - sum(obv[i - 19:i + 1]) / 20) / (vsum / 20 * 3))
+        arr["obv"][i] = _clamp(50 + 50 * (0.6 * c1 + 0.4 * c2), 0, 100)
+
+        # ⑤ ADX — 방향(+DI/-DI) × 추세 강도(ADX/30)
+        d = 0.0
+        if adx_s[i] is not None and pdi_s[i] is not None and ndi_s[i] is not None:
+            tot = pdi_s[i] + ndi_s[i]
+            if tot > 0:
+                d = (pdi_s[i] - ndi_s[i]) / tot * _clamp(adx_s[i] / 30.0, 0, 1)
+        arr["adx"][i] = _clamp(50 + 50 * d, 0, 100)
+
+        # ⑥ RSI — 50을 중립으로, 과매도(낮음)일수록 매수 쪽 점수
+        arr["rsi"][i] = _clamp(50 + (50 - rsi_s[i]) * 0.8, 5, 95) if rsi_s[i] is not None else 50.0
+
+        # ⑦ 스토캐스틱 — %K/%D 방향(최대 ±20) + 과매도/과매수 구간 보정
+        sc = 50.0
+        if st_k[i] is not None and st_d[i] is not None:
+            sc = 50 + _clamp((st_k[i] - st_d[i]) * 1.5, -20, 20)
+            if st_k[i] < 20 and st_k[i] > st_d[i]:
+                sc += 12
+            if st_k[i] > 80 and st_k[i] < st_d[i]:
+                sc -= 12
+            if st_k[i] <= 5:
+                sc += 8
+            if st_k[i] >= 95:
+                sc -= 8
+        arr["stoch"][i] = _clamp(sc, 0, 100)
+
+        # ⑧ 볼린저 밴드 — 밴드 안 가격 위치(%B). 아래쪽 끝에 가까울수록 매수 쪽
+        if bu[i] is not None and bl[i] is not None and (bu[i] - bl[i]) > 0:
+            pb = (c - bl[i]) / (bu[i] - bl[i]) * 100
+            arr["boll"][i] = _clamp(100 - pb, 0, 100)
+
+        # ⑨ CCI — +100 과열, -100 침체를 중립 50으로
+        arr["cci"][i] = _clamp(50 - (cci[i] or 0) / 4.0, 0, 100) if cci[i] is not None else 50.0
+
+        # ⑩ 피보나치 되돌림 — 최근 120봉 스윙 안에서 현재 가격의 위치
+        lo_w = max(0, i - 119)
+        hi = max(highs[lo_w:i + 1])
+        lo = min(lows[lo_w:i + 1])
+        pos = (c - lo) / (hi - lo) if hi > lo else 0.5
+        arr["fib"][i] = _clamp(20 + pos * 80, 0, 100)
+
+        arr["total"][i] = round(sum(arr[k][i] * w for k, _, w, _ in CHART10) / 100.0, 2)
+
+    return arr
+
+
+def chart10_kind(score: float) -> str:
+    return "buy" if score >= CHART10_BUY else ("sell" if score <= CHART10_SELL else "neutral")
+
+
+def _lv(v: Optional[float]) -> str:
+    if v is None:
+        return "—"
+    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.2f}"
+
+
+def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[str, Any]:
+    """마지막 봉 기준 10대 기법 가중치 점수 카드(기법별 점수·가중치·한 줄 해석)."""
+    sel = rows[-limit:]
+    if len(sel) < 30:
+        return {"available": False, "reason": f"일봉 {len(sel)}개로는 계산에 부족합니다(최소 30개)."}
+    a = chart10_series(sel)
+    i = len(sel) - 1
+    close = a["close"][i]
+    items: List[Dict[str, Any]] = []
+    for key, name, w, sub in CHART10:
+        sc = round(a[key][i], 1)
+        bias = "buy" if sc >= 55 else ("sell" if sc <= 45 else "neutral")
+        value, note = "", ""
+        if key == "ma":
+            m20, m60, m200 = a["i_ma20"][i], a["i_ma60"][i], a["i_ma200"][i]
+            value = f"MA20 {_lv(m20)} · MA60 {_lv(m60)} · MA200 {_lv(m200)}"
+            note = ("짧은 평균선이 긴 평균선 위로 올라선 오름 흐름이에요." if sc >= 55 else
+                    "짧은 평균선이 긴 평균선 아래로 내려선 내림 흐름이에요." if sc <= 45 else
+                    "평균선이 엇갈려 방향을 정하지 못했어요.")
+        elif key == "ichimoku":
+            t, kk, sa, sb = a["i_tenkan"][i], a["i_kijun"][i], a["i_span_a"][i], a["i_span_b"][i]
+            where = "—"
+            if sa is not None and sb is not None:
+                where = "위" if close > max(sa, sb) else ("아래" if close < min(sa, sb) else "안")
+            value = f"구름대 {where} · 전환선 {_lv(t)} / 기준선 {_lv(kk)}"
+            note = ("가격이 구름대 위에서 전환선도 기준선을 웃돌아요." if sc >= 55 else
+                    "가격이 구름대 아래에 머물고 있어요." if sc <= 45 else
+                    "구름대 근처에서 방향을 찾고 있어요.")
+        elif key == "macd":
+            value = f"MACD {a["i_macd"][i]:+,.2f} · 히스토그램 {a["i_macd_hist"][i]:+,.2f}" \
+                if a["i_macd"][i] is not None and a["i_macd_hist"][i] is not None else "—"
+            note = ("상승 힘(히스토그램)이 커지고 있어요." if sc >= 55 else
+                    "하락 힘이 상승 힘보다 세요." if sc <= 45 else
+                    "상승·하락 힘이 비슷해요.")
+        elif key == "obv":
+            ch = 0.0
+            if i >= 20 and a["vol"]:
+                vsum = sum(a["vol"][i - 19:i + 1])
+                ch = (a["i_obv"][i] - a["i_obv"][i - 20]) / vsum * 100 if vsum else 0.0
+            value = f"20일 OBV {ch:+.1f}% · {'상승' if ch > 0 else ('하락' if ch < 0 else '보합')}"
+            note = ("거래량이 사려는 쪽으로 쌓이고 있어요." if sc >= 55 else
+                    "거래량이 팔려는 쪽으로 쌓이고 있어요." if sc <= 45 else
+                    "거래량은 어느 쪽으로도 기울지 않았어요.")
+        elif key == "adx":
+            value = (f"ADX {a["i_adx"][i]:.1f} · +DI {a["i_pdi"][i]:.1f} / -DI {a["i_ndi"][i]:.1f}"
+                     if a["i_adx"][i] is not None and a["i_pdi"][i] is not None else "—")
+            note = ("추세가 위쪽으로 힘을 받고 있어요." if sc >= 55 else
+                    "추세가 아래쪽으로 힘을 받고 있어요." if sc <= 45 else
+                    "추세 힘이 약해 방향이 흔들릴 수 있어요.")
+        elif key == "rsi":
+            r = a["i_rsi"][i]
+            value = f"RSI {r:.1f} · {'과매도' if r <= 30 else ('과매수' if r >= 70 else '중립')}" if r is not None else "—"
+            note = ("많이 빠져 반등이 나올 자리예요(과매도 근처)." if sc >= 55 else
+                    "많이 올라 쉬어갈 자리예요(과매수 근처)." if sc <= 45 else
+                    "과열도 침체도 아닌 중간 온도예요.")
+        elif key == "stoch":
+            kk, dd = a["i_k"][i], a["i_d"][i]
+            value = f"%K {kk:.1f} / %D {dd:.1f}" if kk is not None and dd is not None else "—"
+            note = ("단기 흐름이 위로 꺾여 반등 탄력이 붙었어요." if sc >= 55 else
+                    "단기 흐름이 아래로 꺾여 탄력이 떨어졌어요." if sc <= 45 else
+                    "단기 흐름은 방향을 탐색 중이에요.")
+        elif key == "boll":
+            bu_, bl_ = a["i_bb_u"][i], a["i_bb_l"][i]
+            pb = ((close - bl_) / (bu_ - bl_) * 100) if (bu_ is not None and bl_ is not None and bu_ > bl_) else None
+            value = f"%B {pb:.0f}%" if pb is not None else "—"
+            note = ("가격이 밴드 아래쪽에 있어 반등 여지가 있어요." if sc >= 55 else
+                    "가격이 밴드 위쪽에 붙어 있어요." if sc <= 45 else
+                    "가격이 밴드 가운데에서 움직여요.")
+        elif key == "cci":
+            value = f"CCI {a["i_cci"][i]:+.0f}" if a["i_cci"][i] is not None else "—"
+            note = ("CCI가 -100 근처로 과매도권이에요." if sc >= 55 else
+                    "CCI가 +100 근처로 과열권이에요." if sc <= 45 else
+                    "CCI는 중립 구간이에요.")
+        elif key == "fib":
+            lo_i, hi_i = max(0, i - 119), i
+            hi, lo = max(a["high"][lo_i:hi_i + 1]), min(a["low"][lo_i:hi_i + 1])
+            pos = (close - lo) / (hi - lo) if hi > lo else 0.5
+            value = f"스윙 {_lv(lo)}~{_lv(hi)}의 {pos * 100:.0f}% 위치"
+            note = ("스윙 고점에 가까운 강한 위치예요." if sc >= 55 else
+                    "스윙 저점에 가까운 약한 위치예요." if sc <= 45 else
+                    "스윙 중간 위치예요.")
+        items.append({"key": key, "name": name, "weight": w, "sub": sub,
+                      "score": sc, "bias": bias, "value": value, "note": note})
+
+    total = round(a["total"][i], 1)
+    if total >= 80:
+        grade, tone, verdict = 5, "strong-buy", "적극 매수"
+    elif total >= CHART10_BUY:
+        grade, tone, verdict = 4, "buy", "매수 우위"
+    elif total > CHART10_SELL:
+        grade, tone, verdict = 3, "neutral", "중립·관망"
+    elif total > 25:
+        grade, tone, verdict = 2, "sell", "매도 우위"
+    else:
+        grade, tone, verdict = 1, "strong-sell", "매도 주의"
+    counts = {"buy": 0, "neutral": 0, "sell": 0}
+    for it in items:
+        counts[it["bias"]] += 1
+    return {"available": True, "asof": _series_date(sel, i), "close": rnd(close),
+            "score": total, "kind": chart10_kind(total), "grade": grade, "tone": tone,
+            "verdict": verdict, "counts": counts, "items": items,
+            "rule": {"buy": CHART10_BUY, "sell": CHART10_SELL}}
+
+
 def pivot_levels(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float]) -> Dict[str, float]:
     """마지막 봉 기준 클래식 피봇(P)·지지(S1/S2)·저항(R1/R2)."""
     h, l, c = highs[-1], lows[-1], closes[-1]
@@ -2960,6 +3301,7 @@ def collect_indices() -> List[Dict[str, Any]]:
                        "tone": sig["tone"], "reasons": sig["reasons"]},
             "advice": advice,
             "precision": precision,
+            "chart10": chart10_block(rows),
             "spark": tech["spark"],
             "candles": candles,
         })
@@ -3923,6 +4265,21 @@ def collect_stocks() -> List[Dict[str, Any]]:
         # 4) 스크리너 태그
         row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
         row["tags"] = screen_tags(row)
+        # 5) 10대 기법 가중치 점수 · 종합 우선순위 — 화면에 그리는 마지막 봉(종가·거래량 보정)과 같은 값으로 계산
+        cd = row.get("candles") or {}
+        if ch["rows"] and cd.get("close"):
+            last = ch["rows"][-1]
+            last["c"] = cd["close"][-1]
+            if cd.get("open"):
+                last["o"] = cd["open"][-1]
+            if cd.get("high"):
+                last["h"] = cd["high"][-1]
+            if cd.get("low"):
+                last["l"] = cd["low"][-1]
+            if cd.get("volume") and cd["volume"][-1]:
+                last["v"] = cd["volume"][-1]
+        row["chart10"] = chart10_block(ch["rows"])
+        row["priority"] = priority_proxy(row, row["chart10"])
         out.append(row)
         log(f"종목 수집 {row['name']} {row['close']} ({row['change_pct']}%)")
 
@@ -4102,6 +4459,502 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
     return out
 
 
+# --------------------------------------------------------------------------------------
+# A·B·C 자동 모의투자 리그 (원금 1억 원 · 2026.12.01 ~ 12.31)
+#   · 상태는 market_data.json["paper_trading"] 에 남기고 다음 수집 때 이어받는다.
+#   · 각 시장(한국·미국)의 새 종가가 들어오면 그 시장 종목만 익절·손절 판정 후 신규 매수.
+#   · 같은 종가로 두 번 체결되지 않도록 시장별 마지막 체결 봉 날짜를 기록한다.
+# --------------------------------------------------------------------------------------
+
+PAPER_START = "2026-12-01"
+PAPER_END = "2026-12-31"
+PAPER_INITIAL = 100_000_000.0
+
+PAPER_TEAMS = {
+    "A": {"name": "A팀", "emoji": "🅰️", "style": "공격형 차트·모멘텀",
+          "desc": "10대 차트 점수가 높고 거래량이 붙은 종목(레버리지 ETF 포함)을 공격적으로",
+          "max_pos": 6, "day1": 5, "tp": 10.0, "sl": 5.0, "min_score": CHART10_BUY,
+          "cash_floor": 0.0, "note": "익절 +10% · 손절 -5% · 최대 6종목"},
+    "B": {"name": "B팀", "emoji": "🅱️", "style": "균형형 종합 우선순위",
+          "desc": "종합 우선순위 상위권이면서 차트 점수 60 이상인 한국·미국 우량주",
+          "max_pos": 5, "day1": 4, "tp": 15.0, "sl": 7.0, "min_score": 60.0,
+          "cash_floor": 0.0, "note": "익절 +15% · 손절 -7% · 최대 5종목"},
+    "C": {"name": "C팀", "emoji": "🅲️", "style": "안정형 가치·ETF 분산",
+          "desc": "대표 지수·배당 ETF와 저PER·고배당 우량주로 나눠 담고 현금 20% 이상 유지",
+          "max_pos": 5, "day1": 4, "tp": 12.0, "sl": 6.0, "min_score": 0.0,
+          "cash_floor": 0.20, "note": "익절 +12% · 손절 -6% · 최대 5종목 · 현금 20% 이상"},
+}
+
+# C팀이 담는 대표 ETF(있으면 차트 점수 순으로 고른다)
+PAPER_C_ETFS = ("069500", "360750", "133690", "458730", "488770", "SPY", "QQQ", "SCHD", "TLT")
+# A팀이 인버스 ETF 는 담지 않는다(모멘텀 전략)
+PAPER_A_EXCLUDE_KW = ("인버스",)
+
+
+def _bar_date(stock: Dict[str, Any]) -> Optional[str]:
+    """종목 일봉의 마지막 봉 날짜(한국 시간 기준, YYYY-MM-DD)."""
+    times = ((stock.get("candles") or {}).get("time") or [])
+    if not times:
+        return None
+    return dt.datetime.fromtimestamp(times[-1], dt.timezone.utc).astimezone().date().isoformat()
+
+
+def priority_proxy(s: Dict[str, Any], c10: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """화면(app.js)의 종합 투자 우선순위를 같은 수식으로 계산한다(모의투자 B팀 선정용).
+
+    차트 35% · 목표가 여력 25% · 수급 20% · 실적·밸류에이션 20% 를 가용한 축만으로 평균한다.
+    """
+    def cl(v: float, lo: float = 0, hi: float = 100) -> float:
+        return lo if v < lo else (hi if v > hi else v)
+
+    p = s.get("precision") or {}
+    chart10_score = (c10 or {}).get("score")
+    base = p.get("score") if isinstance(p.get("score"), (int, float)) else 0.0
+    # 차트 축: 10대 가중치 점수 80% + 4축 정밀 점수 20% + 최근 패턴 보정
+    pat = 0.0
+    for pt in (p.get("patterns") or []):
+        ago = pt.get("ago")
+        if ago is not None and ago > 10:
+            continue
+        w = pt.get("weight") or 1
+        pat += (1 if pt.get("dir") == "up" else (-1 if pt.get("dir") == "down" else 0)) * w * 3
+    pat = max(-9.0, min(9.0, pat))
+    c10v = chart10_score if isinstance(chart10_score, (int, float)) else 50.0
+    chart = cl(0.8 * c10v + 0.2 * (50 + base * 0.45) + pat)
+
+    # 목표가 여력·투자의견
+    cons = s.get("consensus") or {}
+    up = None
+    if cons.get("target") and s.get("close"):
+        up = (cons["target"] / s["close"] - 1) * 100
+    op = cons.get("opinion") if isinstance(cons.get("opinion"), (int, float)) else None
+    t = w = 0.0
+    if up is not None:
+        t += cl(50 + up * 0.6) * 0.65
+        w += 0.65
+    if op is not None:
+        t += cl((op - 3) / 1.5 * 100) * 0.35
+        w += 0.35
+    target = (t / w) if w else None
+
+    # 수급·거래량
+    sp = s.get("supply") or {}
+    f, inst = sp.get("foreign"), sp.get("institution")
+    obv = ((p.get("indicators") or {}).get("obv") or {})
+    vr = s.get("volume_ratio")
+    t = w = 0.0
+    if f is not None or inst is not None:
+        if f is not None and inst is not None:
+            sc = 95 if (f > 0 and inst > 0) else (68 if (f > 0 or inst > 0) else (18 if (f < 0 and inst < 0) else 34))
+        else:
+            sc = 78 if (f if f is not None else inst) > 0 else 26
+        t += sc * 0.55
+        w += 0.55
+    obv_state = str(obv.get("state") or "")
+    if obv_state:
+        t += (80 if "상승" in obv_state else (24 if "하락" in obv_state else 50)) * 0.25
+        w += 0.25
+    if isinstance(vr, (int, float)):
+        t += cl(35 + vr * 30) * 0.20
+        w += 0.20
+    supply = (t / w) if w else None
+
+    # 실적·밸류에이션
+    rep = None
+    earn = (s.get("earnings") or {})
+    yoy = s.get("yoy_revenue")
+    if yoy is None:
+        yoy = earn.get("revenue_yoy")
+    opm = s.get("op_margin")
+    roe = s.get("roe")
+    per, pbr = s.get("per"), s.get("pbr")
+
+    def per_s(v):
+        if v is None or v <= 0:
+            return None
+        return 92 if v <= 8 else (82 if v <= 12 else (70 if v <= 18 else (58 if v <= 25 else (42 if v <= 40 else 26))))
+
+    def pbr_s(v):
+        if v is None or v <= 0:
+            return None
+        return 92 if v <= 0.7 else (80 if v <= 1.2 else (66 if v <= 2.0 else (50 if v <= 4.0 else (35 if v <= 8.0 else 22))))
+
+    ps, bs = per_s(per), pbr_s(pbr)
+    val = None
+    if ps is not None and bs is not None:
+        val = ps * 0.5 + bs * 0.5
+    elif ps is not None:
+        val = ps
+    elif bs is not None:
+        val = bs
+    t = w = 0.0
+    if yoy is not None:
+        t += cl(50 + yoy * 1.2) * 0.30
+        w += 0.30
+    if opm is not None:
+        t += cl(38 + opm * 1.6) * 0.25
+        w += 0.25
+    if roe is not None:
+        t += cl(35 + roe * 3.2) * 0.25
+        w += 0.25
+    if val is not None:
+        t += val * 0.20
+        w += 0.20
+    funda = (t / w) if w else None
+
+    pillars = {"chart": (chart, 0.35), "target": (target, 0.25),
+               "supply": (supply, 0.20), "funda": (funda, 0.20)}
+    t = w = 0.0
+    for k, (v, wt) in pillars.items():
+        if v is None:
+            continue
+        t += v * wt
+        w += wt
+    raw = (t / w) if w else 50.0
+    kind = (c10 or {}).get("kind") or "neutral"
+    if kind == "sell":
+        raw = min(raw * 0.8, 45 + (raw / 100) * 1.4)
+    return {"value": round(raw, 1), "chart": round(chart, 1),
+            "target": None if target is None else round(target, 1),
+            "supply": None if supply is None else round(supply, 1),
+            "funda": None if funda is None else round(funda, 1),
+            "covered": round(w, 2), "kind": kind}
+
+
+def _empty_team(key: str) -> Dict[str, Any]:
+    cfg = PAPER_TEAMS[key]
+    return {"key": key, "cash": PAPER_INITIAL, "positions": [], "trades": [], "daily": [],
+            "realized": 0.0, "wins": 0, "losses": 0, "gross_win": 0.0, "gross_loss": 0.0,
+            "last_bar": {}, "day1_done": False}
+
+
+def _paper_krw(qty: float, price: float, market: str, fx: float) -> float:
+    return qty * price * (fx if market == "US" else 1.0)
+
+
+def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
+                      c10map: Dict[str, Dict[str, Any]],
+                      primap: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """팀 전략에 맞는 후보를 점수 순으로 정렬한다(이미 보유한 종목 제외)."""
+    cfg = PAPER_TEAMS[key]
+    out: List[Dict[str, Any]] = []
+    etfs: List[Dict[str, Any]] = []
+    vals: List[Dict[str, Any]] = []
+    for s in stocks:
+        code = s.get("code")
+        if code in held or not s.get("close"):
+            continue
+        c10 = c10map.get(code) or {}
+        score = c10.get("score")
+        is_etf = (s.get("asset_type") or "STOCK") == "ETF"
+        sector = str(s.get("sector") or "")
+        if key == "A":
+            if any(k in sector for k in PAPER_A_EXCLUDE_KW):
+                continue
+            # 공격형은 주식 + 레버리지 ETF 만 담는다(일반 지수·채권 ETF 는 C팀 몫)
+            if is_etf and "레버리지" not in sector:
+                continue
+            if not isinstance(score, (int, float)):
+                continue
+            vr = s.get("volume_ratio") or 0
+            out.append({"s": s, "score": score, "rank_key": (score, vr),
+                        "basis": f"10대 점수 {score:.1f} · 거래량 {vr:.1f}배"})
+        elif key == "B":
+            if is_etf or str(s.get("market")) not in ("KR", "US"):
+                continue
+            if not isinstance(score, (int, float)):
+                continue
+            pr = (primap.get(code) or {}).get("value")
+            if pr is None:
+                continue
+            out.append({"s": s, "score": score, "priority": pr, "rank_key": (pr, score),
+                        "basis": f"종합 우선순위 {pr:.1f}점 · 차트 {score:.1f}점"})
+        else:  # C — 대표 ETF 와 저평가·고배당 주식을 번갈아 담는다(분산)
+            if is_etf:
+                if code not in PAPER_C_ETFS:
+                    continue
+                sc = score if isinstance(score, (int, float)) else 50.0
+                etfs.append({"s": s, "score": sc, "rank_key": (sc, -(s.get("value_krw") or 0)),
+                             "basis": f"대표 ETF · 차트 {sc:.1f}점"})
+            else:
+                per, dy = s.get("per"), s.get("div_yield")
+                cheap = isinstance(per, (int, float)) and 0 < per <= 10
+                highdiv = isinstance(dy, (int, float)) and dy >= 3.0
+                if not (cheap or highdiv):
+                    continue
+                pr = (primap.get(code) or {}).get("value") or 0
+                why = []
+                if cheap:
+                    why.append(f"PER {per:.1f}배")
+                if highdiv:
+                    why.append(f"배당 {dy:.1f}%")
+                vals.append({"s": s, "score": score if isinstance(score, (int, float)) else 50.0,
+                             "rank_key": (pr, score), "basis": "저평가·고배당 " + "·".join(why)})
+    if key == "C":
+        etfs.sort(key=lambda x: x["rank_key"], reverse=True)
+        vals.sort(key=lambda x: x["rank_key"], reverse=True)
+        mixed: List[Dict[str, Any]] = []
+        for i in range(max(len(etfs), len(vals))):
+            if i < len(etfs):
+                mixed.append(etfs[i])
+            if i < len(vals):
+                mixed.append(vals[i])
+        return mixed
+    out.sort(key=lambda x: x["rank_key"], reverse=True)
+    return out
+
+
+def _paper_buy(team: Dict[str, Any], cfg: Dict[str, Any], cand: Dict[str, Any],
+               fx: float, date: str, slot: float, reason_prefix: str) -> bool:
+    s = cand["s"]
+    price = s.get("close")
+    market = s.get("market") or "KR"
+    if not price:
+        return False
+    budget = min(slot, team["cash"])
+    need = price * fx if market == "US" else price
+    if budget < need:
+        return False
+    if market == "US":
+        qty = round(budget / (price * fx), 3)
+    else:
+        qty = int(budget // price)
+    if qty <= 0:
+        return False
+    amount = _paper_krw(qty, price, market, fx)
+    if amount > team["cash"] + 1:
+        return False
+    team["cash"] -= amount
+    team["positions"].append({
+        "code": s.get("code"), "name": s.get("name"), "market": market,
+        "qty": qty, "avg_price": float(price), "entry_fx": fx if market == "US" else None,
+        "entry_date": date, "basis": cand.get("basis"), "score": cand.get("score")})
+    team["trades"].append({"date": date, "side": "buy", "code": s.get("code"),
+                           "name": s.get("name"), "market": market, "qty": qty,
+                           "price": float(price), "fx": fx if market == "US" else None,
+                           "amount_krw": round(amount), "reason": reason_prefix})
+    return True
+
+
+def _paper_sell(team: Dict[str, Any], pos: Dict[str, Any], price: float, fx: float,
+                date: str, reason: str) -> None:
+    market = pos.get("market") or "KR"
+    amount = _paper_krw(pos["qty"], price, market, fx)
+    cost = _paper_krw(pos["qty"], pos["avg_price"], market,
+                      pos.get("entry_fx") or fx)
+    pnl = amount - cost
+    team["cash"] += amount
+    team["realized"] += pnl
+    if pnl >= 0:
+        team["wins"] += 1
+        team["gross_win"] += pnl
+    else:
+        team["losses"] += 1
+        team["gross_loss"] += -pnl
+    team["trades"].append({"date": date, "side": "sell", "code": pos.get("code"),
+                           "name": pos.get("name"), "market": market, "qty": pos["qty"],
+                           "price": float(price), "fx": fx if market == "US" else None,
+                           "amount_krw": round(amount), "pnl_krw": round(pnl),
+                           "ret_pct": round((price / pos["avg_price"] - 1) * 100, 2),
+                           "reason": reason})
+    team["positions"] = [p for p in team["positions"] if p.get("code") != pos.get("code")]
+
+
+def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, Any]],
+                         indices: List[Dict[str, Any]], fx_rate: float,
+                         today: str) -> Dict[str, Any]:
+    """이전 상태를 이어받아 오늘 종가 기준으로 A·B·C 3팀의 매매·평가를 갱신한다."""
+    pt: Dict[str, Any] = {}
+    if isinstance(prev, dict) and isinstance(prev.get("teams"), dict):
+        pt = json.loads(json.dumps(prev))
+    if not pt.get("teams"):
+        pt = {"teams": {k: _empty_team(k) for k in PAPER_TEAMS}}
+    for k in PAPER_TEAMS:
+        pt["teams"].setdefault(k, _empty_team(k))
+        for f, v in _empty_team(k).items():
+            pt["teams"][k].setdefault(f, v)
+
+    by_code = {s.get("code"): s for s in stocks}
+    c10map = {s.get("code"): (s.get("chart10") or {}) for s in stocks}
+    primap = {s.get("code"): (s.get("priority") or {}) for s in stocks}
+    price = {s.get("code"): s.get("close") for s in stocks}
+    bar_date: Dict[str, str] = {}
+    for s in stocks:
+        bd = _bar_date(s)
+        if not bd:
+            continue
+        m = s.get("market") or "KR"
+        if bd > bar_date.get(m, ""):
+            bar_date[m] = bd
+
+    facts: List[str] = []
+    for key, cfg in PAPER_TEAMS.items():
+        team = pt["teams"][key]
+        slot = PAPER_INITIAL * (1 - cfg["cash_floor"]) / cfg["max_pos"]
+        # --- 1) 새 종가가 들어온 시장만 판정(같은 종가로 두 번 체결 방지)
+        for market in ("KR", "US"):
+            bd = bar_date.get(market)
+            if not bd or bd <= str(team["last_bar"].get(market) or ""):
+                continue
+            if bd < PAPER_START or bd > PAPER_END:
+                team["last_bar"][market] = bd
+                continue
+            # 익절·손절
+            for pos in list(team["positions"]):
+                if (pos.get("market") or "KR") != market:
+                    continue
+                p = price.get(pos.get("code"))
+                if not p:
+                    continue
+                ret = (p / pos["avg_price"] - 1) * 100
+                if ret >= cfg["tp"]:
+                    _paper_sell(team, pos, p, fx_rate, bd, f"익절 +{cfg['tp']:.0f}% 달성 ({ret:+.1f}%)")
+                    facts.append(f"{cfg['name']} {pos['name']} 익절 {ret:+.1f}%")
+                elif ret <= -cfg["sl"]:
+                    _paper_sell(team, pos, p, fx_rate, bd, f"손절 -{cfg['sl']:.0f}% 이탈 ({ret:+.1f}%)")
+                    facts.append(f"{cfg['name']} {pos['name']} 손절 {ret:+.1f}%")
+            # 신규 매수
+            free = cfg["max_pos"] - len(team["positions"])
+            if not team["day1_done"]:
+                free = min(free, cfg["day1"] - len(team["positions"]))
+            if free > 0:
+                held = {p.get("code") for p in team["positions"]}
+                cands = _paper_candidates(key, stocks, held, c10map, primap)
+                def _strict(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+                    """팀 기준을 만족하는 후보(차트 점수 기준 + B팀은 우선순위 기준)."""
+                    sel = [c for c in items if c["score"] >= cfg["min_score"]] if cfg["min_score"] else list(items)
+                    if key == "B":
+                        sel = [c for c in sel if (c.get("priority") or 0) >= 50]
+                    return sel
+                if not team["day1_done"]:
+                    # 1일 차: 기준 후보로 먼저 채우고, 3종목이 안 되면 기준에 가까운(-5점) 후보로 보충
+                    picked = _strict(cands)[:free]
+                    need_n = min(3, cfg["day1"])
+                    if len(picked) < need_n and cfg["min_score"]:
+                        near = [c for c in cands if c not in picked and c["score"] >= cfg["min_score"] - 5
+                                and (key != "B" or (c.get("priority") or 0) >= 45)]
+                        picked += near[:need_n - len(picked)]
+                    if len(picked) < need_n:
+                        rest = [c for c in cands if c not in picked and c["score"] >= 45]
+                        picked += rest[:need_n - len(picked)]
+                else:
+                    picked = _strict(cands)[:free]
+                picked = picked[:free]
+                for c in picked:
+                    if team["cash"] < slot * 0.2:
+                        break
+                    first_day = not team["day1_done"]
+                    why = ("1일 차 초기 분산 매수" if first_day else "신호 매수") + " · " + str(c.get("basis") or "")
+                    if _paper_buy(team, cfg, c, fx_rate, bd, slot, why):
+                        facts.append(f"{cfg['name']} {c['s']['name']} 매수")
+            team["last_bar"][market] = bd
+        team["day1_done"] = team["day1_done"] or bool(team["positions"] or team["trades"])
+
+        # --- 2) 오늘 평가 스냅샷(같은 날짜는 덮어쓴다)
+        snap = bar_date.get("KR") or bar_date.get("US") or today
+        snap = max([snap, str((team["daily"][-1] or {}).get("date") or "")]) if team["daily"] else snap
+        equity = team["cash"] + sum(
+            _paper_krw(p["qty"], price.get(p["code"]) or p["avg_price"],
+                       p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+            for p in team["positions"])
+        row = {"date": snap, "equity": round(equity), "cash": round(team["cash"]),
+               "positions": len(team["positions"]),
+               "return_pct": round((equity / PAPER_INITIAL - 1) * 100, 2)}
+        if team["daily"] and team["daily"][-1].get("date") == snap:
+            team["daily"][-1] = row
+        else:
+            team["daily"].append(row)
+
+    # --- 3) 벤치마크(코스피) 수익률
+    bench = {"name": "코스피", "start_date": PAPER_START, "start_close": None,
+             "now_close": None, "return_pct": None}
+    kospi = next((x for x in indices if x.get("key") == "KOSPI"), None)
+    if kospi:
+        candles = kospi.get("candles") or {}
+        times, closes = candles.get("time") or [], candles.get("close") or []
+        start_close = None
+        for i, t in enumerate(times):
+            d = dt.datetime.fromtimestamp(t, dt.timezone.utc).astimezone().date().isoformat()
+            if d <= PAPER_START:
+                start_close = closes[i]
+        if start_close and closes:
+            bench.update({"start_close": start_close, "now_close": closes[-1],
+                          "return_pct": round((closes[-1] / start_close - 1) * 100, 2)})
+
+    # --- 4) 팀별 성과 지표
+    for key, cfg in PAPER_TEAMS.items():
+        team = pt["teams"][key]
+        equity = team["cash"] + sum(
+            _paper_krw(p["qty"], price.get(p["code"]) or p["avg_price"],
+                       p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+            for p in team["positions"])
+        unreal = 0.0
+        for p in team["positions"]:
+            cur = price.get(p.get("code")) or p["avg_price"]
+            unreal += (_paper_krw(p["qty"], cur, p.get("market") or "KR", fx_rate) -
+                       _paper_krw(p["qty"], p["avg_price"], p.get("market") or "KR",
+                                  p.get("entry_fx") or fx_rate))
+            cur_krw = _paper_krw(p["qty"], cur, p.get("market") or "KR", fx_rate)
+            p.update({"current": cur,
+                      "ret_pct": round((cur / p["avg_price"] - 1) * 100, 2),
+                      "value_krw": round(cur_krw),
+                      "pnl_krw": round(cur_krw - _paper_krw(p["qty"], p["avg_price"],
+                                                            p.get("market") or "KR",
+                                                            p.get("entry_fx") or fx_rate))})
+        # 일별 자산 곡선(초기 원금 → 오늘)
+        curve = [PAPER_INITIAL] + [d.get("equity") or PAPER_INITIAL for d in team["daily"]]
+        peak = curve[0]
+        mdd = 0.0
+        for v in curve:
+            peak = max(peak, v)
+            if peak:
+                mdd = min(mdd, (v / peak - 1) * 100)
+        closed = team["wins"] + team["losses"]
+        ret_pct = (equity / PAPER_INITIAL - 1) * 100
+        team["stats"] = {
+            "equity": round(equity), "cash": round(team["cash"]),
+            "return_pct": round(ret_pct, 2),
+            "realized": round(team["realized"]), "unrealized": round(unreal),
+            "total_pnl": round(team["realized"] + unreal),
+            "win_rate": round(team["wins"] / closed * 100, 1) if closed else None,
+            "wins": team["wins"], "losses": team["losses"], "closed": closed,
+            "profit_factor": (round(team["gross_win"] / team["gross_loss"], 2)
+                              if team["gross_loss"] > 0 else (None if not team["gross_win"] else 9.99)),
+            "mdd": round(mdd, 2),
+            "trades": sum(1 for t in team["trades"] if t["side"] == "sell"),
+            "orders": len(team["trades"]),
+            "positions": len(team["positions"]),
+            "invested_pct": round((equity - team["cash"]) / equity * 100, 1) if equity else 0,
+            "excess_vs_kospi": (round(ret_pct - bench["return_pct"], 2)
+                                if bench.get("return_pct") is not None else None),
+            "curve": [round(v) for v in curve],
+        }
+        team.update({"name": cfg["name"], "emoji": cfg["emoji"], "style": cfg["style"],
+                     "desc": cfg["desc"], "rule": cfg["note"],
+                     "max_pos": cfg["max_pos"], "tp": cfg["tp"], "sl": cfg["sl"]})
+
+    ranking = sorted(PAPER_TEAMS.keys(),
+                     key=lambda k: pt["teams"][k]["stats"]["equity"], reverse=True)
+    for i, k in enumerate(ranking):
+        pt["teams"][k]["stats"]["rank"] = i + 1
+
+    pt.update({
+        "period": {"start": PAPER_START, "end": PAPER_END,
+                   "label": "2026.12.01 ~ 12.31 · 1개월 파일럿",
+                   "note": "평일 08:30·16:00 수집 때 그 시장의 새 종가로 자동 매수·익절·손절"},
+        "initial_capital": PAPER_INITIAL,
+        "fx": {"usdkrw": fx_rate, "asof": today},
+        "benchmark": bench,
+        "ranking": ranking,
+        "updated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "bar_dates": bar_date,
+        "today_fills": facts,
+        "note": ("실제 주문이 아닌 가상 모의투자입니다. 체결은 수집 시점의 확정 종가로만 하고, "
+                 "미국 종목은 수집한 원/달러 환율로 원화 환산합니다."),
+    })
+    return pt
+
+
 def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다.
 
@@ -4198,6 +5051,7 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             rep["disclosures"] = PRE["disclosure"].get(code, [])
         else:
             rep["disclosures"] = (PRE["us_company"].get(code) or {}).get("filings") or []
+        rep["chart10"] = s.get("chart10")
         rep["tech"] = {
             "verdict": (s.get("advice") or {}).get("verdict"),
             "score": (s.get("advice") or {}).get("score"),
@@ -4339,6 +5193,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
 
     now_local = dt.datetime.now().astimezone()
+    today = now_local.date().isoformat()
+    # A·B·C 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
+    usdkrw = next((x.get("value") for x in (fx.get("items") or [])
+                   if x.get("key") == "USDKRW"), None) or 0.0
+    try:
+        paper = update_paper_trading(prev.get("paper_trading"), stocks, indices, float(usdkrw), today)
+    except Exception as e:                     # 모의투자 계산 실패가 전체 수집을 막지 않게 한다
+        warn(f"모의투자 갱신 실패 :: {e}")
+        paper = prev.get("paper_trading") or {}
+    events = {"asof": today, "items": MARKET_EVENTS,
+              "note": ("미 연준(FOMC)·미 노동통계국(고용보고서·CPI)·한국은행 금통위의 공식 발표 일정만 싣습니다. "
+                       "시각은 한국 시간(KST) 기준이고, 지난 일정은 접어서 보여 줍니다.")}
     data = {
         "meta": {
             "generated_at": now_local.isoformat(timespec="seconds"),
@@ -4363,12 +5229,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ],
             "regions": _region_order(indices),
             "techniques": [
-                {"key": "ma", "name": "이동평균선", "sub": "MA 5·20·60·120·200"},
-                {"key": "bb", "name": "볼린저 밴드", "sub": "20일 · ±2σ"},
-                {"key": "macd", "name": "MACD", "sub": "12·26·9"},
-                {"key": "rsi", "name": "RSI", "sub": "14일"},
-                {"key": "ichimoku", "name": "일목균형표", "sub": "전환 9 · 기준 26 · 선행스팬 52"},
+                {"key": "ma", "name": "이동평균선", "sub": "MA 5·20·60·200", "weight": 18},
+                {"key": "ichimoku", "name": "일목균형표", "sub": "전환 9 · 기준 26 · 선행스팬 52", "weight": 14},
+                {"key": "macd", "name": "MACD", "sub": "12·26·9", "weight": 13},
+                {"key": "obv", "name": "OBV 거래량 누적", "sub": "종가 방향 × 거래량 누적", "weight": 12},
+                {"key": "adx", "name": "ADX 추세강도+DI", "sub": "14 · +DI/-DI", "weight": 10},
+                {"key": "rsi", "name": "RSI", "sub": "14일", "weight": 10},
+                {"key": "stoch", "name": "스토캐스틱 %K/%D", "sub": "14·3·3", "weight": 8},
+                {"key": "boll", "name": "볼린저 밴드", "sub": "20일 · ±2σ", "weight": 5},
+                {"key": "cci", "name": "CCI", "sub": "20일", "weight": 5},
+                {"key": "fib", "name": "피보나치 되돌림", "sub": "최근 120봉 스윙", "weight": 5},
             ],
+            "chart10_rule": {"buy": CHART10_BUY, "sell": CHART10_SELL,
+                             "note": "기법별 0~100점 × 가중치(합 100) → 종합 0~100점. 62점 이상 매수, 42점 이하 청산"},
             "precision_indicators": [
                 {"key": "stoch", "name": "스토캐스틱 슬로우", "sub": "%K 14·3 · %D 3"},
                 {"key": "adx", "name": "ADX", "sub": "14 · +DI/-DI"},
@@ -4407,6 +5280,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "supply": supply,
         "stocks": stocks,
         "etf_list": etf_list,
+        "market_events": events,
+        "paper_trading": paper,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),

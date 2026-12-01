@@ -767,3 +767,6 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .pf-form-card[open] > summary::before { content: '▾'; }
 .pf-form-card[open] > summary { margin-bottom: 10px; }
 .pf-form-card > summary .block-title { white-space: nowrap; }
+@media (max-width: 560px) {
+  .pf-form-card > summary .hint { display: none; }
+}

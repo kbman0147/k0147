@@ -1642,10 +1642,20 @@
     }
     if ($('#ohlcNow')) $('#ohlcNow').textContent = readout(lastIdx);
     try {
+      var timeIdx = {};
+      times.forEach(function (t, i) { timeIdx[t] = i; });
+      var pad2 = function (n) { return String(n).padStart(2, '0'); };
+      var timeKey = function (t) {
+        if (t === null || t === undefined) return null;
+        if (typeof t === 'string') return t;
+        if (typeof t === 'number') return kstDate(t);
+        if (typeof t === 'object' && t.year) return t.year + '-' + pad2(t.month) + '-' + pad2(t.day);
+        return String(t);
+      };
       priceChart.subscribeCrosshairMove(function (param) {
         if (!param || !param.time) return;
-        var idx = times.indexOf(param.time);
-        if (idx < 0 || !$('#ohlcNow')) return;
+        var idx = timeIdx[timeKey(param.time)];
+        if (idx === undefined || idx < 0 || !$('#ohlcNow')) return;
         $('#ohlcNow').textContent = readout(idx);
       });
     } catch (e) {}

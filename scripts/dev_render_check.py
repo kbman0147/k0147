@@ -233,7 +233,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -317,6 +317,11 @@ try {
   if (saveBtn && saveBtn._h && saveBtn._h.click) saveBtn._h.click();
   var etfHtml = (__els['#portfolioBody'] || {})._html || '';
   out.etf.added = etfHtml.indexOf('TIGER 미국S&P500') >= 0;
+  out.etf.folded = {
+    calc: etfHtml.indexOf('계산 기준') >= 0,
+    notice: etfHtml.indexOf('투자 자문·권유가 아니며') >= 0,
+    noteFold: etfHtml.indexOf('note-fold') >= 0
+  };
   out.etf.msg = (etfHtml.match(/class="hint pf-msg">([^<]*)</) || [])[1] || null;
   out.etf.saved = localStorage.getItem('si-portfolio');
   out.etf.badgeRows = (etfHtml.match(/etf-badge/g) || []).length;
@@ -649,14 +654,18 @@ function screenRows(html) {
     var rankHtml = (body.match(/<td class="rank-cell">([\s\S]*?)<\/td>/) || [])[1] || '';
     var nm = body.match(/<td class="name-cell" data-target="stock:([^"]+)">([^<]+)/);
     var km = body.match(/<td><span class="tri (buy|neutral|sell)/);
+    var mk2 = body.match(/class="mkt-badge ([a-z]+)"/);
     var bm = rankHtml.match(/rank-badge r(\d)/);
     var sm = rankHtml.match(/투자 우선순위 ([\d.]+)점/);
+    var mk = m[0].match(/data-mkt="([A-Z]+)"/);
     if (!nm) continue;   // 표 머리글 줄은 건너뛴다
-    rows.push({
+    if (nm) {
+      rows.push({
       rank: rankHtml.replace(/<[^>]+>/g, '').trim(), badge: bm ? Number(bm[1]) : null,
-      score: sm ? Number(sm[1]) : null,
+      score: sm ? Number(sm[1]) : null, mkt: mk ? mk[1] : null,
       code: nm ? nm[1] : null, name: nm ? nm[2].trim() : null, kind: km ? km[1] : null
     });
+    }
   }
   return rows;
 }
@@ -679,6 +688,22 @@ function screenTop(html) {
     });
   }
   return cards;
+}
+// 시장별 TOP 3 블록(<section class="priority-top" data-mkt="KR"> …)
+function screenBlocks(html) {
+  var blocks = [], m, re = /<section class="priority-top" data-mkt="([A-Z]+)">([\s\S]*?)<\/section>/g;
+  while ((m = re.exec(html))) blocks.push({ mkt: m[1], cards: screenTop(m[2]) });
+  return blocks;
+}
+// 각 블록의 카드가 그 시장 행의 1~N위와 같은지
+function blockMatchesRows(html) {
+  var blocks = screenBlocks(html), rows = screenRows(html);
+  var ok = blocks.length > 0;
+  blocks.forEach(function (b) {
+    var mine = rows.filter(function (x) { return x.mkt === b.mkt; }).slice(0, b.cards.length);
+    if (mine.map(function (x) { return x.code; }).join() !== b.cards.map(function (c) { return c.code; }).join()) ok = false;
+  });
+  return ok;
 }
 out.priority = {};
 try {
@@ -703,7 +728,10 @@ try {
     note: h0.indexOf('차트·타이밍 35%') >= 0,
     all: r0.map(function (x) { return x.rank + '.' + x.name + ':' + x.kind + ':' + x.score; }),
     top: screenTop(h0),
-    top3Head: h0.indexOf('오늘의 투자 우선순위 TOP 3') >= 0
+    topMatches: blockMatchesRows(h0),
+    blocks: screenBlocks(h0).map(function (b) { return { mkt: b.mkt, n: b.cards.length, codes: b.cards.map(function (c) { return c.code; }) }; }),
+    top3Head: h0.indexOf('오늘의 투자 우선순위 TOP 3') >= 0 ||
+      (h0.indexOf('한국 주식 TOP 3') >= 0 && h0.indexOf('미국 주식 TOP 3') >= 0)
   };
 
   // 다른 열로 정렬해도 순위 열은 우선순위 순위 그대로
@@ -739,8 +767,7 @@ try {
     first: r2.map(function (x) { return x.rank + ':' + x.name + ':' + x.kind + ':' + x.score; }),
     top: t2.map(function (c) { return c.pos + ':' + c.name + ':' + c.score; }),
     topInRows: t2.every(function (c) { return r2.some(function (x) { return x.code === c.code; }); }),
-    topMatchesRows: t2.length === 0 || t2.map(function (c) { return c.code; }).join() ===
-      r2.slice(0, t2.length).map(function (x) { return x.code; }).join()
+    topMatchesRows: blockMatchesRows(h2)
   };
   var rb = parseEls('[data-reset]', h2)[0];
   if (rb && rb._h && rb._h.click) rb._h.click();
@@ -763,6 +790,71 @@ try {
   })[0];
   if (allChip && allChip._h && allChip._h.click) allChip._h.click();
 } catch (e) { out.errors.push('priority: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 시장 분리(한국 주식 / 미국 주식 / ETF / 전체) ----
+out.markets = {};
+try {
+  function clickAsset(id) {
+    var b = parseEls('[data-asset]', __els['#screenBody']._html).filter(function (x) {
+      return x.getAttribute('data-asset') === id;
+    })[0];
+    if (b && b._h && b._h.click) b._h.click();
+    return __els['#screenBody']._html || '';
+  }
+  function segCounts(html) {
+    var o = {}, re = /<button class="mkt-seg-btn[^"]*"[^>]*data-asset="([A-Z]+)"[^>]*>[\s\S]*?<small>(\d+)종목<\/small>/g, m;
+    while ((m = re.exec(html))) o[m[1]] = Number(m[2]);
+    return o;
+  }
+  function segActive(html, id) {
+    return new RegExp('class="mkt-seg-btn on"[^>]*data-asset="' + id + '"').test(html);
+  }
+  function viewOf(id) {
+    var html = clickAsset(id);
+    var rows = screenRows(html), blocks = screenBlocks(html);
+    var mkts = {};
+    rows.forEach(function (x) { mkts[x.mkt] = (mkts[x.mkt] || 0) + 1; });
+    return {
+      active: segActive(html, id),
+      blocks: blocks.map(function (b) { return b.mkt; }),
+      cards: blocks.length ? blocks[0].cards.length : 0,
+      rows: rows.length, mkts: mkts,
+      sequential: rows.every(function (x, i) { return x.rank === String(i + 1); }),
+      topMatches: blockMatchesRows(html),
+      badges: (html.match(/class="mkt-badge /g) || []).length,
+      title: (html.match(/<div class="pt-head"><b>([^<]+)</) || [])[1] || '',
+      segActiveLabel: (html.match(/class="mkt-seg-btn on"[\s\S]*?<b>([^<]+)<\/b>/) || [])[1] || '',
+      hasEtfInTable: /class="mkt-badge etf"/.test(html)
+    };
+  }
+
+  var hAll = clickAsset('ALL');
+  var rAll = screenRows(hAll);
+  var bAll = screenBlocks(hAll);
+  out.markets.ALL = {
+    seg: segCounts(hAll),
+    active: segActive(hAll, 'ALL'),
+    blocks: bAll.map(function (b) { return b.mkt; }),
+    cards: bAll.map(function (b) { return b.cards.length; }),
+    rows: rAll.length,
+    krRows: rAll.filter(function (x) { return x.mkt === 'KR'; }).length,
+    usRows: rAll.filter(function (x) { return x.mkt === 'US'; }).length,
+    etfRows: rAll.filter(function (x) { return x.mkt === 'ETF'; }).length,
+    sequential: rAll.every(function (x, i) { return x.rank === String(i + 1); }),
+    topMatches: blockMatchesRows(hAll),
+    badges: (hAll.match(/class="mkt-badge /g) || []).length,
+    headKr: hAll.indexOf('한국 주식 TOP 3') >= 0,
+    headUs: hAll.indexOf('미국 주식 TOP 3') >= 0,
+    segBar: hAll.indexOf('class="mkt-seg"') >= 0
+  };
+  out.markets.KR = viewOf('KR');
+  out.markets.US = viewOf('US');
+  out.markets.ETF = viewOf('ETF');
+  out.markets.backToAll = (function () {
+    var html = clickAsset('ALL');
+    return { active: segActive(html, 'ALL'), blocks: screenBlocks(html).map(function (b) { return b.mkt; }) };
+  })();
+} catch (e) { out.errors.push('markets: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 포트폴리오 건강검진·리밸런싱·타이밍 알림 ----
 out.health = {};
@@ -1034,15 +1126,16 @@ fetch = function(){ return {
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
         ("스크리너 프리셋 5종", res["html"]["#screenBody"].count("data-preset=") == 5),
         ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
-        ("스크리너 자산·타이밍 칩", "자산·시장" in res["html"]["#screenBody"]
-            and "타이밍 신호" in res["html"]["#screenBody"] and 'data-asset="KR_ETF"' in res["html"]["#screenBody"]),
+        ("스크리너 시장 세그먼트·타이밍 칩", 'class="mkt-seg"' in res["html"]["#screenBody"]
+            and all(f'data-asset="{i}"' in res["html"]["#screenBody"] for i in ("KR", "US", "ETF", "ALL"))
+            and "타이밍 신호" in res["html"]["#screenBody"]),
         ("스크리너 요약 카드", "screen-summary" in res["html"]["#screenBody"]),
         ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
             and "기업분석" in res["html"]["#screenBody"]),
         ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
         ("차트 탭 시그널", "기술적 지표 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
-        ("차트 안내문", "투자 자문이 아닙니다" in res["afterTabs"]["chart"]),
+        ("차트 판단 기준 접힘", "판단 기준·시세 출처" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
         ("시황 스트립 핵심 6개", _ms_core.count('class="strip-item') == 6),
         ("시황 기타 환율 접힘", "strip-more" in res["html"]["#marketStrip"]),
@@ -1168,16 +1261,18 @@ fetch = function(){ return {
     d0 = pri.get("default") or {}
     tops = d0.get("top") or []
     rows0 = d0.get("firstRow") or []
+    blocks0 = d0.get("blocks") or []
     checks += [
         ("우선순위 기본 정렬 옵션(첫 항목 우선순위)",
          d0.get("firstOption") == "priority" and d0.get("selectedOption") == "priority"),
         ("순위 엷 1위부터 이어짐", bool(d0.get("sequential")) and (d0.get("ranks") or [""])[0] == "1"),
         ("1~3위 순위 배지", (d0.get("badges") or [])[:3] == [1, 2, 3]),
-        ("TOP 3 카드 3장", len(tops) == 3 and (d0.get("top3Head") or False)),
+        ("TOP 3 카드 시장별 3장", [b.get("mkt") for b in blocks0] == ["KR", "US"]
+            and all(b.get("n") == 3 for b in blocks0) and bool(d0.get("top3Head"))),
         ("TOP 3 배지·점수·이유", all(c.get("badge") and c.get("score") for c in tops)
             and all(len(c.get("why") or "") >= 4 for c in tops)),
-        ("TOP 3 = 목록 1~3위", len(rows0) == 3 and [c.split(":")[0] for c in rows0] == ["1", "2", "3"]
-            and tops[0].get("name", "") == (rows0[0].split(":")[1] if rows0 else None)),
+        ("TOP 3 = 시장별 1~3위", bool(d0.get("topMatches"))),
+        ("표 첫 행이 1위부터", [c.split(":")[0] for c in rows0] == ["1", "2", "3"]),
         ("TOP 3 카드 바로가기(차트·기업분석)", all(c.get("chart") and c.get("company") for c in tops)),
         ("TOP 3 카드 신호 배지", all(c.get("kind") in ("buy", "neutral", "sell") for c in tops)),
         ("산정 기준 한 줄 표시", bool(d0.get("style")) and bool(d0.get("note"))),
@@ -1191,6 +1286,53 @@ fetch = function(){ return {
             and bool((pri.get("preset") or {}).get("topInRows"))),
         ("매도만 걸렸을 때 안내 문구", bool((pri.get("sellOnly") or {}).get("allSell"))
             and bool((pri.get("sellOnly") or {}).get("warn"))),
+    ]
+    # ---- 시장 분리(한국 주식 / 미국 주식 / ETF / 전체) ----
+    mk = res.get("markets") or {}
+    mall = mk.get("ALL") or {}
+    mkr = mk.get("KR") or {}
+    mus = mk.get("US") or {}
+    metf = mk.get("ETF") or {}
+    checks += [
+        ("시장 세그먼트 4버튼 수(한국33·미국15·ETF23·전체71)",
+         (mall.get("seg") or {}) == {"KR": 33, "US": 15, "ETF": 23, "ALL": 71}),
+        ("전체 탭이 기본 활성", bool(mall.get("active")) and bool(mall.get("segBar"))),
+        ("전체: 한국·미국 TOP 3 분리 표시", (mall.get("blocks") or []) == ["KR", "US"]
+            and (mall.get("cards") or []) == [3, 3] and bool(mall.get("headKr")) and bool(mall.get("headUs"))),
+        ("전체: 표에 시장 배지(한국33·미국15·ETF23)", (mall.get("rows") or 0) == 71
+            and (mall.get("krRows"), mall.get("usRows"), mall.get("etfRows")) == (33, 15, 23)
+            and (mall.get("badges") or 0) == 71),
+        ("전체: 시장별 TOP 3가 각 시장 1~3위", bool(mall.get("topMatches"))),
+        ("한국 주식 탭: 한국만 33종목", bool(mkr.get("active")) and mkr.get("rows") == 33
+            and (mkr.get("mkts") or {}) == {"KR": 33} and (mkr.get("blocks") or []) == ["KR"]
+            and mkr.get("cards") == 3 and bool(mkr.get("sequential")) and bool(mkr.get("topMatches"))
+            and "한국 주식" in str(mkr.get("title"))),
+        ("미국 주식 탭: 미국만 15종목", bool(mus.get("active")) and mus.get("rows") == 15
+            and (mus.get("mkts") or {}) == {"US": 15} and (mus.get("blocks") or []) == ["US"]
+            and mus.get("cards") == 3 and bool(mus.get("sequential")) and bool(mus.get("topMatches"))
+            and "미국 주식" in str(mus.get("title"))),
+        ("ETF 탭: ETF만 23종목(국내·미국)", bool(metf.get("active")) and metf.get("rows") == 23
+            and (metf.get("mkts") or {}) == {"ETF": 23} and metf.get("cards") == 3
+            and bool(metf.get("sequential")) and bool(metf.get("topMatches"))),
+        ("시장 탭에서는 표 배지 숨김", (mkr.get("badges") or 0) == 0 and (mus.get("badges") or 0) == 0),
+        ("전체로 돌리면 두 블록 복귀", bool((mk.get("backToAll") or {}).get("active"))
+            and (mk.get("backToAll") or {}).get("blocks") == ["KR", "US"]),
+    ]
+    # ---- 고지·설명 축소(푸터 한 줄 · 카드 안 고지 결합 접기) ----
+    disc = res["html"].get("#disclaimer") or ""
+    srcs = res["html"].get("#sources") or ""
+    chart_html = res["afterTabs"].get("chart") or ""
+    port_html = res["html"].get("#portfolioBody") or ""
+    checks += [
+        ("푸터 한 줄 고지", "공개 시장 데이터" in disc and len(disc) < 80),
+        ("데이터 출처 접기", "note-fold" in srcs and "데이터 출처" in srcs),
+        ("수급 한계 접기", "수집 기준·한계" in (res["html"].get("#supplyBody") or "")),
+        ("유동성 기준 접기", (res["html"].get("#liquidityBody") or "").count("note-fold") >= 3),
+        ("차트 고지 결합 접기", "판단 기준·시세 출처" in chart_html and "advice-note" not in chart_html),
+        ("보유종목 계산 기준 접기", bool(((res.get("etf") or {}).get("folded") or {}).get("calc"))
+            and bool(((res.get("etf") or {}).get("folded") or {}).get("noteFold"))),
+        ("카드 반복 고지문 제거", "최종 투자 판단" not in chart_html
+            and not bool(((res.get("etf") or {}).get("folded") or {}).get("notice"))),
     ]
     # ---- 뉴스·일정·건강검진·기기 간 복사·뒤로 가기 ----
     stocks_all = mdata.get("stocks") or []

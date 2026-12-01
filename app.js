@@ -484,6 +484,13 @@
     if (tab !== prev) pushHistory();
   }
 
+  /* 긴 출처·계산 기준 안내는 'ⓘ 기준'으로 접어 둔다 — 화면을 차지하지 않게. */
+  function foldNote(title, bodyHtml) {
+    if (!bodyHtml) return '';
+    return '<details class="note-fold"><summary>ⓘ ' + title + '</summary>' +
+      '<div class="note-body">' + bodyHtml + '</div></details>';
+  }
+
   function renderAll() {
     var d = STATE.data;
     if (!d) return;
@@ -495,8 +502,11 @@
       (counts.etf_list ? ' · ETF 목록 ' + fmt(counts.etf_list, 0) + '종' : '') +
       ' · 수집 ' + fmtDateTime(meta.generated_at);
     $('#asofPill').textContent = '기준일 ' + fmtBizDate(meta.data_date);
-    $('#disclaimer').textContent = d.disclaimer || '';
-    $('#sources').textContent = (meta.sources || []).map(function (s) { return s.name + '(' + s.use + ')'; }).join(' · ');
+    $('#disclaimer').textContent = '공개 시장 데이터를 기술적으로 계산한 참고 자료입니다. 투자 판단과 그 결과의 책임은 본인에게 있습니다.';
+    $('#sources').innerHTML = '<details class="note-fold foot-src"><summary>ⓘ 데이터 출처</summary>' +
+      '<div class="note-body">' +
+      (meta.sources || []).map(function (s) { return s.name + ' — ' + s.use; }).join('<br>') +
+      '</div></details>';
 
     if (!STATE.target) {
       var first = (d.indices && d.indices[0]) || null;
@@ -601,8 +611,7 @@
         '<span class="hint">' + n + '개 · 달러/엔 · 유로/달러 · 위안 · 파운드 · VIX</span></summary>' +
         '<div class="strip-row">' + extra + '</div></details>';
     }
-    html += '<div class="hint strip-note">지수·환율·금리는 각 원천의 마지막 확정값이며 실시간이 아닙니다. ' +
-      '환율은 1단위당 표기(달러/엔=1달러당 엔)입니다.</div>';
+    html += '<div class="hint strip-note">원천의 마지막 확정값 기준 · 실시간 아님</div>';
     box.innerHTML = html;
     bindTargetCards(box);
   }
@@ -948,7 +957,7 @@
               '<td class="' + cls(p.total) + '">' + signed(p.total) + '</td></tr>';
           }).join('') +
         '</table>' +
-        '<div class="hint" style="margin-top:8px">현물·프로그램 매매는 NAVER 금융 공개 API의 최신 확정 거래일 값입니다.</div>' +
+        '<div class="hint" style="margin-top:8px">NAVER 금융 · 최신 확정 거래일</div>' +
       '</div>' +
     '</div>';
 
@@ -956,14 +965,13 @@
     html += '<div class="card" style="margin-top:12px">' +
       '<div class="block-title">일별 수급 이력 (' + (s.history || []).length + '거래일 누적)</div>' +
       '<div id="supplyHistory"></div>' +
-      '<div class="hint" style="margin-top:8px">이력은 이 대시보드의 수집 스크립트가 실행될 때마다 하루씩 쌓입니다. ' +
-      'GitHub Actions 로 평일 2회 실행하면 자동으로 누적됩니다.</div></div>';
+      '<div class="hint" style="margin-top:8px">수집할 때마다 하루씩 누적</div></div>';
 
-    // 한계 안내
-    html += '<div class="note"><b>수집 기준과 한계</b><ul>' +
+    // 한계 안내 — 길어서 접어 둔다
+    html += foldNote('수집 기준·한계', '<ul>' +
       (s.limits || []).map(function (t) { return '<li>' + t + '</li>'; }).join('') +
-      '<li>수집 불가 항목은 추정치를 만들지 않고 비워 두거나 표시하지 않습니다.</li>' +
-      '</ul></div>';
+      '<li>수집 불가 항목은 추정치 없이 비움</li>' +
+      '</ul>');
 
     $('#supplyBody').innerHTML = html;
     $('#supplyAsOf').textContent = '기준일 ' + fmtBizDate(s.bizdate) + ' · 외국인/기관/개인 순매수';
@@ -1162,7 +1170,7 @@
       liquidityOpinionHtml(STATE.data) +
       '<div class="card" style="margin-bottom:12px">' + gauge + '</div>' +
       '<div class="grid-cards">' + cards + '</div>' +
-      '<div class="note">' + (L.note || '') + '</div>' +
+      foldNote('유동성 온도 산식', L.note) +
       krLiquidityHtml() +
       '<div class="card" style="margin-top:12px">' + bondsHtml() + '</div>';
     drawKrLiquidityChart();
@@ -1216,9 +1224,8 @@
       (hasChart ? '<div class="card" style="margin-top:12px"><div class="block-title">고객예탁금 · 신용잔고 추이' +
         ' <span class="hint" style="font-weight:400">단위 조원 · 최근 60영업일</span></div>' +
         '<div id="krLiqChart" style="height:210px"></div></div>' : '') +
-      '<div class="note">' + (K.note || '') +
-      ((K.limits || []).length ? '<ul>' + K.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
-      '</div>';
+      foldNote('국내 유동성 기준·한계', (K.note || '') +
+        ((K.limits || []).length ? '<ul>' + K.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : ''));
   }
 
   function drawKrLiquidityChart() {
@@ -1307,9 +1314,8 @@
       '<div class="bond-grid">' + cards + '</div>' +
       (spreads ? '<div class="block-title" style="margin-top:16px">금리차 해석</div>' +
         '<div class="spread-grid">' + spreads + '</div>' : '') +
-      '<div class="note">' + (B.note || '') +
-      ((B.limits || []).length ? '<ul>' + B.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
-      '</div>';
+      foldNote('국채금리 기준·한계', (B.note || '') +
+        ((B.limits || []).length ? '<ul>' + B.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : ''));
   }
 
   /* ---------------------------------------------------------------- 스크리너 */
@@ -1384,13 +1390,33 @@
       test: function (s) { return isEtfAsset(s) && screenGrade(s) >= 4; } }
   ];
 
+  /* 시장 분리 세그먼트 — 한국 주식 / 미국 주식 / ETF / 전체.
+     각 시장 안에서 1위부터 순위와 TOP 3를 따로 매기고, '전체'는 한국·미국 TOP 3를
+     각각 따로 보여 주어 두 시장이 한 순위에서 섞이지 않게 한다. */
   var ASSET_FILTERS = [
-    { id: 'ALL', label: '전체', test: function () { return true; } },
-    { id: 'KR', label: '국내 주식', test: function (s) { return s.market === 'KR' && !isEtfAsset(s); } },
-    { id: 'US', label: '미국 주식', test: function (s) { return s.market === 'US' && !isEtfAsset(s); } },
-    { id: 'KR_ETF', label: '국내 ETF', test: function (s) { return s.market === 'KR' && isEtfAsset(s); } },
-    { id: 'US_ETF', label: '미국 ETF', test: function (s) { return s.market === 'US' && isEtfAsset(s); } }
+    { id: 'KR', emoji: '🇰🇷', label: '한국 주식', desc: '국내 상장 주식만 (ETF 제외)',
+      test: function (s) { return s.market === 'KR' && !isEtfAsset(s); } },
+    { id: 'US', emoji: '🇺🇸', label: '미국 주식', desc: '미국 상장 주식만 (ETF 제외)',
+      test: function (s) { return s.market === 'US' && !isEtfAsset(s); } },
+    { id: 'ETF', emoji: '📊', label: 'ETF', desc: '국내·미국 ETF만',
+      test: function (s) { return isEtfAsset(s); } },
+    { id: 'ALL', emoji: '🌐', label: '전체', desc: '한국·미국 주식 + ETF 전체',
+      test: function () { return true; } }
   ];
+  function assetFilter(id) {
+    return ASSET_FILTERS.filter(function (a) { return a.id === id; })[0] || ASSET_FILTERS[3];
+  }
+  // 순위·TOP 3를 매기는 시장 묶음 — ETF는 국내·미국을 함께 본다.
+  function marketGroup(s) {
+    if (isEtfAsset(s)) return 'ETF';
+    return s.market === 'US' ? 'US' : 'KR';
+  }
+  function marketBadge(s) {
+    var g = marketGroup(s);
+    if (g === 'ETF') return '<span class="mkt-badge etf">📊 ETF</span>';
+    if (g === 'US') return '<span class="mkt-badge us">🇺🇸 미국</span>';
+    return '<span class="mkt-badge kr">🇰🇷 한국</span>';
+  }
   var TIMING_FILTERS = [
     { id: 'ALL', label: '전체', test: function () { return true; } },
     { id: 'buy', label: '매수', test: function (s) { return screenGrade(s) >= 4; } },
@@ -1691,8 +1717,9 @@
     return '<span class="rank-num"' + tip + '>' + rank + '</span>';
   }
 
-  // 상단 '오늘의 투자 우선순위 TOP 3' — 현재 필터 결과의 1~3위
-  function priorityTopHtml(ranked) {
+  // 상단 '오늘의 투자 우선순위 TOP 3' — 넘겨받은 목록(시장별 또는 전체)의 1~3위
+  function priorityTopHtml(ranked, opts) {
+    opts = opts || {};
     var top = ranked.slice(0, 3);
     if (!top.length) return '';
     var medals = ['🥇 1위', '🥈 2위', '🥉 3위'];
@@ -1722,11 +1749,37 @@
     } else if (sellN) {
       warn = '<p class="pt-warn">매도 신호 종목이 ' + sellN + '개 섞여 있어요 — 매도 배지가 붙은 카드는 사기보다 지켜볼 때입니다.</p>';
     }
-    return '<div class="priority-top">' +
-      '<div class="pt-head"><b>🏆 오늘의 투자 우선순위 TOP 3</b>' +
-      '<span class="hint">차트·목표가·수급·실적 종합 참고 순위 · 투자 권유 아님</span></div>' +
+    return '<section class="priority-top"' + (opts.mkt ? ' data-mkt="' + opts.mkt + '"' : '') + '>' +
+      '<div class="pt-head"><b>' + (opts.title || '🏆 오늘의 투자 우선순위 TOP 3') + '</b>' +
+      '<span class="hint">' + (opts.hint || '차트·목표가·수급·실적 종합 참고 순위') + '</span></div>' +
       '<div class="pt-grid">' + cards + '</div>' + warn +
-      '</div>';
+      '</section>';
+  }
+
+  /* 시장 분리 TOP 3 — '전체'에서는 한국·미국을 각각 한 블록씩, 시장 탭에서는 그 시장만. */
+  function marketTopHtml(groups) {
+    var seg = assetFilter(STATE.asset);
+    var hint = '차트·목표가·수급·실적 종합 참고 순위';
+    if (seg.id === 'ALL') {
+      var blocks = '';
+      if ((groups.KR || []).length) {
+        blocks += priorityTopHtml(groups.KR, { mkt: 'KR', title: '🇰🇷 한국 주식 TOP 3', hint: hint });
+      }
+      if ((groups.US || []).length) {
+        blocks += priorityTopHtml(groups.US, { mkt: 'US', title: '🇺🇸 미국 주식 TOP 3', hint: hint });
+      }
+      if (!blocks) {
+        return '<section class="priority-top" data-mkt="ALL">' +
+          '<div class="pt-head"><b>🏆 오늘의 투자 우선순위 TOP 3</b><span class="hint">' + hint + '</span></div>' +
+          '<p class="pt-warn">지금 조건에 맞는 한국·미국 주식이 없어요 — ETF는 아래 표에서 확인하세요.</p></section>';
+      }
+      return '<div class="pt-blocks">' + blocks + '</div>';
+    }
+    return priorityTopHtml(groups[seg.id] || [], {
+      mkt: seg.id,
+      title: seg.emoji + ' ' + seg.label + ' · 오늘의 투자 우선순위 TOP 3',
+      hint: hint
+    });
   }
 
   function openCompany(name) {
@@ -1752,7 +1805,7 @@
     var counts = allTags();
 
     var preset = activePreset();
-    var asset = ASSET_FILTERS.filter(function (a) { return a.id === STATE.asset; })[0] || ASSET_FILTERS[0];
+    var asset = assetFilter(STATE.asset);
     var timing = TIMING_FILTERS.filter(function (t) { return t.id === STATE.timing; })[0] || TIMING_FILTERS[0];
     var conds = CONDITIONS.filter(function (c) { return STATE.filters.indexOf(c.id) >= 0; });
 
@@ -1762,12 +1815,18 @@
         '" title="' + p.hint + '">' + p.label + '<span class="cnt">' + presetCount(p) + '</span></button>';
     }).join('');
 
-    // 2) 자산/시장 · 3) 타이밍
-    var assetHtml = ASSET_FILTERS.map(function (a) {
-      var n = all.filter(a.test).length;
-      return '<button class="chip' + (STATE.asset === a.id ? ' on' : '') + '" data-asset="' + a.id + '">' +
-        a.label + '<span class="cnt">' + n + '</span></button>';
-    }).join('');
+    // 2) 시장 분리 세그먼트 — 화면 맨 위에서 한국/미국/ETF/전체를 고른다.
+    var assetHtml = '<div class="mkt-seg" role="tablist" aria-label="시장 선택">' +
+      ASSET_FILTERS.map(function (a) {
+        var n = all.filter(a.test).length;
+        var on = STATE.asset === a.id;
+        return '<button class="mkt-seg-btn' + (on ? ' on' : '') + '" role="tab" aria-selected="' +
+          (on ? 'true' : 'false') + '" data-asset="' + a.id + '" title="' + a.desc + '">' +
+          '<span class="ms-emoji">' + a.emoji + '</span>' +
+          '<span class="ms-text"><b>' + a.label + '</b><small>' + n + '종목</small></span></button>';
+      }).join('') + '</div>';
+
+    // 3) 타이밍
     var timingHtml = TIMING_FILTERS.map(function (t) {
       var n = all.filter(t.test).length;
       return '<button class="chip chip-' + (t.id === 'buy' ? 'buy' : (t.id === 'sell' ? 'sell' : 'neutral')) +
@@ -1806,6 +1865,10 @@
     });
     ranked.forEach(function (s, i) { STATE.pmap[String(s.code)].rank = i + 1; });
 
+    // 시장별 순위 — '전체'에서 한국·미국 TOP 3를 따로 보여 주기 위한 묶음
+    var groups = { KR: [], US: [], ETF: [] };
+    ranked.forEach(function (s) { groups[marketGroup(s)].push(s); });
+
     // 7) 정렬 — 기본은 투자 우선순위 순
     var key = STATE.sort.key, dir = STATE.sort.dir;
     if (key === 'priority') {
@@ -1838,6 +1901,7 @@
 
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
+      '<span class="ss-scope">' + asset.emoji + ' ' + asset.label + '</span>' +
       '<span class="ss-of">/ 전체 ' + all.length + '종목</span>' +
       '<span class="ss-stats">' +
       triPill('buy', '매수 ' + buyN, 'sm') + triPill('neutral', '중립 ' + neuN, 'sm') + triPill('sell', '매도 ' + sellN, 'sm') +
@@ -1864,11 +1928,12 @@
       var rcls = [];
       if (isFav(s.code)) rcls.push('is-fav');
       if (pr.rank && pr.rank <= 3) rcls.push('is-top');
-      return '<tr' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
+      return '<tr data-mkt="' + marketGroup(s) + '"' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? ' ' + etfBadge() : '') +
+        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm') + '</td>' +
         '<td class="scr-reason">' + screenReason(s) + '</td>' +
@@ -1895,30 +1960,29 @@
     var applied = (STATE.asset !== 'ALL' ? 1 : 0) + (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
 
     $('#screenBody').innerHTML =
+      assetHtml +
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
       '<div class="chip-groups">' +
-      '<div class="chip-group"><span class="cg-label">자산·시장</span>' + assetHtml + '</div>' +
       '<div class="chip-group"><span class="cg-label">타이밍 신호</span>' + timingHtml +
       '<button class="chip fav-chip' + (STATE.favOnly ? ' on' : '') + '" data-favonly="1">★ 관심종목만' +
       '<span class="cnt">' + favCount + '</span></button></div>' +
       '<div class="chip-group"><span class="cg-label">기술적·가치 조건</span>' + chipHtml + '</div>' +
       '</div></details>' +
       sumHtml +
-      priorityTopHtml(ranked) +
+      marketTopHtml(groups) +
       '<div class="scr-toolbar"><span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
-      '<span class="hint">행의 ☆는 관심종목 저장 · 종목명이나 [차트]를 누르면 차트로 이동합니다.</span></div>' +
+      '<span class="hint">☆ 관심종목 · 종목명/[차트]를 누르면 차트로 이동</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
-      '<div class="note">순위는 <b>차트·타이밍 35% · 목표가 여력 25% · 수급·거래량 20% · 실적·밸류 20%</b>를 종합한 참고 점수(100점 만점)입니다. ' +
-      '값이 없는 지표는 비중에서 빼고 환산하며, 매도 신호 종목은 감점해 상위에 올리지 않습니다. 투자 권유가 아닙니다.<br>' +
-      'PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
-      '거래량배는 당일 거래량 ÷ 직전 20거래일 평균. 신호 배지는 4축 종합 점수(추세·모멘텀·변동성·수급) 기준이고, ' +
-      '값이 없는 항목은 조건 판정에서 제외됩니다(추정치를 만들지 않음).</div>';
+      foldNote('기준',
+        '순위 = 차트·타이밍 35% + 목표가 여력 25% + 수급·거래량 20% + 실적·밸류 20% (100점 만점, 없는 지표는 빼고 환산). ' +
+        (STATE.asset === 'ALL' ? '표의 순위는 전체 종목 기준이고, 위 TOP 3는 한국·미국을 따로 매긴 순위입니다. ' : '') +
+        'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance. 거래량배는 당일 ÷ 직전 20거래일 평균.');
 
     var box = $('#screenBody');
     var fbox = $('.scr-filter-box', box);
@@ -2404,7 +2468,6 @@
       '<div class="vh-counts"><span class="vh-counts-title">5가지 기법으로 본 신호</span>' +
       countChipsHtml(c) + countBarHtml(c) + '</div>' +
       details +
-      '<div class="advice-note">' + (a.disclaimer || '기술적 지표 기반 참고용 분석입니다. 최종 투자 판단은 본인 책임입니다.') + '</div>' +
       '</div>';
   }
 
@@ -2461,7 +2524,6 @@
       '</div>' +
       '<div class="rr-line"><span class="rr-k">손익비</span><b>' +
       (rr === null || rr === undefined ? '—' : fmt(rr, 2) + ' : 1') + '</b><span>' + rrText + '</span></div>' +
-      '<div class="advice-note">' + (a.disclaimer || '기술적 지표 기반 참고용 분석입니다. 최종 투자 판단은 본인 책임입니다.') + '</div>' +
       '</div>';
   }
 
@@ -2859,15 +2921,15 @@
       techGuideHtml(o, cur.currency, isIndex) +
       axisCardsHtml(o.precision) +
       precisionIndicatorsHtml(o.precision, cur.currency, isIndex) +
-      '<div class="note"><b>참고 안내</b> 이 탭의 매수/매도 판단은 이동평균·볼린저밴드·MACD·RSI·일목균형표 5기법과 ' +
-      '추세·모멘텀·변동성·수급 4축 점수, 스토캐스틱·ADX·ATR·OBV·피보나치를 합산한 <b>기술적 지표 기반 참고 시그널</b>이며 투자 자문이 아닙니다. ' +
-      '지지·저항과 목표·손절 가격대는 일봉 실데이터(이동평균·볼린저밴드·일목균형표·스윙 고저점·피보나치·피봇·ATR)로 계산한 참고 수치이고, ' +
-      '미래 수익을 보장하지 않습니다. ' +
-      '시세 출처: ' + (cur.kind === 'stock' && o.asset_type === 'ETF' && o.market === 'KR'
-        ? 'NAVER ETF(현재가)/Yahoo(일봉)'
-        : (cur.kind === 'stock' && o.market === 'KR' ? 'NAVER(종가)/Yahoo(일봉)' : 'Yahoo Finance')) +
-      (o.close_source_note ? ' — ' + o.close_source_note : '') +
-      (cur.lastBar ? ' — 마지막 봉(' + cur.lastBar.date + ')의 시·고·저는 ' + cur.lastBar.source + '로 보완했습니다.' : '') + '</div>';
+      foldNote('판단 기준·시세 출처',
+        '매수·매도 판단은 이동평균·볼린저밴드·MACD·RSI·일목균형표 5기법과 추세·모멘텀·변동성·수급 4축 점수, ' +
+        '스토캐스틱·ADX·ATR·OBV·피보나치를 합산한 기술적 지표 기반 참고 시그널입니다. ' +
+        '지지·저항과 목표·손절 가격대는 일봉 실데이터(이동평균·볼린저밴드·일목균형표·스윙 고저점·피보나치·피봇·ATR)로 계산한 참고 수치입니다.<br>' +
+        '시세: ' + (cur.kind === 'stock' && o.asset_type === 'ETF' && o.market === 'KR'
+          ? 'NAVER ETF(현재가)/Yahoo(일봉)'
+          : (cur.kind === 'stock' && o.market === 'KR' ? 'NAVER(종가)/Yahoo(일봉)' : 'Yahoo Finance')) +
+        (o.close_source_note ? ' — ' + o.close_source_note : '') +
+        (cur.lastBar ? '<br>마지막 봉(' + cur.lastBar.date + ') 시·고·저는 ' + cur.lastBar.source + '로 보완' : ''));
 
     var sel = $('#symbolSelect');
     if (sel) {
@@ -3724,10 +3786,10 @@
       '<div class="table-wrap"><table class="pf-table earnings"><thead><tr>' +
         '<th>종목</th><th>최근 실적</th><th>매출액</th><th>영업이익</th><th>영업이익률</th><th>매출 YoY</th><th>영업이익 YoY</th><th>PER</th><th>PBR</th><th>목표주가</th><th>투자의견</th><th></th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      '<div class="hint">국내 재무는 네이버 증권 기업실적(확정 연간·분기), 미국 재무는 SEC XBRL 공시값 기준입니다. ' +
+      foldNote('실적 표 기준',
+        '국내 재무는 네이버 증권 기업실적(확정 연간·분기), 미국 재무는 SEC XBRL 공시값입니다. ' +
         '전년 동기 값이 없으면 전년 연간 기준(YoY에 표기)으로 비교하고, 값이 없는 항목은 추정하지 않고 —로 둡니다. ' +
-        '미국 종목은 월가 목표주가(Yahoo 컨센서스)를 함께 표시하며, 은행처럼 영업이익을 공시하지 않는 기업은 영업이익이 —입니다. ' +
-        'ETF는 기업 실적이 없어 실적 칸에 <b>ETF (실적 해당 없음)</b>으로 표시합니다.</div></div>';
+        '은행처럼 영업이익을 공시하지 않는 기업은 영업이익이 —입니다. ETF는 실적이 없어 <b>ETF (실적 해당 없음)</b>으로 표시합니다.');
   }
 
   /* ---------------------------------------------------------------- 뉴스 · 실적/배당 일정 */
@@ -3806,10 +3868,7 @@
         '<div class="news-col">' + newsListHtml(o) + '</div>' +
         '<div class="news-col events-col">' + eventsListHtml(o) + '</div>' +
       '</div>' +
-      '<div class="hint">뉴스 출처: ' + src + ' — 제목을 누르면 원문이 새 탭에서 열립니다. ' +
-        '일정은 Yahoo Finance calendarEvents 값이고, 제공되지 않는 종목은 비워 둡니다(추정 없음). ' +
-        (isEtf ? 'ETF는 실적 발표가 없습니다. ' : '') +
-        '국내 일정은 확정 공시와 차이가 있을 수 있습니다.</div>' +
+      '<div class="hint">출처 ' + src + ' · 일정 Yahoo(없으면 비움)' + (isEtf ? ' · ETF는 실적 없음' : '') + '</div>' +
     '</div>';
   }
 
@@ -3951,7 +4010,7 @@
         ? '<div class="hint rb-sum">목표 비중 합계가 ' + fmt(sumTarget, 1) + '%입니다. ' +
           (sumGap > 0 ? fmt(sumGap, 1) + '%p를 더 채워야' : fmt(-sumGap, 1) + '%p를 줄여야') +
           ' 100%가 됩니다(합계가 100%가 아니면 주문 금액이 총 평가금액과 맞지 않습니다).</div>'
-        : '<div class="hint rb-sum">목표 비중 합계 100%입니다. 수량은 현재가 기준이며 실제 주문 전 호가·수수료·최소 단위를 확인하세요.</div>');
+        : '<div class="hint rb-sum">합계 100% · 수량은 현재가 기준</div>');
   }
 
   function pfHealthHtml(rows) {
@@ -3983,8 +4042,7 @@
       '</div>' +
       mixBarsHtml('종목 비중 (상위 ' + stockMix.length + '종목)', stockMix, 40) +
       pfRebalanceHtml(rows, mix.total) +
-      '<div class="hint">미국 종목은 수집된 달러/원 환율 ' + fmt(usdKrw(), 2) + '원으로 원화 환산해 계산합니다. ' +
-        '목표 비중은 이 브라우저(localStorage)에만 저장되며, 주문 수량은 현재가 기준 참고치입니다(매매 권유 아님).</div>' +
+      '<div class="hint">미국 종목은 달러/원 ' + fmt(usdKrw(), 2) + '원 환산 · 목표 비중은 이 브라우저에만 저장</div>' +
     '</div>';
   }
 
@@ -4283,9 +4341,7 @@
     rows.forEach(function (r) { r.weight = (total && r.m.valueKrw) ? r.m.valueKrw / total * 100 : null; });
 
     box.innerHTML =
-      '<div class="panel-note hint">주식시황 → 종목 발굴 → 보유 평가 → 비중·리스크 건강검진 → 보유종목별 타이밍 판단까지 한 탭에서 봅니다. ' +
-      '주식뿐 아니라 국내·미국 ETF도 보유종목에 넣을 수 있습니다(ETF 배지 표시). ' +
-      '모든 수치는 저장된 보유 정보와 수집 시세로 계산하며, 투자 자문이 아닙니다.</div>' +
+      '<div class="panel-note hint">보유 평가 → 비중·리스크 건강검진 → 종목별 타이밍까지 한 화면에서 봅니다.</div>' +
       pfAlertsHtml(rows) +
       pfTransferHtml() +
       (rows.length ? pfSummaryHtml(rows) : '') +
@@ -4294,13 +4350,12 @@
       pfHealthHtml(rows) +
       holdingsTimingHtml(rows) +
       earningsBoardHtml(rows) +
-      '<div class="note"><b>계산 기준</b> 평가금액·손익은 평균 매수가×수량과 수집된 현재가로 계산합니다. ' +
-      '비중·리스크 건강검진은 통화·업종·종목 비중을 수집 시세로 계산하고, 40% 이상 쏠림은 주의로 표시합니다. ' +
-      '리밸런싱 계산기는 내가 넣은 목표 비중과 현재 평가금액의 차이를 현재가로 나눠 사고팔 수량을 참고로 제시합니다. ' +
-      '보유종목 타이밍은 내 평균 매수가 손익률과 종목의 4축 점수·지지/저항·ATR·RSI를 결합한 참고 의견이며, ' +
-      '목표 수익률·손절 기준은 직접 입력한 값입니다. 국내 ETF는 NAVER ETF 목록의 현재가·등락률로 평가하고, ' +
-      '일별 차트가 수록된 주요 ETF는 일반 종목과 같은 4축 정밀 차트·타이밍을, 그 외 ETF는 목표·손절 기준 대비 ' +
-      '현재 수익률로만 판단합니다(상세 차트 미수록 ETF). 시세가 지연·결측이면 그대로 표시하고 추정하지 않습니다.</div>';
+      foldNote('계산 기준',
+        '평가금액·손익은 평균 매수가×수량과 수집 현재가로 계산합니다. 비중·리스크 건강검진은 통화·업종·종목 비중을 수집 시세로 계산하고, ' +
+        '40% 이상 쏠림은 주의로 표시합니다. 리밸런싱 계산기는 직접 넣은 목표 비중과 현재 평가금액의 차이를 현재가로 나눠 사고팔 수량을 참고로 제시합니다. ' +
+        '보유종목 타이밍은 내 평균 매수가 손익률과 종목의 4축 점수·지지/저항·ATR·RSI를 결합한 참고 의견이며, 목표 수익률·손절 기준은 직접 입력한 값입니다. ' +
+        '국내 ETF는 NAVER ETF 목록의 현재가·등락률로 평가하고, 일별 차트가 수록된 주요 ETF는 일반 종목과 같은 4축 정밀 차트·타이밍을, ' +
+        '그 외 ETF는 목표·손절 기준 대비 현재 수익률로만 판단합니다. 시세가 지연·결측이면 그대로 표시하고 추정하지 않습니다.');
 
     bindPortfolioEvents();
   }
@@ -4636,9 +4691,7 @@
     return '<div class="report-card">' +
       '<div class="report-head"><div><h3>사업자번호 ' + pretty + '</h3>' +
       '<p class="hint">수록된 28개 상장사 데이터에서 이 사업자번호를 찾지 못했습니다.</p></div></div>' +
-      '<div class="note"><b>정적 웹 브라우저 보안(CORS)으로 임의 사업자번호의 DART 실시간 조회가 제한됩니다.</b><br>' +
-      'DART·네이버 증권 링크로 직접 확인하시거나, 피클(제네시스)에게 사업자번호를 알려 주시면 즉시 조회해 ' +
-      '리포트를 작성해 드립니다.</div>' +
+      '<div class="note"><b>임의 사업자번호는 CORS로 조회할 수 없습니다.</b> 아래 DART 링크로 확인하거나 피클(제네시스)에게 알려 주시면 조회해 드립니다.</div>' +
       '<div class="company-links">' +
       '<a href="https://dart.fss.or.kr/dsab007/main.do?option=num&textCrpNm=' + digits + '&textCrpNm100=' + digits +
       '" target="_blank" rel="noopener">DART에서 사업자번호로 검색</a>' +
@@ -4705,8 +4758,7 @@
           (con.opinion ? ' <small class="hint">' + fmt(con.opinion, 2) + '/5</small>' : '') + '</b></div>' +
         '<div><span>애널리스트</span><b>' + (con.analysts ? con.analysts + '명' : '—') + '</b></div>' +
       '</div>' + bar +
-      '<div class="hint" style="margin-top:8px">현재가 ' + usdPrice(price) + ' 대비 평균 목표주가 기준입니다. ' +
-        'Yahoo Finance가 제공하는 증권사 컨센서스로, 의견은 5점 척도(5에 가까울수록 매수)로 환산했습니다.</div>';
+      '<div class="hint" style="margin-top:8px">현재가 ' + usdPrice(price) + ' 대비 평균 목표주가 · Yahoo 컨센서스(5점 척도)</div>';
   }
 
   function usFilingsHtml(c) {
@@ -4723,8 +4775,7 @@
         (d.title || d.form_label || form) + '</a>' +
         (d.report_date ? ' <small class="hint">기준일 ' + d.report_date + '</small>' : '') + '</span></li>';
     }).join('') + '</ul>' +
-      '<div class="hint">SEC EDGAR 원문으로 바로 연결됩니다. 8-K는 수시공시(실적 발표·경영진 변동 등), ' +
-      '20-F·6-K는 외국기업(TSM 등)이 제출하는 공시입니다.</div>';
+      '<div class="hint">SEC EDGAR 원문 연결 · 8-K 수시공시, 20-F·6-K 외국기업</div>';
   }
 
   function usInsights(c, price, upside) {
@@ -4787,9 +4838,7 @@
       return '<ul class="' + cls3 + '">' + arr.slice(0, 5).map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>';
     }
     return '<div class="insight-grid"><div><div class="block-title">투자 포인트</div>' + li(pts, 'insight-list good') + '</div>' +
-      '<div><div class="block-title">리스크</div>' + li(risks, 'insight-list risk') + '</div></div>' +
-      '<div class="hint" style="margin-top:8px">위 항목은 수집된 수치(목표주가·실적·재무비율·주가 위치)를 규칙으로 정리한 참고 요약이며, ' +
-      '투자 권유가 아닙니다.</div>';
+      '<div><div class="block-title">리스크</div>' + li(risks, 'insight-list risk') + '</div></div>';
   }
 
   function usSummaryHtml(c, price, upside) {
@@ -4942,8 +4991,6 @@
         (links.sec ? '<a href="' + links.sec + '" target="_blank" rel="noopener">SEC EDGAR</a>' : '') +
         (c.cik ? '<a href="https://data.sec.gov/submissions/CIK' + String(c.cik).padStart(10, '0') + '.json" target="_blank" rel="noopener">SEC 제출 이력(JSON)</a>' : '') +
       '</div>' +
-      '<div class="advice-note">SEC 공시·재무와 Yahoo Finance 컨센서스, 수집 시세를 정리한 참고 자료입니다. ' +
-        '투자 자문·권유가 아니며 최종 투자 판단과 그 결과의 책임은 투자자 본인에게 있습니다.</div>' +
       '</div>';
   }
 
@@ -5036,7 +5083,6 @@
         (links.dart ? '<a href="' + links.dart + '" target="_blank" rel="noopener">DART 전자공시</a>' : '') +
         (links.sec ? '<a href="' + links.sec + '" target="_blank" rel="noopener">SEC EDGAR</a>' : '') +
       '</div>' +
-      '<div class="advice-note">기술적 지표 기반 참고용 분석입니다. 투자 자문·권유가 아니며 최종 투자 판단과 그 결과의 책임은 투자자 본인에게 있습니다.</div>' +
       '</div>';
   }
 
@@ -5106,20 +5152,17 @@
           '<div><span>현재가(수집 시점)</span><b>' + (priced ? fmtPrice(k.price, cur) : '—') + '</b></div>' +
           '<div><span>시가총액</span><b>' + (k.market_cap ? capFmt(k.market_cap) : '—') + '</b></div>' +
         '</div>' +
-        '<div class="hint">전 상장사 색인(data/krx_list.json)에서 찾은 기본 정보입니다. 가격·시가총액은 수집 시점 스냅샷이며 ' +
-        '실시간이 아니어서, 실시간 시세·차트는 아래 네이버 증권 링크에서 확인해 주세요.</div>' +
+        '<div class="hint">전 상장사 색인 기본 정보 · 가격은 수집 시점 스냅샷</div>' +
       '</div>' +
-      '<div class="note"><b>상세 리포트(재무·공시·차트 5기법)는 이 종목을 수록하고 있지 않습니다.</b><br>' +
-        '이 화면은 코스피·코스닥 <b>전 상장사</b>를 검색할 수 있도록 종목명·코드·시장구분·업종 색인을 함께 제공하고, ' +
-        '재무·공시·차트까지 묶은 상세 리포트는 주요 상장사(국내 33·미국 14)만 발행합니다.</div>' +
+      '<div class="note">상세 리포트(재무·공시·차트)는 주요 상장사만 발행합니다. 이 종목은 기본 정보와 바로가기만 제공합니다.</div>' +
       '<div class="report-tools">' +
         '<a href="https://finance.naver.com/item/main.naver?code=' + k.code + '" target="_blank" rel="noopener">네이버 증권 (실시간 시세)</a>' +
         '<a href="https://dart.fss.or.kr/dsab007/main.do?option=corp&textCrpNm=' + encodeURIComponent(k.name || '') + '" target="_blank" rel="noopener">DART 전자공시</a>' +
         '<a href="https://m.stock.naver.com/domestic/stock/' + k.code + '/total" target="_blank" rel="noopener">네이버 증권(모바일)</a>' +
       '</div>' +
       dartLiveHtml(k) +
-      '<div class="hint">미수록 종목의 공시까지 보려면 아래 <b>DART 공시 연동 설정</b>에서 인증키를 입력하면 바로 불러올 수 있어요. ' +
-        '<button class="chip" data-dartopen="1">인증키 입력 열기</button></div>' +
+      '<div class="hint">공시까지 보려면 DART 인증키 입력 ' +
+        '<button class="chip" data-dartopen="1">열기</button></div>' +
       '</div>';
   }
 
@@ -5264,15 +5307,12 @@
       var miss = String(STATE.companyMiss);
       var tickerLike = /^[A-Za-z][A-Za-z0-9.\-]{0,6}$/.test(miss);
       var usCount = companyList().filter(function (c) { return c.market === 'US'; }).length;
-      html += '<div class="note">“' + miss + '” 에 해당하는 기업을 찾지 못했습니다. ' +
-        '종목명·종목코드로 다시 검색하거나, 사업자번호 10자리를 입력하시면 DART 조회 경로를 안내합니다.' +
-        (tickerLike ? '<br>미국 종목은 상세 수록 ' + usCount + '개사(엔비디아·테슬라·스페이스X 등)만 리포트를 발행합니다. ' +
+      html += '<div class="note">“' + miss + '” 기업을 찾지 못했습니다. 종목명·코드로 다시 찾거나 사업자번호 10자리를 넣어 주세요.' +
+        (tickerLike ? '<br>미국 상세 리포트 ' + usCount + '개사 · ' +
           '<a href="https://finance.yahoo.com/quote/' + encodeURIComponent(miss.toUpperCase()) + '" target="_blank" rel="noopener">' +
           'Yahoo Finance에서 ' + miss.toUpperCase() + ' 보기</a>' : '') + '</div>';
     } else {
-      html += '<div class="note">상세 리포트 ' + list.length + '개사 · 전 상장사 ' + krxCount + '종목을 검색할 수 있습니다. ' +
-        '종목명·종목코드를 넣거나 위 칩을 누르세요. 상세 수록 종목은 재무·공시·차트까지 발행하고, ' +
-        '그 외 상장사는 기본 정보와 네이버 증권·DART 바로가기를 보여 줍니다.</div>';
+      html += '<div class="note">상세 리포트 ' + list.length + '개사 · 전 상장사 ' + krxCount + '종목 검색. 종목명·코드 또는 위 칩을 누르세요.</div>';
     }
 
     box.innerHTML = html;

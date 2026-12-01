@@ -1295,7 +1295,9 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 @media (max-width: 640px) {
   .news-grid { grid-template-columns: minmax(0, 1fr); }
   .events-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--line-soft); padding-top: 10px; }
-  .mix-row { grid-template-columns: minmax(84px, 1.2fr) minmax(50px, 1.4fr) 46px; }
+  .mix-row { grid-template-columns: minmax(86px, 1.1fr) minmax(48px, 1.2fr) 44px; align-items: center; }
+  .mix-label { white-space: normal; line-height: 1.35; }
+  .mix-row .badge.mix-warn { white-space: normal; }
   .alert-head { align-items: flex-start; }
   .alert-item { font-size: 12px; }
   .rb-table { min-width: 640px; }

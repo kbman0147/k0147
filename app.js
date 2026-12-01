@@ -577,6 +577,12 @@
         : (vixLevel >= 20 ? '조금 긴장한 상태예요.' : '차분한 상태예요.'));
     }
 
+    var fxTip = (vixLevel !== null && vixLevel >= 25)
+      ? '변동성이 큰 구간이에요 — 하루 등락이 커질 수 있으니 손절선을 미리 정해 두세요.'
+      : (fx && fx.change_pct > 0.3)
+        ? '원화가 약해지는 중이에요 — 외국인 돈이 빠지면 지수가 흔들릴 수 있으니 추격 매수는 조심하세요.'
+        : '환율과 변동성 모두 부담이 크지 않아요 — 위험자산을 보기 좋은 환경이에요.';
+
     var tip = kind === 'buy'
       ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 하루 상승만 보고 추격 매수하기보다, 눌릴 때 나눠 담는 편이 안전해요.'
       : kind === 'sell'
@@ -600,7 +606,7 @@
       '<li><b>③ 환율·변동성</b><span>' +
       (fx ? '원/달러 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 2) + ')' : '') +
       (vixLevel !== null ? ' · VIX ' + fmt(vixLevel, 2) + ' (' + pct(vix.change_pct, 2) + ')' : '') +
-      ' · 오른 지수 ' + upCount + '개 / 내린 지수 ' + downCount + '개<br>' + tip + '</span></li>' +
+      ' · 오른 지수 ' + upCount + '개 / 내린 지수 ' + downCount + '개<br>' + fxTip + '</span></li>' +
       '</ul>' +
       '</div>';
   }

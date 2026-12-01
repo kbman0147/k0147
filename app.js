@@ -1466,6 +1466,18 @@
         var cheap = (((s.per || 0) > 0 && s.per <= 20) || ((s.pbr || 0) > 0 && s.pbr <= 1.2));
         return cheap && (screenGrade(s) >= 4 || (s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 <= 45));
       } },
+    { id: 'pullback', label: '🌊 우상향 눌림목', hint: '200일선 위(장기 상승) + 20일선이 잠시 아래로(단기 조정)',
+      test: function (s) {
+        var p = ma200Pos(s);
+        return p !== null && p > 0 && (s.ma20_slope_pct || 0) < 0;
+      } },
+    { id: 'dividend', label: '🛡 고배당·안정', hint: '배당수익률 1.5% 이상 + 하루 변동 4.5% 이하',
+      test: function (s) {
+        var a = atrPct(s);
+        return (s.div_yield || 0) >= 1.5 && (a === null || a === undefined || a <= 4.5);
+      } },
+    { id: 'etf-trend', label: '🧭 ETF 추세 강세', hint: 'ETF 중 차트 점수 매수 우위',
+      test: function (s) { return isEtfAsset(s) && (screenKind(s) === 'buy' || screenGrade(s) >= 4); } },
     /* ---- 검증된 4대 투자 기법 (수집기가 일봉·수급으로 미리 계산한 전략 지표) ---- */
     { id: 'dual', group: 'verified', label: '🏃 듀얼 모멘텀(12-1)',
       hint: '최근 1년 수익률에서 직전 1개월을 뺀 12-1 모멘텀 > 0 · 지수 MA200 시장 필터 병기',
@@ -1491,19 +1503,7 @@
       test: function (s) { var st = stgOf(s, 'supply_trend'); return !!(st && st.pass); },
       score: function (s) { var st = stgOf(s, 'supply_trend') || {};
         return (st.both ? 1000 : 0) + (s.volume_ratio || 0) * 10; },
-      badge: function (s) { var st = stgOf(s, 'supply_trend'); return (st && st.basis) ? st.basis : ''; } },
-    { id: 'pullback', label: '🌊 우상향 눌림목', hint: '200일선 위(장기 상승) + 20일선이 잠시 아래로(단기 조정)',
-      test: function (s) {
-        var p = ma200Pos(s);
-        return p !== null && p > 0 && (s.ma20_slope_pct || 0) < 0;
-      } },
-    { id: 'dividend', label: '🛡 고배당·안정', hint: '배당수익률 1.5% 이상 + 하루 변동 4.5% 이하',
-      test: function (s) {
-        var a = atrPct(s);
-        return (s.div_yield || 0) >= 1.5 && (a === null || a === undefined || a <= 4.5);
-      } },
-    { id: 'etf-trend', label: '🧭 ETF 추세 강세', hint: 'ETF 중 차트 점수 매수 우위',
-      test: function (s) { return isEtfAsset(s) && (screenKind(s) === 'buy' || screenGrade(s) >= 4); } }
+      badge: function (s) { var st = stgOf(s, 'supply_trend'); return (st && st.basis) ? st.basis : ''; } }
   ];
 
   /* 시장 분리 세그먼트 — 한국 주식 / 미국 주식 / ETF / 전체.

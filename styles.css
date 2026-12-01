@@ -1046,7 +1046,7 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 
 .scr-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .scr-toolbar select { min-width: 170px; }
-.screen-table { min-width: 1080px; }
+.screen-table { min-width: 1120px; }
 .screen-table .scr-reason {
   font-size: 11.5px; color: var(--text-dim); min-width: 170px;
   white-space: normal; word-break: keep-all; line-height: 1.5;
@@ -1086,10 +1086,9 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .ss-stat:first-child { border-left: 0; padding-left: 0; }
 }
 
-.screen-table td:nth-child(2), .screen-table th:nth-child(2),
 .screen-table td:nth-child(3), .screen-table th:nth-child(3),
 .screen-table td:nth-child(4), .screen-table th:nth-child(4),
-.screen-table td:nth-child(13), .screen-table th:nth-child(13),
+.screen-table td:nth-child(5), .screen-table th:nth-child(5),
 .screen-table td:nth-child(14), .screen-table th:nth-child(14) { text-align: left; }
 
 .scr-filter-box { border: 1px dashed var(--line); border-radius: var(--radius-sm); background: var(--bg-soft); padding: 10px 12px; margin-bottom: 12px; }
@@ -1113,3 +1112,67 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 
 /* 바로가기 열까지 한 화면에 들어오도록 이평배열 열을 덜어 내고 여백을 줄임 */
 .screen-table th, .screen-table td { padding: 8px 7px; }
+
+/* ================================================================
+   2026-12-01 · 투자 우선순위(1~N위) · 오늘의 TOP 3 카드
+   ================================================================ */
+.priority-top {
+  border: 1px solid var(--line); border-radius: 14px; background: var(--bg-soft);
+  padding: 12px 14px 13px; margin-bottom: 12px;
+}
+.pt-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.pt-head b { font-size: 14px; letter-spacing: -.01em; }
+.pt-head .hint { font-size: 11.5px; color: var(--text-faint); }
+.pt-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pt-card {
+  border: 1px solid var(--line); border-top-width: 3px; border-radius: 12px;
+  background: var(--card); padding: 11px 12px 12px; min-width: 0;
+}
+.pt-card.r1 { border-top-color: #ffd479; }
+.pt-card.r2 { border-top-color: #cfd6e4; }
+.pt-card.r3 { border-top-color: #d9a06a; }
+.pt-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pt-badge { font-size: 12px; font-weight: 800; letter-spacing: -.01em; }
+.pt-card.r1 .pt-badge { color: #ffd479; }
+.pt-card.r2 .pt-badge { color: #cfd6e4; }
+.pt-card.r3 .pt-badge { color: #d9a06a; }
+.pt-score {
+  font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em;
+  color: var(--text);
+}
+.pt-score i { font-size: 11px; font-weight: 600; font-style: normal; color: var(--text-faint); margin-left: 1px; }
+.pt-name {
+  margin-top: 6px; font-size: 14.5px; font-weight: 700; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pt-name:hover { color: var(--accent); }
+.pt-meta { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.pt-price { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
+.pt-price b { font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.pt-price > span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.pt-sig { margin-left: auto; }
+.pt-why {
+  margin: 9px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.6;
+  word-break: keep-all; min-height: 2.6em;
+}
+.pt-acts { margin-top: 9px; display: flex; gap: 2px; }
+.pt-warn { margin: 10px 0 0; font-size: 11.5px; color: var(--warn); line-height: 1.6; word-break: keep-all; }
+
+.screen-table .rank-col { width: 46px; text-align: center; cursor: pointer; }
+.screen-table .rank-cell { text-align: center; }
+.screen-table tr.is-top td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.rank-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 800;
+  font-variant-numeric: tabular-nums; color: #10131a;
+}
+.rank-badge.r1 { background: #ffd479; }
+.rank-badge.r2 { background: #cfd6e4; }
+.rank-badge.r3 { background: #d9a06a; }
+.rank-num { font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .pt-grid { grid-template-columns: minmax(0, 1fr); }
+  .pt-why { min-height: 0; }
+  .pt-score { font-size: 18px; }
+}

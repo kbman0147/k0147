@@ -94,6 +94,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-fav]') attr = 'data-fav';
   else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '[data-favonly]') attr = 'data-favonly';
+  else if (sel === '[data-timing]') attr = 'data-timing';
+  else if (sel === '[data-asset]') attr = 'data-asset';
   else if (sel === '[data-reset]') attr = 'data-reset';
   else if (sel === '[data-company]') attr = 'data-company';
   else if (sel === '[data-suggest]') attr = 'data-suggest';
@@ -241,7 +243,7 @@ try {
   if (pfTab3 && pfTab3._h && pfTab3._h.click) pfTab3._h.click();
 
   // 1) 국내 ETF 검색 → 추천 칩(ETF 배지)
-  var qe = __els['#pfQuery'];
+  var qe = __els['#pfQuery'] || (__els['#pfQuery'] = makeEl('#pfQuery'));  // 데이터 실패 모드에서도 견디게
   qe.value = 'KODEX 200';
   if (qe._h && qe._h.input) qe._h.input();
   var chipsK = __parsed['#pfSuggest [data-pfcode]'] || [];
@@ -567,6 +569,129 @@ try {
   if (upChip2 && upChip2._h && upChip2._h.click) upChip2._h.click();
 } catch (e) { out.errors.push('us screen: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 투자 우선순위(1~N위 정렬 · TOP 3 카드 · 순위 열) ----
+function screenRows(html) {
+  var rows = [], m, re = /<tr(?: class="[^"]*")?[^>]*>([\s\S]*?)<\/tr>/g;
+  while ((m = re.exec(html))) {
+    var body = m[1];
+    var rankHtml = (body.match(/<td class="rank-cell">([\s\S]*?)<\/td>/) || [])[1] || '';
+    var nm = body.match(/<td class="name-cell" data-target="stock:([^"]+)">([^<]+)/);
+    var km = body.match(/<td><span class="tri (buy|neutral|sell)/);
+    var bm = rankHtml.match(/rank-badge r(\d)/);
+    var sm = rankHtml.match(/투자 우선순위 ([\d.]+)점/);
+    if (!nm) continue;   // 표 머리글 줄은 건너뛴다
+    rows.push({
+      rank: rankHtml.replace(/<[^>]+>/g, '').trim(), badge: bm ? Number(bm[1]) : null,
+      score: sm ? Number(sm[1]) : null,
+      code: nm ? nm[1] : null, name: nm ? nm[2].trim() : null, kind: km ? km[1] : null
+    });
+  }
+  return rows;
+}
+function screenTop(html) {
+  var cards = [], m, re = /<article class="pt-card r(\d)">([\s\S]*?)<\/article>/g;
+  while ((m = re.exec(html))) {
+    var body = m[2];
+    var nm = body.match(/<div class="pt-name" data-target="stock:([^"]+)"[^>]*>([^<]+)/);
+    var sc = body.match(/<span class="pt-score"[^>]*>([\d.,]+)<i>/);
+    var bd = body.match(/<span class="pt-badge">([^<]+)</);
+    var why = body.match(/<p class="pt-why">([^<]*)</);
+    var km = body.match(/<span class="pt-sig"><span class="tri (buy|neutral|sell)/);
+    cards.push({
+      pos: Number(m[1]), badge: bd ? bd[1].trim() : null,
+      code: nm ? nm[1] : null, name: nm ? nm[2].trim() : null,
+      score: sc ? Number(sc[1]) : null, kind: km ? km[1] : null,
+      why: why ? why[1] : '',
+      chart: /data-target="stock:[^"]+">차트</.test(body),
+      company: /data-company-link="[^"]+">기업분석</.test(body)
+    });
+  }
+  return cards;
+}
+out.priority = {};
+try {
+  var scTab2 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (scTab2 && scTab2._h && scTab2._h.click) scTab2._h.click();
+  // 기본 상태: 정렬 = 투자 우선순위 순
+  var h0 = (__els['#screenBody'] || {})._html || '';
+  var sel0 = __els['#sortSelect'];
+  var opt0 = (h0.match(/<select id="sortSelect"[^>]*><option value="([^"]+)"[^>]*selected/) || [])[1] ||
+             (h0.match(/<option value="([^"]+)" selected>/) || [])[1] || null;
+  var r0 = screenRows(h0);
+  out.priority.default = {
+    sortKey: sel0 ? sel0.value : null,
+    selectedOption: opt0,
+    firstOption: (h0.match(/<select id="sortSelect"[^>]*><option value="([^"]+)"/) || [])[1] || null,
+    firstRow: r0.slice(0, 3).map(function (x) { return x.rank + ':' + x.name + ':' + x.kind; }),
+    sequential: r0.every(function (x, i) { return x.rank === String(i + 1); }),
+    badges: r0.slice(0, 4).map(function (x) { return x.badge; }),
+    ranks: r0.map(function (x) { return x.rank; }),
+    sellRanks: r0.filter(function (x) { return x.kind === 'sell'; }).map(function (x) { return Number(x.rank); }),
+    style: h0.indexOf('차트·목표가·수급·실적 종합 참고 순위') >= 0,
+    note: h0.indexOf('차트·타이밍 35%') >= 0,
+    all: r0.map(function (x) { return x.rank + '.' + x.name + ':' + x.kind + ':' + x.score; }),
+    top: screenTop(h0),
+    top3Head: h0.indexOf('오늘의 투자 우선순위 TOP 3') >= 0
+  };
+
+  // 다른 열로 정렬해도 순위 열은 우선순위 순위 그대로
+  var thsP = parseEls('th[data-sort]', h0);
+  var thP = thsP.filter(function (x) { return x.getAttribute('data-sort') === 'change_pct'; })[0];
+  if (thP && thP._h && thP._h.click) thP._h.click();
+  var h1 = __els['#screenBody']._html || '';
+  var r1 = screenRows(h1);
+  out.priority.sortedByChange = {
+    order: r1.slice(0, 3).map(function (x) { return x.rank + ':' + x.name; }),
+    rankSet: r1.map(function (x) { return x.rank; }).sort(function (a, b) { return a - b; }).join(',').slice(0, 24),
+    sameSet: r1.length === r0.length && r1.map(function (x) { return x.rank; }).sort().join() ===
+      r0.map(function (x) { return x.rank; }).sort().join(),
+    topUnchanged: JSON.stringify(screenTop(h1).map(function (c) { return c.code; })) ===
+      JSON.stringify(screenTop(h0).map(function (c) { return c.code; }))
+  };
+  // 기본(우선순위) 정렬로 되돌리기
+  var thPr = parseEls('th[data-sort]', h1).filter(function (x) { return x.getAttribute('data-sort') === 'priority'; })[0];
+  if (thPr && thPr._h && thPr._h.click) thPr._h.click();
+  out.priority.backToPriority = screenRows(__els['#screenBody']._html || '').slice(0, 1).map(function (x) { return x.rank + ':' + x.name; });
+
+  // 프리셋 적용 → 필터된 목록 기준으로 순위·TOP 3 재계산
+  var pb = parseEls('[data-preset]', __els['#screenBody']._html).filter(function (b) {
+    return b.getAttribute('data-preset') === 'value-bounce';
+  })[0];
+  if (pb && pb._h && pb._h.click) pb._h.click();
+  var h2 = __els['#screenBody']._html || '';
+  var r2 = screenRows(h2);
+  var t2 = screenTop(h2);
+  out.priority.preset = {
+    rows: r2.length,
+    sequential: r2.every(function (x, i) { return x.rank === String(i + 1); }),
+    first: r2.map(function (x) { return x.rank + ':' + x.name + ':' + x.kind + ':' + x.score; }),
+    top: t2.map(function (c) { return c.pos + ':' + c.name + ':' + c.score; }),
+    topInRows: t2.every(function (c) { return r2.some(function (x) { return x.code === c.code; }); }),
+    topMatchesRows: t2.length === 0 || t2.map(function (c) { return c.code; }).join() ===
+      r2.slice(0, t2.length).map(function (x) { return x.code; }).join()
+  };
+  var rb = parseEls('[data-reset]', h2)[0];
+  if (rb && rb._h && rb._h.click) rb._h.click();
+
+  // 매도 신호만 남긴 필터 → 매도 종목이 상위에 오지 않음을 알리는 문구
+  var sellChip = parseEls('[data-timing]', __els['#screenBody']._html).filter(function (b) {
+    return b.getAttribute('data-timing') === 'sell';
+  })[0];
+  if (sellChip && sellChip._h && sellChip._h.click) sellChip._h.click();
+  var h3 = __els['#screenBody']._html || '';
+  var r3 = screenRows(h3);
+  out.priority.sellOnly = {
+    rows: r3.length,
+    allSell: r3.length > 0 && r3.every(function (x) { return x.kind === 'sell'; }),
+    warn: h3.indexOf('매도 신호 종목만 있어요') >= 0,
+    top: screenTop(h3).map(function (c) { return c.pos + ':' + c.name; })
+  };
+  var allChip = parseEls('[data-timing]', h3).filter(function (b) {
+    return b.getAttribute('data-timing') === 'ALL';
+  })[0];
+  if (allChip && allChip._h && allChip._h.click) allChip._h.click();
+} catch (e) { out.errors.push('priority: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 """
@@ -742,6 +867,35 @@ fetch = function(){ return {
         ("ETF 차트 패널", "KODEX 200" in str((etf.get("chart") or {}).get("pane"))),
         ("ETF 화면에 undefined/NaN 없음", not bool(etf.get("htmlHasBad"))),
     ]
+    # ---- 투자 우선순위(1~N위 정렬 · TOP 3 카드 · 순위 열) ----
+    pri = (res.get("priority") or {})
+    d0 = pri.get("default") or {}
+    tops = d0.get("top") or []
+    rows0 = d0.get("firstRow") or []
+    checks += [
+        ("우선순위 기본 정렬 옵션(첫 항목 우선순위)",
+         d0.get("firstOption") == "priority" and d0.get("selectedOption") == "priority"),
+        ("순위 엷 1위부터 이어짐", bool(d0.get("sequential")) and (d0.get("ranks") or [""])[0] == "1"),
+        ("1~3위 순위 배지", (d0.get("badges") or [])[:3] == [1, 2, 3]),
+        ("TOP 3 카드 3장", len(tops) == 3 and (d0.get("top3Head") or False)),
+        ("TOP 3 배지·점수·이유", all(c.get("badge") and c.get("score") for c in tops)
+            and all(len(c.get("why") or "") >= 4 for c in tops)),
+        ("TOP 3 = 목록 1~3위", len(rows0) == 3 and [c.split(":")[0] for c in rows0] == ["1", "2", "3"]
+            and tops[0].get("name", "") == (rows0[0].split(":")[1] if rows0 else None)),
+        ("TOP 3 카드 바로가기(차트·기업분석)", all(c.get("chart") and c.get("company") for c in tops)),
+        ("TOP 3 카드 신호 배지", all(c.get("kind") in ("buy", "neutral", "sell") for c in tops)),
+        ("산정 기준 한 줄 표시", bool(d0.get("style")) and bool(d0.get("note"))),
+        ("매도 신호는 1~3위에 없음", len(d0.get("sellRanks") or []) > 0
+            and all(r > 3 for r in (d0.get("sellRanks") or []))),
+        ("다른 열 정렬에도 순위 세트 유지", bool((pri.get("sortedByChange") or {}).get("sameSet"))
+            and bool((pri.get("sortedByChange") or {}).get("topUnchanged"))),
+        ("순위 엷 클릭으로 우선순위 정렬 복귀", (pri.get("backToPriority") or [""])[0].startswith("1:")),
+        ("프리셋 변경 시 순위 재계산", bool((pri.get("preset") or {}).get("sequential"))
+            and bool((pri.get("preset") or {}).get("topMatchesRows"))
+            and bool((pri.get("preset") or {}).get("topInRows"))),
+        ("매도만 걸렸을 때 안내 문구", bool((pri.get("sellOnly") or {}).get("allSell"))
+            and bool((pri.get("sellOnly") or {}).get("warn"))),
+    ]
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -757,6 +911,17 @@ fetch = function(){ return {
     inter = res.get("inter") or {}
     for k, v in inter.items():
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    print("\n== 투자 우선순위 ==")
+    for k, v in pri.items():
+        if k == "default":
+            v = {kk: vv for kk, vv in v.items() if kk != "top"}
+        print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+    for line in (d0.get("all") or []):
+        print("   " + line)
+    for c in (d0.get("top") or []):
+        print(f"  TOP{c.get('pos')}: {c.get('badge')} {c.get('name')} · {c.get('score')}점 · "
+              f"{c.get('kind')} · {c.get('why')}")
 
     print("\n== ETF ==")
     for k, v in (res.get("etf") or {}).items():

@@ -9,7 +9,8 @@
     tab: 'indices',
     target: null,            // { type: 'index' | 'stock', key: string }
     filters: [],             // 선택된 스크리너 태그
-    sort: { key: 'change_pct', dir: -1 },
+    sort: { key: 'priority', dir: -1 },
+    pmap: {},                // 종목코드 → 투자 우선순위 점수·순위(렌더시 재계산)
     charts: [],
     chartEls: [],
     syncing: false,
@@ -1322,6 +1323,7 @@
       test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } }
   ];
   var SORTS = [
+    { key: 'priority', label: '투자 우선순위 순', dir: -1 },
     { key: 'score', label: '매수 점수 높은 순', dir: -1 },
     { key: 'upside', label: '목표가 여력 큰 순', dir: -1 },
     { key: 'rsi14', label: 'RSI 낮은 순', dir: 1 },
@@ -1371,6 +1373,10 @@
 
   function screenValue(s, key) {
     if (key === 'score' || key === 'signal') return screenScore(s) || screenGrade(s);
+    if (key === 'priority') {
+      var b = (STATE.pmap || {})[String(s.code)];
+      return b ? b.value : 0;
+    }
     if (key === 'upside') return targetUpside(s);
     if (key === 'supply_net') return supplyNet(s);
     if (key === 'macd_rel') return macdRel(s);
@@ -1398,6 +1404,236 @@
     return bits.slice(0, 3).join(' + ');
   }
 
+  /* ---------------------------------------------------------------- 투자 우선순위
+     종목 발굴 목록의 '1위부터' 순위를 정하는 종합 점수(0~100).
+     축과 비중: 차트·타이밍 35% · 목표가 여력·컨센서스 25% · 수급·거래량 20% · 실적·밸류에이션 20%.
+     값이 없는 축(ETF의 목표가·재무, 미국 종목의 외국인·기관 수급 등)은 그 비중을 빼고
+     남은 비중으로 100점 만점 환산한다. 매도 신호 종목은 감점해 1~3위에 올라오지 않게 한다. */
+
+  var PRIORITY_W = { chart: 0.35, target: 0.25, supply: 0.20, funda: 0.20 };
+  var PRIORITY_ORDER = ['chart', 'target', 'supply', 'funda'];
+
+  function clampNum(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function numOrNull(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
+  // 5대 기법(이동평균·볼린저·MACD·RSI·일목)의 매수/중립/매도 개수
+  function techCounts(s) {
+    var t = s.techniques || {}, c = { buy: 0, neutral: 0, sell: 0 };
+    ['ma', 'bb', 'macd', 'rsi', 'ichimoku'].forEach(function (k) {
+      var b = (t[k] || {}).bias;
+      if (b === 'buy') c.buy++;
+      else if (b === 'sell') c.sell++;
+      else if (b) c.neutral++;
+    });
+    return c;
+  }
+
+  // ① 차트·타이밍: 4축 정밀 점수 + 5대 기법 신호(매수 가산·매도 감점) + 최근 교차·다이버전스 패턴
+  function priorityChart(s) {
+    var p = s.precision || {};
+    var base = (typeof p.score === 'number') ? p.score : (screenGrade(s) - 3) * 12;
+    var c = techCounts(s);
+    var adj = (c.buy - c.sell) * 5;
+    var pat = 0;
+    (p.patterns || []).forEach(function (pt) {
+      var ago = pt.ago;
+      if (ago !== null && ago !== undefined && ago > 10) return;
+      var w = numOrNull(pt.weight) || 1;
+      pat += (pt.dir === 'up' ? 1 : (pt.dir === 'down' ? -1 : 0)) * w * 3;
+    });
+    pat = clampNum(pat, -9, 9);
+    return { score: clampNum(50 + base * 0.45 + adj + pat, 0, 100), base: base, buy: c.buy, sell: c.sell };
+  }
+
+  // ② 목표가 여력·컨센서스: 증권가 목표주가까지의 상승여력 65% + 투자의견 35%
+  function priorityTarget(s) {
+    var up = targetUpside(s);
+    var op = numOrNull((s.consensus || {}).opinion);
+    var t = 0, w = 0;
+    if (up !== null) { t += clampNum(50 + up * 0.6, 0, 100) * 0.65; w += 0.65; }
+    if (op !== null) { t += clampNum((op - 3) / 1.5 * 100, 0, 100) * 0.35; w += 0.35; }
+    if (!w) return null;
+    return { score: t / w, upside: up, opinion: op };
+  }
+
+  // ③ 수급·거래량: 외국인+기관 순매수 55% + OBV 흐름 25% + 거래량 배수 20%
+  function prioritySupply(s) {
+    var sp = s.supply || {};
+    var f = numOrNull(sp.foreign), i = numOrNull(sp.institution);
+    var obv = ((s.precision || {}).indicators || {}).obv || {};
+    var vr = numOrNull(s.volume_ratio);
+    var t = 0, w = 0, net = null, both = false;
+    if (f !== null || i !== null) {
+      net = (f || 0) + (i || 0);
+      var sc;
+      if (f !== null && i !== null) {
+        both = f > 0 && i > 0;
+        sc = both ? 95 : (f > 0 || i > 0 ? 68 : (f < 0 && i < 0 ? 18 : 34));
+      } else {
+        sc = (f !== null ? f : i) > 0 ? 78 : 26;
+      }
+      t += sc * 0.55; w += 0.55;
+    }
+    if (obv.state) {
+      var st = String(obv.state);
+      t += (st.indexOf('상승') >= 0 ? 80 : (st.indexOf('하락') >= 0 ? 24 : 50)) * 0.25; w += 0.25;
+    }
+    if (vr !== null) { t += clampNum(35 + vr * 30, 0, 100) * 0.20; w += 0.20; }
+    if (!w) return null;
+    return { score: t / w, net: net, both: both, obv: obv.state || null, volRatio: vr };
+  }
+
+  // ④ 실적·밸류에이션: 매출 성장률 30% + 영업이익률 25% + ROE 25% + PER·PBR 20%
+  function fundaInputs(s) {
+    var rep = companyByCode(s.code) || {};
+    var earn = rep.earnings || {};
+    var ann = earn.annual_yoy || {};
+    var yoy = numOrNull(s.yoy_revenue);
+    if (yoy === null) yoy = numOrNull(earn.revenue_yoy);
+    if (yoy === null) yoy = numOrNull(ann.revenue_yoy);
+    var opm = numOrNull(s.op_margin);
+    if (opm === null) opm = numOrNull(earn.op_margin);
+    var roe = numOrNull(s.roe);
+    if (roe === null) roe = numOrNull(rep.roe);
+    return { yoy: yoy, opm: opm, roe: roe, per: numOrNull(s.per), pbr: numOrNull(s.pbr) };
+  }
+
+  function perScore(per) {
+    if (per === null || per <= 0) return null;
+    if (per <= 8) return 92;
+    if (per <= 12) return 82;
+    if (per <= 18) return 70;
+    if (per <= 25) return 58;
+    if (per <= 40) return 42;
+    return 26;
+  }
+  function pbrScore(pbr) {
+    if (pbr === null || pbr <= 0) return null;
+    if (pbr <= 0.7) return 92;
+    if (pbr <= 1.2) return 80;
+    if (pbr <= 2.0) return 66;
+    if (pbr <= 4.0) return 50;
+    if (pbr <= 8.0) return 35;
+    return 22;
+  }
+
+  function priorityFunda(s) {
+    var f = fundaInputs(s);
+    var ps = perScore(f.per), bs = pbrScore(f.pbr);
+    var val = null;
+    if (ps !== null && bs !== null) val = ps * 0.5 + bs * 0.5;
+    else if (ps !== null) val = ps;
+    else if (bs !== null) val = bs;
+    var t = 0, w = 0;
+    if (f.yoy !== null) { t += clampNum(50 + f.yoy * 1.2, 0, 100) * 0.30; w += 0.30; }
+    if (f.opm !== null) { t += clampNum(38 + f.opm * 1.6, 0, 100) * 0.25; w += 0.25; }
+    if (f.roe !== null) { t += clampNum(35 + f.roe * 3.2, 0, 100) * 0.25; w += 0.25; }
+    if (val !== null) { t += val * 0.20; w += 0.20; }
+    if (!w) return null;
+    return { score: t / w, inputs: f, valuation: val };
+  }
+
+  // 종합 점수 — 가용한 축의 비중 합으로 나눠 100점 만점 환산
+  function priorityOf(s) {
+    var pillar = {
+      chart: priorityChart(s),
+      target: priorityTarget(s),
+      supply: prioritySupply(s),
+      funda: priorityFunda(s)
+    };
+    var t = 0, w = 0;
+    PRIORITY_ORDER.forEach(function (k) {
+      if (!pillar[k]) return;
+      t += pillar[k].score * PRIORITY_W[k];
+      w += PRIORITY_W[k];
+    });
+    var raw = w ? t / w : 50;
+    var kind = screenKind(s);
+    var value = raw, penalty = false;
+    if (kind === 'sell') {
+      // 매도 신호는 점수 상한을 두어, 사기 좋은 종목보다 항상 아래에 놓이게 한다.
+      // (상한 안에서는 원래 점수 순서를 유지해 동점으로 뭉치지 않게 한다.)
+      value = Math.min(raw * 0.8, 45 + (raw / 100) * 1.4);
+      penalty = true;
+    }
+    return {
+      value: Math.round(value * 10) / 10,
+      raw: Math.round(raw * 10) / 10,
+      kind: kind, covered: Math.round(w * 100) / 100, penalty: penalty,
+      pillar: pillar, rank: 0
+    };
+  }
+
+  // 선정 핵심 이유 — 점수에 가장 크게 기여한 축에서 쉬운 말로 1~2가지를 고른다.
+  function priorityReason(s, pr) {
+    var c = pr.pillar.chart, tg = pr.pillar.target, sp = pr.pillar.supply, fd = pr.pillar.funda;
+    var cand = [];
+    if (c && c.buy > c.sell) cand.push({ w: PRIORITY_W.chart * c.score, t: '차트 매수 신호 ' + c.buy + '개(5개 중)' });
+    if (tg && tg.upside !== null && tg.upside >= 15) cand.push({ w: PRIORITY_W.target * tg.score, t: '목표가까지 ' + (tg.upside > 0 ? '+' : '') + Math.round(tg.upside) + '% 여력' });
+    if (sp && sp.both) cand.push({ w: PRIORITY_W.supply * sp.score, t: '외국인·기관 동반 순매수' });
+    else if (sp && sp.net !== null && sp.net > 0) cand.push({ w: PRIORITY_W.supply * sp.score, t: '외국인·기관 순매수' });
+    if (fd && fd.inputs.yoy !== null && fd.inputs.yoy >= 15) cand.push({ w: PRIORITY_W.funda * fd.score, t: '매출 ' + (fd.inputs.yoy > 0 ? '+' : '') + Math.round(fd.inputs.yoy) + '% 성장' });
+    if (fd && fd.inputs.per !== null && fd.inputs.per > 0 && fd.inputs.per <= 12) cand.push({ w: PRIORITY_W.funda * fd.score, t: 'PER ' + fmt(fd.inputs.per, 1) + '배로 저렴' });
+    if (fd && fd.inputs.roe !== null && fd.inputs.roe >= 15) cand.push({ w: PRIORITY_W.funda * fd.score, t: 'ROE ' + fmt(fd.inputs.roe, 1) + '% 수익성' });
+    cand.sort(function (a, b) { return b.w - a.w; });
+    var out = cand.slice(0, 2).map(function (x) { return x.t; });
+    if (!out.length) {
+      out.push(pr.kind === 'sell' ? '차트 신호 매도 우위 — 추격보다 관망' : '차트·수급이 엇갈리는 중립 구간');
+    }
+    if (pr.kind === 'sell') out.unshift('차트 신호 매도 우위');
+    if (pr.covered < 0.6) out = out.slice(0, 1).concat('지표가 적어 차트 추세 중심으로 평가');
+    return out.slice(0, 2).join(' · ');
+  }
+
+  function rankCell(rank, score) {
+    var tip = (score === null || score === undefined) ? '' : ' title="투자 우선순위 ' + fmt(score, 1) + '점"';
+    if (!rank) return '<span class="rank-num"' + tip + '>—</span>';
+    if (rank <= 3) return '<span class="rank-badge r' + rank + '"' + tip + '>' + rank + '</span>';
+    return '<span class="rank-num"' + tip + '>' + rank + '</span>';
+  }
+
+  // 상단 '오늘의 투자 우선순위 TOP 3' — 현재 필터 결과의 1~3위
+  function priorityTopHtml(ranked) {
+    var top = ranked.slice(0, 3);
+    if (!top.length) return '';
+    var medals = ['🥇 1위', '🥈 2위', '🥉 3위'];
+    var cards = top.map(function (s, i) {
+      var pr = (STATE.pmap || {})[String(s.code)] || priorityOf(s);
+      return '<article class="pt-card r' + (i + 1) + '">' +
+        '<div class="pt-top"><span class="pt-badge">' + medals[i] + '</span>' +
+        '<span class="pt-score" title="차트·목표가·수급·실적을 종합한 참고 점수(100점 만점)">' +
+        fmt(pr.value, 1) + '<i>점</i></span></div>' +
+        '<div class="pt-name" data-target="stock:' + s.code + '" role="button" tabindex="0">' + s.name +
+        (isEtfAsset(s) ? ' ' + etfBadge() : '') + '</div>' +
+        '<div class="pt-meta">' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
+        (s.sector ? ' · ' + s.sector : '') + '</div>' +
+        '<div class="pt-price"><b>' + fmtPrice(s.close, s.market === 'US' ? 'USD' : 'KRW') +
+        (s.market === 'US' ? '' : '원') + '</b>' +
+        '<span class="' + cls(s.change_pct) + '">' + arrow(s.change_pct) + ' ' + fmt(Math.abs(s.change_pct || 0), 2) + '%</span>' +
+        '<span class="pt-sig">' + triPill(pr.kind, null, 'sm') + '</span></div>' +
+        '<p class="pt-why">' + priorityReason(s, pr) + '</p>' +
+        '<div class="pt-acts"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
+        '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></div>' +
+        '</article>';
+    }).join('');
+    var sellN = top.filter(function (s) { return ((STATE.pmap || {})[String(s.code)] || {}).kind === 'sell'; }).length;
+    var warn = '';
+    if (sellN && sellN === top.length) {
+      warn = '<p class="pt-warn">지금 조건에는 매도 신호 종목만 있어요 — 순위는 이 조건 안의 상대 순위입니다.</p>';
+    } else if (sellN) {
+      warn = '<p class="pt-warn">매도 신호 종목이 ' + sellN + '개 섞여 있어요 — 매도 배지가 붙은 카드는 사기보다 지켜볼 때입니다.</p>';
+    }
+    return '<div class="priority-top">' +
+      '<div class="pt-head"><b>🏆 오늘의 투자 우선순위 TOP 3</b>' +
+      '<span class="hint">차트·목표가·수급·실적 종합 참고 순위 · 투자 권유 아님</span></div>' +
+      '<div class="pt-grid">' + cards + '</div>' + warn +
+      '</div>';
+  }
+
   function openCompany(name) {
     STATE.companyQuery = name;
     STATE.dart = null;
@@ -1416,7 +1652,7 @@
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
-    if (!STATE.sort) STATE.sort = { key: 'score', dir: -1 };
+    if (!STATE.sort) STATE.sort = { key: 'priority', dir: -1 };
     var all = STATE.data.stocks || [];
     var counts = allTags();
 
@@ -1463,19 +1699,35 @@
       return true;
     });
 
-    // 6) 정렬
-    var key = STATE.sort.key, dir = STATE.sort.dir;
-    stocks.sort(function (a, b) {
-      var av = screenValue(a, key), bv = screenValue(b, key);
-      if (typeof av === 'string' || typeof bv === 'string') {
-        return String(av || '').localeCompare(String(bv || ''), 'ko') * dir;
-      }
-      if (av === null || av === undefined) return 1;
-      if (bv === null || bv === undefined) return -1;
-      return (av - bv) * dir;
+    // 6) 투자 우선순위 점수 · 순위(필터된 목록 안에서 1위부터)
+    STATE.pmap = {};
+    stocks.forEach(function (s) { STATE.pmap[String(s.code)] = priorityOf(s); });
+    var ranked = stocks.slice().sort(function (a, b) {
+      var d = STATE.pmap[String(b.code)].value - STATE.pmap[String(a.code)].value;
+      if (d !== 0) return d;
+      var c = (numOrNull(b.market_cap) || 0) - (numOrNull(a.market_cap) || 0);
+      if (c !== 0) return c;
+      return String(a.name).localeCompare(String(b.name), 'ko');
     });
+    ranked.forEach(function (s, i) { STATE.pmap[String(s.code)].rank = i + 1; });
 
-    // 7) 요약
+    // 7) 정렬 — 기본은 투자 우선순위 순
+    var key = STATE.sort.key, dir = STATE.sort.dir;
+    if (key === 'priority') {
+      stocks = ranked;
+    } else {
+      stocks.sort(function (a, b) {
+        var av = screenValue(a, key), bv = screenValue(b, key);
+        if (typeof av === 'string' || typeof bv === 'string') {
+          return String(av || '').localeCompare(String(bv || ''), 'ko') * dir;
+        }
+        if (av === null || av === undefined) return 1;
+        if (bv === null || bv === undefined) return -1;
+        return (av - bv) * dir;
+      });
+    }
+
+    // 8) 요약
     var buyN = stocks.filter(function (s) { return screenGrade(s) >= 4; }).length;
     var neuN = stocks.filter(function (s) { return screenGrade(s) === 3; }).length;
     var sellN = stocks.filter(function (s) { return screenGrade(s) <= 2; }).length;
@@ -1501,7 +1753,10 @@
       '<p class="ss-sent">' + sent + '</p>' +
       '</div>';
 
-    var head = '<th class="fav-col">★</th>' + SCREEN_COLUMNS.map(function (c) {
+    var head = '<th class="fav-col">★</th>' +
+      '<th class="rank-col" data-sort="priority" title="투자 우선순위 순으로 정렬">순위' +
+      (STATE.sort.key === 'priority' ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>' +
+      SCREEN_COLUMNS.map(function (c) {
       var sortable = c.key !== 'reason' && c.key !== '__act';
       var ind = STATE.sort.key === c.key ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '';
       return '<th' + (sortable ? ' data-sort="' + c.key + '"' : '') + '>' + c.label + ind + '</th>';
@@ -1510,8 +1765,13 @@
     var rows = stocks.map(function (s) {
       var up = targetUpside(s);
       var kind = screenKind(s);
-      return '<tr class="' + (isFav(s.code) ? 'is-fav' : '') + '">' +
+      var pr = STATE.pmap[String(s.code)] || { rank: 0, value: 0 };
+      var rcls = [];
+      if (isFav(s.code)) rcls.push('is-fav');
+      if (pr.rank && pr.rank <= 3) rcls.push('is-top');
+      return '<tr' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
+        '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? ' ' + etfBadge() : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
@@ -1552,13 +1812,16 @@
       '<div class="chip-group"><span class="cg-label">기술적·가치 조건</span>' + chipHtml + '</div>' +
       '</div></details>' +
       sumHtml +
+      priorityTopHtml(ranked) +
       '<div class="scr-toolbar"><span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
       '<span class="hint">행의 ☆는 관심종목 저장 · 종목명이나 [차트]를 누르면 차트로 이동합니다.</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="13" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
+      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
-      '<div class="note">PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
+      '<div class="note">순위는 <b>차트·타이밍 35% · 목표가 여력 25% · 수급·거래량 20% · 실적·밸류 20%</b>를 종합한 참고 점수(100점 만점)입니다. ' +
+      '값이 없는 지표는 비중에서 빼고 환산하며, 매도 신호 종목은 감점해 상위에 올리지 않습니다. 투자 권유가 아닙니다.<br>' +
+      'PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
       '거래량배는 당일 거래량 ÷ 직전 20거래일 평균. 신호 배지는 4축 종합 점수(추세·모멘텀·변동성·수급) 기준이고, ' +
       '값이 없는 항목은 조건 판정에서 제외됩니다(추정치를 만들지 않음).</div>';
 
@@ -1603,7 +1866,7 @@
       b.addEventListener('click', function () {
         STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
         STATE.asset = 'ALL'; STATE.timing = 'ALL';
-        STATE.sort = { key: 'score', dir: -1 };
+        STATE.sort = { key: 'priority', dir: -1 };
         renderScreener();
       });
     });
@@ -3547,6 +3810,7 @@
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (json) {
         STATE.companies = json;
+        if (STATE.data) renderScreener();   // 실적·밸류 축이 채워졌으니 우선순위를 다시 계산
         if (STATE.tab === 'company') renderCompany();
         if (STATE.tab === 'portfolio') renderPortfolio();
       })

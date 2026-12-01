@@ -610,7 +610,7 @@ def _sec_filing_title(form: str, items: str, desc: str) -> str:
             labels.append(SEC_8K_ITEMS[code])
     if labels:
         return base + " · " + "·".join(labels[:2])
-    d = str(desc or "").strip()
+    d = re.sub(r"^FORM\s+", "", str(desc or "").strip(), flags=re.I)
     if d and d not in SEC_FORM_LABEL and d.upper() != form.upper():
         return base + " · " + d[:60]
     return base

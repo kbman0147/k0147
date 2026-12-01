@@ -3819,8 +3819,8 @@
       var tone = (con.opinion && con.opinion >= 3.5) ? 4 : (con.opinion && con.opinion < 2.5 ? 2 : 3);
       badges.push(usBadge(tone, '월가 ' + con.opinion_label));
     }
-    if (upside !== null && upside !== undefined) badges.push(usBadge(upside >= 15 ? 4 : (upside < 0 ? 2 : 3), '목표가 여력 ' + pct(upside, 0)));
-    if (e.revenue_yoy !== null && e.revenue_yoy !== undefined) badges.push(usBadge(e.revenue_yoy >= 10 ? 4 : (e.revenue_yoy < 0 ? 2 : 3), '매출 YoY ' + pct(e.revenue_yoy, 0)));
+    if (upside !== null && upside !== undefined) badges.push(usBadge(upside >= 15 ? 4 : (upside < 0 ? 2 : 3), '목표가 여력 ' + pct(upside, Math.abs(upside) < 10 ? 1 : 0)));
+    if (e.revenue_yoy !== null && e.revenue_yoy !== undefined) badges.push(usBadge(e.revenue_yoy >= 10 ? 4 : (e.revenue_yoy < 0 ? 2 : 3), '매출 YoY ' + pct(e.revenue_yoy, Math.abs(e.revenue_yoy) < 10 ? 1 : 0)));
     if (e.op_margin !== null && e.op_margin !== undefined) badges.push(usBadge(e.op_margin >= 20 ? 4 : 3, '영업이익률 ' + fmt(e.op_margin, 0) + '%'));
     if (c.roe !== null && c.roe !== undefined) badges.push(usBadge(c.roe >= 15 ? 4 : 3, 'ROE ' + fmt(c.roe, 0) + '%'));
     return '<div class="report-sec"><div class="block-title">한눈에 보는 기업분석 요약</div>' +

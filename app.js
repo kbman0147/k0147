@@ -1538,7 +1538,7 @@
         if (f.ratio === 78.6 || !inBand(f.price)) return;
         candleSeries.createPriceLine({
           price: f.price, color: 'rgba(160,180,220,.55)', lineWidth: 1, lineStyle: 2,
-          axisLabelVisible: true, title: 'FIB ' + f.ratio
+          axisLabelVisible: true, title: 'F' + f.ratio
         });
       });
     }

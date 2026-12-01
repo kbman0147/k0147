@@ -70,6 +70,8 @@ var document = {
     var scope = null;
     var m = sel.match(/^#([A-Za-z0-9_-]+)\s+(.+)$/);
     if (m && __els['#' + m[1]]) scope = __els['#' + m[1]]._html || '';
+    // 검색 추천 칩은 insertAdjacentHTML 로 보유종목 카드에 직접 들어가므로 카드 HTML 에서 판다.
+    if (!scope && sel.indexOf('#pfSuggest') === 0) scope = (__els['.pf-form-card'] || {})._html || '';
     if (scope === null) scope = (__els['#screenBody'] || {})._html || '';
     return parseEls(sel, scope);
   },
@@ -104,6 +106,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfcode]') attr = 'data-pfcode';
   else if (sel === '[data-earn]') attr = 'data-earn';
   else if (sel === '[data-earnchart]') attr = 'data-earnchart';
+  else if (sel === '[data-pfcode]' || sel === '#pfSuggest [data-pfcode]') attr = 'data-pfcode';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
     while ((m = re.exec(html))) { e = makeEl(sel + ':' + m[1]); e.setAttribute(attr, m[1]); out.push(e); }
@@ -230,6 +233,82 @@ try {
     out.pf.chartJump = (__els['#chartBody']._html || '').indexOf('pane-label') >= 0;
   }
 } catch (e) { out.errors.push('portfolio: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- ETF: 검색 · 보유종목 추가 · 평가/타이밍 · 차트 그룹 · 실적 표기 ----
+out.etf = {};
+try {
+  var pfTab3 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTab3 && pfTab3._h && pfTab3._h.click) pfTab3._h.click();
+
+  // 1) 국내 ETF 검색 → 추천 칩(ETF 배지)
+  var qe = __els['#pfQuery'];
+  qe.value = 'KODEX 200';
+  if (qe._h && qe._h.input) qe._h.input();
+  var chipsK = __parsed['#pfSuggest [data-pfcode]'] || [];
+  var cardHtml = (__els['.pf-form-card'] || {})._html || '';
+  out.etf.searchKodex = {
+    chips: chipsK.map(function(c){ return c.getAttribute('data-pfcode'); }),
+    badge: cardHtml.indexOf('etf-badge') >= 0
+  };
+
+  // 2) 미국 ETF 검색 → SPY 추천
+  var qs = __els['#pfQuery'];
+  qs.value = 'SPY';
+  if (qs._h && qs._h.input) qs._h.input();
+  var chipsS = __parsed['#pfSuggest [data-pfcode]'] || [];
+  out.etf.searchSpy = chipsS.map(function(c){ return c.getAttribute('data-pfcode'); });
+
+  // 3) 차트가 수록된 ETF(TIGER 미국S&P500)를 보유종목에 추가
+  var qt = __els['#pfQuery'];
+  qt.value = 'TIGER 미국S&P500';
+  if (qt._h && qt._h.input) qt._h.input();
+  var chipT = (__parsed['#pfSuggest [data-pfcode]'] || []).filter(function(c){ return c.getAttribute('data-pfcode') === '360750'; })[0];
+  out.etf.debugTiger = { chips: (__parsed['#pfSuggest [data-pfcode]'] || []).map(function(c){ return c.getAttribute('data-pfcode'); }),
+                         has360750: !!chipT, hasHandler: !!(chipT && chipT._h && chipT._h.click) };
+  if (chipT && chipT._h && chipT._h.click) chipT._h.click();
+  out.etf.debugChosen = ((__els['.pf-form-card'] || {})._html || '').match(/id="pfQuery"[^>]*value="([^"]*)"/)
+    ? (__els['.pf-form-card']._html || '').match(/id="pfQuery"[^>]*value="([^"]*)"/)[1] : null;
+  __els['#pfAvg'] = __els['#pfAvg'] || document.querySelector('#pfAvg');
+  __els['#pfQty'] = __els['#pfQty'] || document.querySelector('#pfQty');
+  __els['#pfAvg'].value = '23000';
+  __els['#pfQty'].value = '50';
+  var saveBtn = __els['#pfSave'];
+  if (saveBtn._h && saveBtn._h.click) saveBtn._h.click();
+  var etfHtml = (__els['#portfolioBody'] || {})._html || '';
+  out.etf.added = etfHtml.indexOf('TIGER 미국S&P500') >= 0;
+  out.etf.msg = (etfHtml.match(/class="hint pf-msg">([^<]*)</) || [])[1] || null;
+  out.etf.saved = localStorage.getItem('si-portfolio');
+  out.etf.badgeRows = (etfHtml.match(/etf-badge/g) || []).length;
+  out.etf.noChartNote = etfHtml.indexOf('상세 차트 미수록 ETF') >= 0;
+  out.etf.noEarn = etfHtml.indexOf('ETF (실적 해당 없음)') >= 0;
+  out.etf.sampleEtfValuation = etfHtml.indexOf('KODEX 200TR') >= 0;
+  out.etf.etfTimingCards = (etfHtml.match(/pf-timing tone-/g) || []).length;
+  out.etf.htmlHasBad = /\bundefined\b|\bNaN\b/.test(etfHtml);
+
+  // 4) 차트 탭: ETF 그룹 + ETF 기본정보(NAV 등)
+  var chTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'chart'; })[0];
+  if (chTab && chTab._h && chTab._h.click) chTab._h.click();
+  var chHtml = (__els['#chartBody'] || {})._html || '';
+  out.etf.chartGroups = {
+    kr: chHtml.indexOf('국내 ETF') >= 0,
+    us: chHtml.indexOf('미국 ETF') >= 0,
+    hasKodex: chHtml.indexOf('value="stock:069500"') >= 0,
+    hasSpy: chHtml.indexOf('value="stock:SPY"') >= 0
+  };
+  var selEtf = __els['#symbolSelect'];
+  if (selEtf && selEtf._h && selEtf._h.change) {
+    selEtf.value = 'stock:069500';
+    try { selEtf._h.change(); } catch(e) { out.errors.push('etf select: ' + e); }
+    var eHtml = (__els['#chartBody'] || {})._html || '';
+    var pane = eHtml.match(/<div class="pane-label"><span>([^<]*)</);
+    out.etf.chart = {
+      pane: pane ? pane[1] : null,
+      fundamentalEtf: eHtml.indexOf('ETF (기업 실적 없음)') >= 0,
+      nav: eHtml.indexOf('NAV') >= 0,
+      perf: eHtml.indexOf('402040') < 0
+    };
+  }
+} catch (e) { out.errors.push('etf: ' + (e && e.stack ? e.stack : e)); }
 
 // 스크리너 상호작용: 필터 칩 클릭 → 행 수, 정렬 클릭 → 첫 행
 function rowCount(html) { var m = html.match(/<tr[ >]/g) || []; return Math.max(0, m.length - 1); }
@@ -492,6 +571,23 @@ fetch = function(){ return {
         ("보유종목 삭제", (res.get("pf") or {}).get("afterDelete", 9) < (res.get("pf") or {}).get("rows", 0)),
         ("보유종목→차트 이동", bool((res.get("pf") or {}).get("chartJump"))),
     ]
+    etf = (res.get("etf") or {})
+    checks += [
+        ("ETF 검색(KODEX 200) 추천", '069500' in (etf.get("searchKodex") or {}).get("chips", [])),
+        ("ETF 검색 추천에 ETF 배지", bool((etf.get("searchKodex") or {}).get("badge"))),
+        ("ETF 검색(SPY) 추천", 'SPY' in (etf.get("searchSpy") or [])),
+        ("ETF 보유종목 추가", bool(etf.get("added"))),
+        ("보유종목 ETF 배지", (etf.get("badgeRows") or 0) >= 2),
+        ("ETF 목록 시세 평가(278530)", bool(etf.get("sampleEtfValuation"))),
+        ("상세 차트 미수록 ETF 표시", bool(etf.get("noChartNote"))),
+        ("ETF 실적 해당 없음 표기", bool(etf.get("noEarn"))),
+        ("ETF 타이밍 카드", (etf.get("etfTimingCards") or 0) >= 3),
+        ("차트 탭 국내 ETF 그룹", bool((etf.get("chartGroups") or {}).get("kr")) and bool((etf.get("chartGroups") or {}).get("hasKodex"))),
+        ("차트 탭 미국 ETF 그룹", bool((etf.get("chartGroups") or {}).get("us")) and bool((etf.get("chartGroups") or {}).get("hasSpy"))),
+        ("ETF 차트 기본정보(NAV·실적 없음)", bool((etf.get("chart") or {}).get("fundamentalEtf")) and bool((etf.get("chart") or {}).get("nav"))),
+        ("ETF 차트 패널", "KODEX 200" in str((etf.get("chart") or {}).get("pane"))),
+        ("ETF 화면에 undefined/NaN 없음", not bool(etf.get("htmlHasBad"))),
+    ]
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -506,6 +602,12 @@ fetch = function(){ return {
     print("\n== 상호작용 ==")
     inter = res.get("inter") or {}
     for k, v in inter.items():
+        print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    print("\n== ETF ==")
+    for k, v in (res.get("etf") or {}).items():
+        if k in ("saved", "msg"):
+            continue
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
     if inter.get("filter"):
         f = inter["filter"]

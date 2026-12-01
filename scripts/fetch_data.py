@@ -13,6 +13,7 @@
 3) NAVER 주식 모바일 API           : 국내 지수·종목 시세, 국내 종목 PER/PBR/배당수익률,
                                      투자자별(개인/외국인/기관) 순매수, 프로그램 매매, 선물 수급,
                                      상장법인 목록(KOSPI·KOSDAQ)·업종 분류
+   NAVER ETF 목록 API              : 국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금
 4) NAVER 증시자금동향(신형)         : 고객예탁금·신용잔고(신용거래융자) 일별 잔고
 5) NAVER 일봉(siseJson)            : 코스피·코스닥 일봉 OHLCV — Yahoo 가 시·고·저를 비울 때 보완
 6) 한국은행 ECOS OpenAPI           : M2 통화량(평잔, 원계열) 월별
@@ -147,6 +148,80 @@ STOCKS: Sequence[Dict[str, str]] = (
     {"code": "NFLX", "ticker": "NFLX", "name": "Netflix", "market": "US", "sector": "미디어"},
     {"code": "JPM", "ticker": "JPM", "name": "JPMorgan Chase", "market": "US", "sector": "금융"},
 )
+
+# 주요 ETF 상세 수록 대상 — 보유종목·차트에서 일반 종목과 똑같이 4축 정밀 차트·지지/저항·피보나치·
+# 매수/매도 타이밍까지 계산한다. ETF 는 기업 실적이 없으므로 PER/PBR/매출/영업이익 등 밸류에이션
+# 항목은 수집·추정하지 않고 비워 둔다(asset_type = 'ETF').
+#   · 국내: 설정액(AUM)·거래대금 상위이면서 국내지수·레버리지/인버스·해외지수·테마·금리형을 고루 포함(15종)
+#   · 미국: 한국 개인투자자가 가장 많이 찾는 대표 ETF(6종)
+ETFS: Sequence[Dict[str, Any]] = (
+    {"code": "069500", "ticker": "069500.KS", "name": "KODEX 200", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 국내지수", "asset_type": "ETF"},
+    {"code": "102110", "ticker": "102110.KS", "name": "TIGER 200", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 국내지수", "asset_type": "ETF"},
+    {"code": "229200", "ticker": "229200.KS", "name": "KODEX 코스닥150", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 국내지수", "asset_type": "ETF"},
+    {"code": "122630", "ticker": "122630.KS", "name": "KODEX 레버리지", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 레버리지", "asset_type": "ETF"},
+    {"code": "233740", "ticker": "233740.KS", "name": "KODEX 코스닥150레버리지", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 레버리지", "asset_type": "ETF"},
+    {"code": "252670", "ticker": "252670.KS", "name": "KODEX 200선물인버스2X", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 인버스", "asset_type": "ETF"},
+    {"code": "360750", "ticker": "360750.KS", "name": "TIGER 미국S&P500", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 해외지수", "asset_type": "ETF"},
+    {"code": "379800", "ticker": "379800.KS", "name": "KODEX 미국S&P500", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 해외지수", "asset_type": "ETF"},
+    {"code": "133690", "ticker": "133690.KS", "name": "TIGER 미국나스닥100", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 해외지수", "asset_type": "ETF"},
+    {"code": "379810", "ticker": "379810.KS", "name": "KODEX 미국나스닥100", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 해외지수", "asset_type": "ETF"},
+    {"code": "458730", "ticker": "458730.KS", "name": "TIGER 미국배당다우존스", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 해외배당", "asset_type": "ETF"},
+    {"code": "396500", "ticker": "396500.KS", "name": "TIGER 반도체TOP10", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 테마(반도체)", "asset_type": "ETF"},
+    {"code": "091160", "ticker": "091160.KS", "name": "KODEX 반도체", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 테마(반도체)", "asset_type": "ETF"},
+    {"code": "488770", "ticker": "488770.KS", "name": "KODEX 머니마켓액티브", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 금리(MMF)", "asset_type": "ETF"},
+    {"code": "459580", "ticker": "459580.KS", "name": "KODEX CD금리액티브(합성)", "market": "KR", "krx": "KOSPI",
+     "sector": "ETF · 금리(CD)", "asset_type": "ETF"},
+    {"code": "SPY", "ticker": "SPY", "name": "SPDR S&P 500 (SPY)", "market": "US",
+     "sector": "ETF · 미국지수", "asset_type": "ETF",
+     "keywords": ["SPY", "SPDR", "S&P500", "스파이", "미국S&P500"]},
+    {"code": "QQQ", "ticker": "QQQ", "name": "Invesco QQQ (QQQ)", "market": "US",
+     "sector": "ETF · 미국지수", "asset_type": "ETF",
+     "keywords": ["QQQ", "Invesco", "나스닥100", "큐큐큐"]},
+    {"code": "VOO", "ticker": "VOO", "name": "Vanguard S&P 500 (VOO)", "market": "US",
+     "sector": "ETF · 미국지수", "asset_type": "ETF",
+     "keywords": ["VOO", "Vanguard", "S&P500", "뱅가드"]},
+    {"code": "SCHD", "ticker": "SCHD", "name": "Schwab US Dividend (SCHD)", "market": "US",
+     "sector": "ETF · 미국배당", "asset_type": "ETF",
+     "keywords": ["SCHD", "Schwab", "배당", "슈드"]},
+    {"code": "TLT", "ticker": "TLT", "name": "iShares 20+ Treasury (TLT)", "market": "US",
+     "sector": "ETF · 미국채권", "asset_type": "ETF",
+     "keywords": ["TLT", "iShares", "미국채", "장기채"]},
+    {"code": "SMH", "ticker": "SMH", "name": "VanEck Semiconductor (SMH)", "market": "US",
+     "sector": "ETF · 미국반도체", "asset_type": "ETF",
+     "keywords": ["SMH", "VanEck", "반도체", "필라델피아"]},
+)
+
+# 상세 수록 대상 전체(주식 + ETF). ETF 는 asset_type 으로 구분한다.
+UNIVERSE: Sequence[Dict[str, Any]] = tuple(STOCKS) + tuple(ETFS)
+
+# NAVER ETF 목록 API — 국내 상장 ETF 전체(종목코드·종목명·현재가·등락률·NAV·설정액·거래대금).
+# 응답이 EUC-KR 이라 http_get 으로 받아 euc-kr 로 디코딩한다.
+ETF_LIST_URL = "https://finance.naver.com/api/sise/etfItemList.nhn"
+
+# NAVER ETF 탭 구분(etfTabCode) → 화면 분류명. 목록의 탭 번호를 그대로 옮긴 것이며,
+# 네이버가 탭 구성을 바꾸면 이름만 달라질 뿐 수집 값에는 영향이 없다.
+ETF_TAB_LABEL = {1: "국내지수", 2: "업종·테마", 3: "레버리지·인버스", 4: "해외", 5: "원자재",
+                 6: "채권·금리", 7: "자산배분(혼합)"}
+
+# ETF 브랜드 한글 표기(검색용). 운용사 영문 브랜드를 한글로 쳐도 찾을 수 있게 한다.
+ETF_BRAND_ALIAS = (("KODEX", "코덱스"), ("TIGER", "타이거"), ("ARIRANG", "아리랑"), ("KBSTAR", "KB스타"),
+                   ("HANARO", "하나로"), ("RISE", "라이즈"), ("PLUS", "플러스"), ("ACE", "에이스"),
+                   ("SOL", "솔"), ("TIMEFOLIO", "타임폴리오"), ("KTOP", "케이탑"), ("WOORI", "우리"),
+                   ("MIDAS", "마이다스"), ("HEROZ", "히어로즈"), ("MIGHTY", "마이티"), ("파워", "POWER"))
 
 # 주요국 국채금리(시장 호가 — CNBC quote/Tradeweb)
 BOND_YIELDS: Sequence[Dict[str, str]] = (
@@ -2489,6 +2564,97 @@ def collect_krx_list(path: str, refresh: bool = False) -> Dict[str, Any]:
     }
 
 
+def _etf_keywords(name: str, extra: Optional[Sequence[str]] = None) -> List[str]:
+    """ETF 검색용 키워드 — 종목명·공백 제거명·브랜드 한글/영문 상호 표기를 함께 담는다."""
+    keys: List[str] = []
+
+    def add(v: Any) -> None:
+        v = str(v or "").strip()
+        if v and v not in keys:
+            keys.append(v)
+
+    add(name)
+    add(name.replace(" ", ""))
+    for en, ko in ETF_BRAND_ALIAS:
+        if en in name:
+            add(name.replace(en, ko))
+            add(name.replace(en, ko).replace(" ", ""))
+        if ko in name:
+            add(name.replace(ko, en))
+    for v in extra or ():
+        add(v)
+        add(str(v).replace(" ", ""))
+    return keys
+
+
+def collect_etf_list() -> Dict[str, Any]:
+    """국내 상장 ETF 전체 목록(네이버 증권 ETF 목록 API).
+
+    종목코드·종목명·현재가·등락률·NAV·설정액(순자산)·거래대금·3개월 수익률을 담은 검색·평가용 색인이다.
+    상세 일봉·4축 차트는 이 목록이 아니라 collect_stocks() 의 ETF 상세 수록 대상(ETFS)에 들어간다.
+    """
+    raw = http_get(ETF_LIST_URL, timeout=25, retries=3,
+                   headers={"User-Agent": USER_AGENT, "Referer": "https://finance.naver.com/"})
+    if not raw:
+        warn("ETF 목록 수집 실패 — 네이버 증권 ETF 목록 API")
+        return {"generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                "counts": {"total": 0}, "note": "ETF 목록을 수집하지 못했습니다.",
+                "sources": [{"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 목록·시세"}],
+                "items": []}
+    try:
+        payload = json.loads(raw.decode("euc-kr", "replace"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        warn(f"ETF 목록 응답 해석 실패 — {e}")
+        payload = None
+    rows = ((payload or {}).get("result") or {}).get("etfItemList") or []
+
+    items: List[Dict[str, Any]] = []
+    for r in rows:
+        code = str(r.get("itemcode") or "").strip()
+        name = str(r.get("itemname") or "").strip()
+        if not code or not name:
+            continue
+        price = num(r.get("nowVal"))
+        change = num(r.get("changeVal"))
+        nav = num(r.get("nav"))
+        aum = num(r.get("marketSum"))          # 단위: 억원
+        value = num(r.get("amonut"))           # 단위: 백만원(거래대금)
+        tab = r.get("etfTabCode")
+        items.append({
+            "code": code, "name": name, "asset_type": "ETF", "market": "KR",
+            "category": ETF_TAB_LABEL.get(tab, None),
+            "price": price,
+            "change": change,
+            "change_pct": num(r.get("changeRate")),
+            "nav": nav,
+            "deviation_pct": pct(price, nav),
+            "aum_krw": int(aum * 1e8) if aum is not None else None,
+            "value_krw": int(value * 1e6) if value is not None else None,
+            "volume": num(r.get("quant")),
+            "return_3m": num(r.get("threeMonthEarnRate")),
+            "keywords": _etf_keywords(name),
+        })
+    if not items:
+        warn("ETF 목록이 비었습니다 — 네이버 증권 ETF 목록 API 응답")
+    # 설정액 큰 순서(목록 API 순서와 같지만, 혹시 섞여 와도 같게 정렬)
+    items.sort(key=lambda x: (-(x.get("aum_krw") or 0), x["code"]))
+    covered = sum(1 for i in items if i.get("nav"))
+    return {
+        "generated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "counts": {"total": len(items), "with_nav": covered,
+                   "detail_charted": len(ETFS)},
+        "note": ("국내 상장 ETF 전체 목록입니다. 현재가·등락률·NAV·설정액·거래대금은 수집 시점(네이버 증권) "
+                 "스냅샷이라 실시간이 아니고, NAV·괴리율·3개월 수익률이 비어 있는 항목은 원천에 값이 없는 것입니다"
+                 "(추정치를 만들지 않음). 상세 일봉·4축 차트·매수/매도 타이밍은 이 목록이 아니라 "
+                 "market_data.json 의 stocks 중 asset_type=ETF 항목에 들어 있습니다."),
+        "sources": [
+            {"name": "NAVER 증권 ETF 목록 API(etfItemList)",
+             "use": "국내 상장 ETF 종목코드·종목명·현재가·등락률·NAV·설정액·거래대금·3개월 수익률"},
+        ],
+        "items": items,
+    }
+
+
 def liquidity_temperature(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """수집된 지표로만 계산하는 유동성 온도(참고용)."""
     by = {i["key"]: i for i in items}
@@ -2686,7 +2852,8 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 PRE: Dict[str, Dict[str, Any]] = {"charts": {}, "chart_alt": {}, "naver": {}, "finance": {},
-                                 "disclosure": {}, "dart": {}}
+                                 "disclosure": {}, "dart": {},
+                                 "etf": {}}   # etf: 국내 ETF 목록(code→행)
 
 
 def prefetch_all() -> None:
@@ -2704,50 +2871,113 @@ def prefetch_all() -> None:
                 alt, ch = alt_ticker, alt_ch
         return spec["code"], ch, alt
 
-    def naver_job(spec: Dict[str, str]):
-        return spec["code"], (naver_stock(spec["code"]) if spec["market"] == "KR" else None)
+    def is_etf(spec: Dict[str, Any]) -> bool:
+        return (spec.get("asset_type") or "STOCK") == "ETF"
 
-    def finance_job(spec: Dict[str, str]):
-        if spec["market"] != "KR":
+    def naver_job(spec: Dict[str, Any]):
+        # ETF 는 기업 실적·밸류에이션이 없으므로 종목 시세 API 를 부르지 않는다(ETF 목록의 현재가를 쓴다).
+        return spec["code"], (naver_stock(spec["code"])
+                              if spec["market"] == "KR" and not is_etf(spec) else None)
+
+    def finance_job(spec: Dict[str, Any]):
+        if spec["market"] != "KR" or is_etf(spec):
             return spec["code"], (None, None)
         return spec["code"], (naver_finance(spec["code"], "annual"),
                               naver_finance(spec["code"], "quarter"))
 
-    def misc_job(spec: Dict[str, str]):
-        if spec["market"] != "KR":
+    def misc_job(spec: Dict[str, Any]):
+        if spec["market"] != "KR" or is_etf(spec):
             return spec["code"], ([], {"biz_no": None, "corp_code": None})
         return spec["code"], (naver_disclosures(spec["code"], 5),
                               dart_biz_no(spec["name"] or "", spec["code"]))
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        for code, ch, alt in ex.map(chart_job, STOCKS):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+        for code, ch, alt in ex.map(chart_job, UNIVERSE):
             if ch:
                 PRE["charts"][code] = ch
             if alt:
                 PRE["chart_alt"][code] = alt
-        for code, nv in ex.map(naver_job, STOCKS):
+        for code, nv in ex.map(naver_job, UNIVERSE):
             if nv:
                 PRE["naver"][code] = nv
-        for code, pair in ex.map(finance_job, STOCKS):
+        for code, pair in ex.map(finance_job, UNIVERSE):
             PRE["finance"][code] = pair
-        for code, pair in ex.map(misc_job, STOCKS):
+        for code, pair in ex.map(misc_job, UNIVERSE):
             PRE["disclosure"][code], PRE["dart"][code] = pair
     log(f"사전 병렬 수집 완료 — 일봉 {len(PRE['charts'])} · 국내시세 {len(PRE['naver'])} · "
         f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))}")
 
 
+def _apply_etf_quote(row: Dict[str, Any], spec: Dict[str, Any],
+                     us_quotes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """ETF 현재가를 일봉 기반 지표(마지막 봉·스파크·이동평균 괴리·52주 고점 대비)에 반영한다.
+
+    국내 ETF 는 NAVER ETF 목록(현재가·등락률·NAV·설정액·거래대금), 미국 ETF 는 Yahoo quote 를 쓴다.
+    """
+    upd: Dict[str, Any] = {}
+    if spec["market"] == "KR":
+        etf = (PRE.get("etf") or {}).get(spec["code"]) or {}
+        for k in ("nav", "aum_krw", "value_krw", "return_3m", "deviation_pct", "category"):
+            upd[k] = etf.get(k)
+        quote = {"close": etf.get("price"), "change": etf.get("change"),
+                 "change_pct": etf.get("change_pct"), "volume": etf.get("volume")}
+        source = "NAVER ETF"
+    else:
+        q = us_quotes.get(spec["ticker"]) or {}
+        quote = {"close": rnd(q.get("regularMarketPrice")), "change": rnd(q.get("regularMarketChange")),
+                 "change_pct": rnd(q.get("regularMarketChangePercent"), 2),
+                 "volume": num(q.get("regularMarketVolume"))}
+        source = "Yahoo"
+
+    cur = quote.get("close")
+    if not cur:
+        return upd
+    if row.get("close") and abs(cur / row["close"] - 1) > 0.001:
+        row["close_source_note"] = (f"Yahoo 일봉 {row['close']:,.0f} / {source} 현재가 {cur:,.0f} — "
+                                    "표시·지표는 수집 시점 현재가 기준, 일봉 차트 마지막 봉은 현재가로 보정")
+    row["close"] = cur
+    if quote.get("change") is not None:
+        row["change"] = quote["change"]
+        row["prev_close"] = rnd(cur - quote["change"], 2)
+    if quote.get("change_pct") is not None:
+        row["change_pct"] = quote["change_pct"]
+    upd["quote_source"] = source
+
+    candles = row.get("candles") or {}
+    if candles.get("close"):
+        candles["close"][-1] = cur
+    if row.get("spark"):
+        row["spark"][-1] = cur
+    vol = quote.get("volume")
+    if vol and candles.get("volume"):
+        candles["volume"][-1] = round(vol)
+        if row.get("volume_avg20"):
+            row["volume_ratio"] = round(vol / row["volume_avg20"], 2)
+    if row.get("high52"):
+        row["from_high52_pct"] = pct(cur, row["high52"])
+    ma_pos = row.get("ma_position_pct") or {}
+    for k in ("ma5", "ma20", "ma60", "ma120"):
+        if (row.get("ma") or {}).get(k):
+            ma_pos[k] = pct(cur, row["ma"][k])
+    return upd
+
+
 def collect_stocks() -> List[Dict[str, Any]]:
-    us_symbols = [s["ticker"] for s in STOCKS if s["market"] == "US"]
+    us_symbols = [s["ticker"] for s in UNIVERSE if s["market"] == "US"]
     us_quotes = yahoo_quotes(us_symbols)
     if not us_quotes:
         warn("미국 종목 밸류에이션(PER/PBR/배당) 일괄 조회 실패")
 
     out: List[Dict[str, Any]] = []
-    for spec in STOCKS:
+    for spec in UNIVERSE:
+        asset_type = spec.get("asset_type") or "STOCK"
         row: Dict[str, Any] = {
             "code": spec["code"], "ticker": spec["ticker"], "name": spec["name"],
             "market": spec["market"], "krx": spec.get("krx"), "sector": spec.get("sector"),
+            "asset_type": asset_type,
         }
+        if spec.get("keywords"):
+            row["keywords"] = list(spec["keywords"])
 
         # 1) 가격·지표: Yahoo 일봉(사전 병렬 수집 결과)
         ch = PRE["charts"].get(spec["code"])
@@ -2783,8 +3013,13 @@ def collect_stocks() -> List[Dict[str, Any]]:
         row["asof"] = dt.datetime.fromtimestamp(
             ch["rows"][-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds")
 
-        # 2) 밸류에이션
-        if spec["market"] == "KR":
+        # 2) 시세·밸류에이션
+        if asset_type == "ETF":
+            # ETF 는 기업 실적이 없다 → PER/PBR/배당/컨센서스를 비우고 ETF 고유 정보를 싣다.
+            for k in ("per", "pbr", "div_yield", "eps", "bps", "dps", "foreign_ratio", "consensus"):
+                row[k] = None
+            row.update(_apply_etf_quote(row, spec, us_quotes))
+        elif spec["market"] == "KR":
             nv = PRE["naver"].get(spec["code"])
             if nv:
                 row["name"] = nv.get("name") or row["name"]
@@ -3036,9 +3271,14 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
 
 
 def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다."""
+    """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다.
+
+    ETF 는 기업이 아니므로 이 리포트에서 제외한다(자산 구성은 ETF 탭·차트에서 본다).
+    """
     reports: List[Dict[str, Any]] = []
     for s in stocks:
+        if (s.get("asset_type") or "STOCK") == "ETF":
+            continue
         code = s.get("code")
         kr = s.get("market") == "KR"
         rep: Dict[str, Any] = {
@@ -3220,6 +3460,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
     supply = collect_supply(prev_history)
+    etf_list = collect_etf_list()
+    PRE["etf"] = {i["code"]: i for i in etf_list.get("items") or []}
     prefetch_all()
     stocks = collect_stocks()
     companies = collect_companies(stocks)
@@ -3237,6 +3479,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표·주요 환율"},
                 {"name": "Yahoo Finance quote/v7 API", "use": "미국 종목 PER/PBR/배당수익률/시총"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
+                {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
                 {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
                 {"name": "NAVER 일봉(siseJson)", "use": "코스피·코스닥 일봉 OHLCV 보완"},
                 {"name": "한국은행 ECOS OpenAPI", "use": "M2 통화량(평잔, 원계열) 월별"},
@@ -3264,6 +3507,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "stocks": len(stocks),
                 "stocks_kr": sum(1 for s in stocks if s.get("market") == "KR"),
                 "stocks_us": sum(1 for s in stocks if s.get("market") == "US"),
+                "stocks_etf": sum(1 for s in stocks if (s.get("asset_type") or "STOCK") == "ETF"),
+                "etf_list": (etf_list.get("counts") or {}).get("total", 0),
                 "liquidity": len(liquidity["indicators"]),
                 "fx": len(fx["items"]),
                 "liquidity_kr": len(kr_liquidity["items"]),
@@ -3282,6 +3527,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "bonds": bonds,
         "supply": supply,
         "stocks": stocks,
+        "etf_list": etf_list,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
@@ -3299,13 +3545,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     with open(krx_path, "w", encoding="utf-8") as f:
         json.dump(krx, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
 
+    # ETF 목록은 따로 파일로도 남긴다. 시장 데이터 자동 갱신 위크플로가 커밋하는 것은 market_data.json 뿐이므로
+    # 화면은 market_data.json.etf_list 를 먼지저 읽고, 이 파일은 참고·재사용용이다.
+    etf_path = os.path.join(data_dir, "etf_list.json")
+    with open(etf_path, "w", encoding="utf-8") as f:
+        json.dump(etf_list, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+
     size = os.path.getsize(args.out)
     print(f"[fetch] 완료 {args.out} ({size/1024:.1f} KB) / {companies_path} "
           f"({os.path.getsize(companies_path)/1024:.1f} KB) / {krx_path} "
-          f"({os.path.getsize(krx_path)/1024:.1f} KB)")
-    print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} / 유동성 {len(liquidity['indicators'])}+"
-          f"{len(kr_liquidity['items'])} / 환율 {len(fx['items'])} / 국채금리 {len(bonds['items'])} / "
-          f"기업리포트 {len(companies['reports'])} / 상장법인 {krx.get('counts', {}).get('total', 0)} / "
+          f"({os.path.getsize(krx_path)/1024:.1f} KB) / {etf_path} "
+          f"({os.path.getsize(etf_path)/1024:.1f} KB)")
+    print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} (ETF {(etf_list.get('counts') or {}).get('detail_charted', 0)}종 상세) /"
+          f" 유동성 {len(liquidity['indicators'])} + {len(kr_liquidity['items'])} / 환율 {len(fx['items'])} / "
+          f"국채금리 {len(bonds['items'])} / 기업리포트 {len(companies['reports'])} / "
+          f"ETF목록 {(etf_list.get('counts') or {}).get('total', 0)} / "
+          f"상장법인 {krx.get('counts', {}).get('total', 0)} / "
           f"수급 기준일 {supply.get('bizdate')} (이력 {len(supply['history'])}일)")
     if WARNINGS:
         print(f"[fetch] 경고 {len(WARNINGS)}건:")

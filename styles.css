@@ -721,6 +721,18 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
   border-radius: 999px; padding: 0 6px; margin-left: 4px;
 }
+/* ETF 배지 — 보유종목·차트·실적 보드에서 일반 종목과 구분한다. */
+.etf-badge {
+  display: inline-block; font-size: 9.5px; font-weight: 700; vertical-align: 1px;
+  color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft); border-radius: 999px; padding: 0 6px; margin-left: 4px;
+  white-space: nowrap;
+}
+.suggest .etf-badge { margin-left: 2px; margin-right: 2px; }
+.pf-etf-note { display: block; font-size: 9.5px; color: var(--text-faint); margin-top: 3px; white-space: nowrap; }
+.pf-etf-note em { font-style: normal; }
+.pf-etf-tag { color: var(--warn); font-weight: 600; }
+.etf-noearn { font-size: 11px; color: var(--text-faint); white-space: nowrap; }
 .pf-timing-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .pf-timing {
   border: 1px solid var(--line); border-left: 3px solid var(--text-faint);

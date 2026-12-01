@@ -4840,10 +4840,11 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 if not p:
                     continue
                 ret = (p / pos["avg_price"] - 1) * 100
-                if ret >= cfg["tp"]:
+                # 임계값 경계(예: 정확히 -7.00%)에서 부동소수 오차로 놓치지 않게 아주 작은 여유를 둔다
+                if ret >= cfg["tp"] - 1e-9:
                     _paper_sell(team, pos, p, fx_rate, bd, f"익절 +{cfg['tp']:.0f}% 달성 ({ret:+.1f}%)")
                     facts.append(f"{cfg['name']} {pos['name']} 익절 {ret:+.1f}%")
-                elif ret <= -cfg["sl"]:
+                elif ret <= -cfg["sl"] + 1e-9:
                     _paper_sell(team, pos, p, fx_rate, bd, f"손절 -{cfg['sl']:.0f}% 이탈 ({ret:+.1f}%)")
                     facts.append(f"{cfg['name']} {pos['name']} 손절 {ret:+.1f}%")
             # 신규 매수
@@ -4852,6 +4853,9 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 free = min(free, cfg["day1"] - len(team["positions"]))
             if free > 0:
                 held = {p.get("code") for p in team["positions"]}
+                # 같은 날 판 종목은 그날 다시 사지 않는다(익절·손절 직후 되사기 방지)
+                held |= {t.get("code") for t in team["trades"]
+                         if t.get("side") == "sell" and t.get("date") == bd}
                 cands = _paper_candidates(key, stocks, held, c10map, primap)
                 def _strict(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     """팀 기준을 만족하는 후보(차트 점수 기준 + B팀은 우선순위 기준)."""

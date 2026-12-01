@@ -955,6 +955,20 @@ try {
   };
 } catch (e) { out.errors.push('nav: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 주소 해시 딥링크(#portfolio)로 바로 열기 ----
+out.hashlink = {};
+try {
+  location.hash = '#portfolio';
+  (__windowHandlers.hashchange || []).forEach(function(fn){ try { fn(); } catch(e) { out.errors.push('hashchange: ' + e); } });
+  out.hashlink = { hash: location.hash,
+                   portfolioShown: !((__els['#panel-portfolio'] || {}).hidden),
+                   chartHidden: !!((__els['#panel-chart'] || {}).hidden) };
+  location.hash = '#chart';
+  (__windowHandlers.hashchange || []).forEach(function(fn){ try { fn(); } catch(e) {} });
+  out.hashlink.chartShown = !((__els['#panel-chart'] || {}).hidden);
+  location.hash = '';
+} catch (e) { out.errors.push('hashlink: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 """
@@ -1238,6 +1252,9 @@ fetch = function(){ return {
             and bool((nv.get("back") or {}).get("chartHidden"))),
         ("뒤로 가기 → 직전 종목 복원", "NVIDIA" in str((nv.get("back") or {}).get("paneAfter"))),
         ("초기 히스토리 replaceState", res.get("navInitial") == "indices"),
+        ("주소 해시 딥링크 탭 전환", bool((res.get("hashlink") or {}).get("portfolioShown"))
+            and bool((res.get("hashlink") or {}).get("chartHidden"))
+            and bool((res.get("hashlink") or {}).get("chartShown"))),
     ]
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):

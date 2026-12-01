@@ -375,19 +375,30 @@
     if (!h) return;
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('popstate', onPopState);
+      // 주소 끝 해시가 바뀌면(딥링크·직접 주소 입력) 그 탭으로 따라간다. pushState 는 hashchange 를 만들지 않는다.
+      window.addEventListener('hashchange', syncFromHash);
     }
     var initial = '';
     try { initial = (typeof location !== 'undefined' && location.hash) ? String(location.hash).replace('#', '') : ''; }
     catch (e) { initial = ''; }
     if (TAB_LIST.indexOf(initial) >= 0 && initial !== STATE.tab) {
       STATE.historySkip = true;
-      switchTab(initial);
-      STATE.historySkip = false;
+      try { switchTab(initial); } finally { STATE.historySkip = false; }
     }
     STATE.histReady = true;
     if (h.replaceState) {
       try { h.replaceState(histState(), '', '#' + (STATE.tab || 'indices')); } catch (e) {}
     }
+  }
+
+  /* 주소 해시(#portfolio 등)와 현재 탭을 맞춘다. 데이터가 늦게 도착해도 한 번 더 호출된다. */
+  function syncFromHash() {
+    var t = '';
+    try { t = (typeof location !== 'undefined' && location.hash) ? String(location.hash).replace('#', '') : ''; }
+    catch (e) { t = ''; }
+    if (TAB_LIST.indexOf(t) < 0 || t === STATE.tab) return;
+    STATE.historySkip = true;
+    try { switchTab(t); } finally { STATE.historySkip = false; }
   }
 
   function loadData(force) {
@@ -403,6 +414,7 @@
         rebuildEtfIndex();
         $('#errorBox').hidden = true;
         renderAll();
+        syncFromHash();      // 페이지가 뜬 뒤 해시가 적용된 경우(딥링크) 그 탭으로
         loadCompanies();
         loadKrx();
         if (!etfList().length) loadEtfList();

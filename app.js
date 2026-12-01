@@ -1391,101 +1391,104 @@
     return isFinite(v) ? v : null;
   }
 
-  // 4축 항목 하나를 "왜 매수/중립/매도인지" 쉬운 문장으로
-  function easyItemText(label, value, score, p) {
+  // 4축 항목 하나 → {쉬운 문장, 매수/중립/매도 배지}
+  function easyItem(label, value, score, p) {
     var v = String(value === null || value === undefined ? '' : value);
+    var out = function (t, k) { return { t: t, k: k || null }; };
     if (label === 'MA 배열') {
-      return score > 0 ? '짧은 기간 평균선이 긴 기간 평균선 위에 있어요 — 오르는 순서로 정리된 상태예요.'
-        : score < 0 ? '짧은 기간 평균선이 긴 기간 평균선 아래로 내려가 있어요 — 내리는 순서로 정리된 상태예요.'
-          : '최근 주가 흐름이 아직 자리를 못 잡고 평균선끼리 엇갈려 있어요.';
+      return score > 0 ? out('짧은 기간 평균선이 긴 기간 평균선 위에 있어요 — 오르는 순서로 정리된 상태예요.', 'buy')
+        : score < 0 ? out('짧은 기간 평균선이 긴 기간 평균선 아래로 내려가 있어요 — 내리는 순서로 정리된 상태예요.', 'sell')
+          : out('최근 주가 흐름이 아직 자리를 못 잡고 평균선끼리 엇갈려 있어요.', 'neutral');
     }
     if (label === 'MA20 기울기') {
       var g = numIn(v, /(-?\d+(?:\.\d+)?)\s*%/);
-      if (g === null) return '20일 평균선이 어느 쪽으로 가는지 계산하지 못했어요.';
-      return g < -0.5 ? '최근 5일 동안 20일 평균선이 ' + Math.abs(g).toFixed(1) + '% 내려왔어요 — 흐름이 아래쪽으로 기울고 있어요.'
-        : g > 0.5 ? '최근 5일 동안 20일 평균선이 ' + g.toFixed(1) + '% 올라왔어요 — 흐름이 위쪽으로 기울고 있어요.'
-          : '20일 평균선이 거의 평평해요 — 방향이 아직 정해지지 않았어요.';
+      if (g === null) return out('20일 평균선이 어느 쪽으로 가는지 계산하지 못했어요.', 'neutral');
+      return g < -0.5 ? out('최근 5일 동안 20일 평균선이 ' + Math.abs(g).toFixed(1) + '% 내려왔어요 — 흐름이 아래쪽으로 기울고 있어요.', 'sell')
+        : g > 0.5 ? out('최근 5일 동안 20일 평균선이 ' + g.toFixed(1) + '% 올라왔어요 — 흐름이 위쪽으로 기울고 있어요.', 'buy')
+          : out('20일 평균선이 거의 평평해요 — 방향이 아직 정해지지 않았어요.', 'neutral');
     }
     if (label === 'MA200 대비') {
       var d = numIn(v, /\(([-+]?\d+(?:\.\d+)?)\s*%\)/);
-      if (d === null) return '1년 평균 가격과 비교하지 못했어요.';
-      return d < 0 ? '1년 평균 가격보다 ' + Math.abs(d).toFixed(1) + '% 아래에서 거래되고 있어요 — 장기 흐름은 아직 아래쪽이에요.'
-        : '1년 평균 가격보다 ' + d.toFixed(1) + '% 위에서 거래되고 있어요 — 장기 흐름은 위쪽이에요.';
+      if (d === null) return out('1년 평균 가격과 비교하지 못했어요.', 'neutral');
+      return d < 0 ? out('1년 평균 가격보다 ' + Math.abs(d).toFixed(1) + '% 아래에서 거래되고 있어요 — 장기 흐름은 아직 아래쪽이에요.', 'sell')
+        : out('1년 평균 가격보다 ' + d.toFixed(1) + '% 위에서 거래되고 있어요 — 장기 흐름은 위쪽이에요.', 'buy');
     }
     if (label === 'ADX 추세강도') {
       var adx = numIn(v, /ADX\s*([\d.]+)/);
       var dm = v.match(/\+DI\s*([\d.]+)\s*\/\s*-DI\s*([\d.]+)/);
       var up = dm ? parseFloat(dm[1]) > parseFloat(dm[2]) : score > 0;
-      var strength = adx === null ? '' : (adx >= 25 ? '힘 있게 ' : (adx >= 20 ? '슬슬 ' : '아직 뚜렷하지 않게 '));
-      if (adx !== null && adx < 20) return '아직 한 방향으로 힘이 모이지 않은 구간이에요 — 방향이 흔들릴 수 있어요.';
-      return '추세가 ' + strength + (up ? '위쪽으로' : '아래쪽으로') + ' 움직이고 있어요' +
-        (adx === null ? ' (힘의 세기는 계산하지 못했어요).' : ' (힘 ' + adx.toFixed(1) + ').');
+      if (adx !== null && adx < 20) return out('아직 한 방향으로 힘이 모이지 않았어요 — 방향이 흔들릴 수 있는 구간이에요.', 'neutral');
+      var strength = adx === null ? '' : (adx >= 25 ? '힘 있게 ' : '슬슬 ');
+      return out('추세가 ' + strength + (up ? '위쪽으로' : '아래쪽으로') + ' 움직이고 있어요' +
+        (adx === null ? ' (힘의 세기는 계산하지 못했어요).' : ' (힘 ' + adx.toFixed(1) + ').'), up ? 'buy' : 'sell');
     }
     if (label === '일목 구름대') {
-      if (v.indexOf('아래') >= 0) return '위에 매물 벽(구름대)이 있어서 반등해도 막힐 수 있는 자리예요.';
-      if (v.indexOf('위') >= 0) return '가격이 매물 벽(구름대) 위에 있어요 — 아래쪽이 받쳐 주는 자리예요.';
-      return '매물 벽(구름대) 근처에서 방향을 찾고 있어요 — 위로 뚫는지 보세요.';
+      if (v.indexOf('아래') >= 0) return out('위에 매물 벽(구름대)이 있어서 반등해도 막힐 수 있는 자리예요.', 'sell');
+      if (v.indexOf('위') >= 0) return out('가격이 매물 벽(구름대) 위에 있어요 — 아래쪽이 받쳐 주는 자리예요.', 'buy');
+      return out('매물 벽(구름대) 근처에서 방향을 찾고 있어요 — 위로 뚫는지 보세요.', 'neutral');
     }
     if (label === 'RSI(14)') {
       var r = numIn(v);
-      if (r === null) return '';
-      if (r <= 30) return '많이 빠져서 반등이 나올 수 있는 자리예요(과매도, 온도 ' + r.toFixed(0) + ').';
-      if (r >= 70) return '많이 올라서 쉬어갈 수 있는 자리예요(과매수, 온도 ' + r.toFixed(0) + ').';
-      return '과열도 침체도 아닌 중간 온도예요(온도 ' + r.toFixed(0) + ').';
+      if (r === null) return out('', 'neutral');
+      if (r <= 30) return out('많이 빠져서 반등이 나올 수 있는 자리예요(과매도, 온도 ' + r.toFixed(0) + ').', 'buy');
+      if (r >= 70) return out('많이 올라서 쉬어갈 수 있는 자리예요(과매수, 온도 ' + r.toFixed(0) + ').', 'sell');
+      return out('과열도 침체도 아닌 중간 온도예요(온도 ' + r.toFixed(0) + ').', 'neutral');
     }
     if (label === 'MACD 히스토그램') {
-      if (v.indexOf('-') === 0) return '하락 힘이 상승 힘보다 세요 — 아래로 미는 힘이 더 큽니다.';
-      return '상승 힘이 시그널선을 웃돌고 있어요' + (v.indexOf('확대') >= 0 ? ' — 게다가 점점 커지는 중이에요.' : '.');
+      return v.indexOf('-') === 0
+        ? out('하락 힘이 상승 힘보다 세요 — 아래로 미는 힘이 더 큽니다.', 'sell')
+        : out('상승 힘이 시그널선을 웃돌고 있어요' + (v.indexOf('확대') >= 0 ? ' — 게다가 점점 커지는 중이에요.' : '.'), 'buy');
     }
     if (label === '스토캐스틱 %K/%D') {
       var kd = v.match(/([\d.]+)\s*\/\s*([\d.]+)/);
-      if (!kd) return '';
+      if (!kd) return out('', 'neutral');
       return parseFloat(kd[1]) >= parseFloat(kd[2])
-        ? '단기 흐름이 위로 꺾여 반등 탄력이 붙었어요.'
-        : '단기 흐름이 아래로 꺾여 탄력이 떨어졌어요.';
+        ? out('단기 흐름이 위로 꺾여 반등 탄력이 붙었어요.', 'buy')
+        : out('단기 흐름이 아래로 꺾여 탄력이 떨어졌어요.', 'sell');
     }
     if (label === '다이버전스') {
-      if (v.indexOf('강세') >= 0) return '주가는 더 내려갔는데 매수 힘은 오히려 살아나며 바닥을 다지는 신호가 나왔어요.';
-      if (v.indexOf('약세') >= 0) return '주가는 더 올라갔는데 힘은 빠지고 있어요 — 고점 주의 신호예요.';
-      return '지금은 힘의 방향이 크게 어긋난 곳이 없어요.';
+      if (v.indexOf('강세') >= 0) return out('주가는 더 내려갔는데 매수 힘은 오히려 살아나며 바닥을 다지는 신호가 나왔어요.', 'buy');
+      if (v.indexOf('약세') >= 0) return out('주가는 더 올라갔는데 힘은 빠지고 있어요 — 고점 주의 신호예요.', 'sell');
+      return out('지금은 힘의 방향이 크게 어긋난 곳이 없어요.', 'neutral');
     }
     if (label === 'ATR(14)') {
       var ap = numIn(v, /종가의\s*([\d.]+)\s*%/);
-      if (ap === null) return '';
-      return ap >= 4 ? '하루에도 가격이 ' + ap.toFixed(1) + '%씩 출렁여요 — 변동이 커서 손절·목표를 넉넉히 잡아야 해요.'
-        : ap >= 2 ? '하루 변동 폭이 가격의 ' + ap.toFixed(1) + '% 정도예요 — 보통 수준이에요.'
-          : '하루 변동이 ' + ap.toFixed(1) + '%로 작아요 — 잠잠한 구간이에요.';
+      if (ap === null) return out('', 'neutral');
+      return ap >= 4 ? out('하루에도 가격이 ' + ap.toFixed(1) + '%씩 출렁여요 — 변동이 커서 손절·목표를 넉넉히 잡아야 해요.', 'sell')
+        : ap >= 2 ? out('하루 변동 폭이 가격의 ' + ap.toFixed(1) + '% 정도예요 — 보통 수준이에요.', 'neutral')
+          : out('하루 변동이 ' + ap.toFixed(1) + '%로 작아요 — 잠잠한 구간이에요.', 'buy');
     }
     if (label === '볼린저 %B') {
       var squeeze = !!(p && p.indicators && p.indicators.bollinger && p.indicators.bollinger.squeeze);
       var b = numIn(v);
-      if (squeeze) return '가격이 좁은 폭에 갇혀 힘을 모으고 있어요 (곧 큰 움직임이 올 수 있어요).';
-      if (b === null) return '';
-      if (b >= 80) return '밴드 위쪽 끝에 붙어 있어요 — 과열이거나 곧 아래로 밀릴 수 있는 자리예요.';
-      if (b <= 20) return '밴드 아래쪽 끝에 있어요 — 곧 위로 돌아설 수 있는 자리예요.';
-      return '밴드 안쪽 ' + b.toFixed(0) + '% 위치에서 움직이고 있어요 — 특별한 과열·침체 신호는 없어요.';
+      if (squeeze) return out('가격이 좁은 폭에 갇혀 힘을 모으고 있어요 — 곧 큰 움직임이 올 수 있어요.', 'neutral');
+      if (b === null) return out('', 'neutral');
+      if (b >= 80) return out('밴드 위쪽 끝에 붙어 있어요 — 과열이거나 곧 크게 흔들릴 수 있어요.', 'sell');
+      if (b <= 20) return out('밴드 아래쪽 끝에 붙어 있어요 — 곧 크게 흔들릴 수 있는 자리예요.', 'sell');
+      return out('밴드 안쪽 ' + b.toFixed(0) + '% 위치에서 안정적으로 움직이고 있어요.', 'buy');
     }
     if (label === '거래량 비율') {
       var vr = numIn(v, /([\d.]+)\s*배/);
-      if (vr === null) return '';
-      return vr >= 1.5 ? '평소보다 거래가 ' + vr.toFixed(1) + '배 많아요 — 관심이 몰리고 있어요.'
-        : vr >= 1.1 ? '평소보다 거래가 조금 많은 편이에요.'
-          : vr <= 0.7 ? '평소보다 거래가 적어요 — 힘이 실리지 않은 움직임이에요.'
-            : '거래는 평소와 비슷한 수준이에요.';
+      if (vr === null) return out('', 'neutral');
+      return vr >= 1.5 ? out('평소보다 거래가 ' + vr.toFixed(1) + '배 많아요 — 관심이 몰리고 있어요.', 'buy')
+        : vr >= 1.1 ? out('평소보다 거래가 조금 많은 편이에요.', 'neutral')
+          : vr <= 0.7 ? out('평소보다 거래가 적어요 — 힘이 실리지 않은 움직임이에요.', 'neutral')
+            : out('거래는 평소와 비슷한 수준이에요.', 'neutral');
     }
     if (label === 'OBV(20일)') {
-      if (v.indexOf('상승') >= 0) return '거래량으로 보면 사려는 쪽이 조금 더 세요.';
-      if (v.indexOf('하락') >= 0) return '거래량으로 보면 팔려는 쪽이 조금 더 세요.';
-      return '거래량은 어느 쪽으로도 기울지 않았어요.';
+      if (v.indexOf('상승') >= 0) return out('거래량으로 보면 사려는 쪽이 조금 더 세요.', 'buy');
+      if (v.indexOf('하락') >= 0) return out('거래량으로 보면 팔려는 쪽이 조금 더 세요.', 'sell');
+      return out('거래량은 어느 쪽으로도 기울지 않았어요.', 'neutral');
     }
     if (label === '외국인+기관 순매수') {
-      if (v.indexOf('-') === 0) return '외국인과 기관이 최근 순매도(팔고 있어요)예요.';
-      return '외국인과 기관이 최근 순매수(사들이고 있어요)예요.';
+      return v.indexOf('-') === 0
+        ? out('외국인과 기관이 최근 순매도(팔고 있어요)예요.', 'sell')
+        : out('외국인과 기관이 최근 순매수(사들이고 있어요)예요.', 'buy');
     }
-    return '';
+    return out('', null);
   }
 
-  function axisPlain(key, ax) {
+  function axisPlain(key, ax, p) {
     var s = ax.score;
     if (key === 'trend') {
       return s >= 15 ? '주가가 위쪽으로 가는 흐름이 비교적 뚜렷해요.'
@@ -1498,9 +1501,13 @@
           : '오르려는 힘과 빠지는 힘이 비슷하게 맞서고 있어요.';
     }
     if (key === 'volatility') {
-      return s >= 15 ? '가격이 비교적 얌전하게 움직여요 — 손절·목표를 좁게 잡아도 돼요.'
-        : s <= -15 ? '가격이 크게 출렁여요 — 손절·목표를 넓게 잡아야 해요.'
-          : '가격 출렁임은 보통 수준이에요.';
+      var ap = (p && p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+      if (ap === null || ap === undefined) {
+        return s >= 15 ? '가격이 비교적 얌전하게 움직여요.' : (s <= -15 ? '가격이 크게 출렁여요.' : '가격 출렁임은 보통 수준이에요.');
+      }
+      return ap >= 4 ? '가격이 크게 출렁여요 — 손절·목표를 넓게 잡아야 해요.'
+        : ap >= 2 ? '가격 출렁임은 보통 수준이에요.'
+          : '가격이 잠잠하게 움직여요 — 손절·목표를 좁게 잡아도 돼요.';
     }
     if (key === 'volume') {
       return s >= 15 ? '사려는 돈이 들어오고 있어요.'
@@ -1610,6 +1617,13 @@
     var good = [], bad = [];
     if (p && p.axes) {
       p.axes.forEach(function (ax) {
+        if (ax.key === 'volatility') {
+          var ap = (p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+          if (ap === null || ap === undefined) return;
+          if (ap >= 4) bad.push('큰 가격 출렁임');
+          else if (ap < 2) good.push('잠잠한 가격 움직임');
+          return;
+        }
         if (ax.score >= 15) good.push(AXIS_GOOD[ax.key] || ax.name);
         else if (ax.score <= -15) bad.push(AXIS_BAD[ax.key] || ax.name);
       });
@@ -1806,14 +1820,16 @@
     if (!p || !p.axes) return '';
     var cards = p.axes.map(function (ax) {
       var kind = triOfScore(ax.score);
+      var volWord = { buy: '안정', neutral: '보통', sell: '출렁임' };
+      var headPill = ax.key === 'volatility' ? triPill(kind, volWord[kind], 'sm') : triPill(kind, null, 'sm');
       var visible = (ax.items || []).map(function (it) {
         var sc = it.score === null || it.score === undefined ? 0 : it.score;
-        var k = triOfScore(sc);
-        var easy = easyItemText(it.label, it.value, sc, p);
+        var easy = easyItem(it.label, it.value, sc, p);
+        var k = easy.k || triOfScore(sc);
         return '<li class="ax-item ' + k + '">' +
           '<div class="ax-row"><span class="ax-easy">' + (EASY_LABEL[it.label] || it.label) + '</span>' +
           triPill(k, null, 'sm') + '</div>' +
-          (easy ? '<p class="ax-why">' + easy + '</p>' : '') +
+          (easy.t ? '<p class="ax-why">' + easy.t + '</p>' : '') +
           '</li>';
       }).join('');
       var raw = (ax.items || []).map(function (it) {
@@ -1827,8 +1843,8 @@
         : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--down') + '"></i>';
       return '<div class="axis axis-' + kind + '">' +
         '<div class="axis-head"><b>' + (EASY_AXIS_NAME[ax.key] || ax.name) + '</b>' +
-        triPill(kind, null, 'sm') + '<span class="axis-weight">영향력 ' + Math.round(ax.weight * 100) + '%</span></div>' +
-        '<div class="axis-summary">' + axisPlain(ax.key, ax) + '</div>' +
+        headPill + '<span class="axis-weight">영향력 ' + Math.round(ax.weight * 100) + '%</span></div>' +
+        '<div class="axis-summary">' + axisPlain(ax.key, ax, p) + '</div>' +
         '<div class="score-track axis-track">' + bar + '</div>' +
         '<ul class="ax-list">' + visible + '</ul>' +
         '<details class="ax-detail"><summary>숫자로 보기</summary><ul class="axis-items">' + raw + '</ul></details>' +

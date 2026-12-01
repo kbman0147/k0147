@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+<script>
+window.__siErrors = [];
+window.addEventListener('error', function (e) { window.__siErrors.push('error: ' + (e.message || '') + ' @' + (e.filename || '') + ':' + (e.lineno || 0)); });
+window.addEventListener('unhandledrejection', function (e) { window.__siErrors.push('rejection: ' + String(e.reason)); });
+</script>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Stock Insight · 개인투자용 시장 분석</title>
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·차트 4축 시그널·보유종목 실적/타이밍·기업분석을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+<link rel="apple-touch-icon" href="assets/icon-192.png" />
+<link rel="manifest" href="manifest.webmanifest" />
+<meta name="theme-color" content="#0b0e14" />
+<meta name="apple-mobile-web-app-title" content="Stock Insight" />
+<link rel="stylesheet" href="styles.css" />
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
+        onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img class="logo" src="assets/icon-192.png" alt="Stock Insight 로고" width="34" height="34" decoding="async" />
+    <div class="brand-text">
+      <h1>Stock Insight</h1>
+      <p id="metaLine" class="meta">데이터 불러오는 중…</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="asofPill" class="pill">기준일 —</span>
+    <button id="reloadBtn" class="icon-btn" title="데이터 새로고침" aria-label="데이터 새로고침">⟳</button>
+    <button id="themeBtn" class="icon-btn" title="라이트/다크 전환" aria-label="테마 전환">☾</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="분석 메뉴">
+  <button class="tab is-active" role="tab" data-tab="indices">지수·시황</button>
+  <button class="tab" role="tab" data-tab="supply">수급</button>
+  <button class="tab" role="tab" data-tab="liquidity">유동성</button>
+  <button class="tab" role="tab" data-tab="screener">종목 발굴</button>
+  <button class="tab" role="tab" data-tab="chart">차트·시그널</button>
+  <button class="tab" role="tab" data-tab="portfolio">보유종목·실적</button>
+  <button class="tab" role="tab" data-tab="company">기업분석</button>
+</nav>
+
+<main id="main">
+  <!-- 지수 -->
+  <section class="panel" id="panel-indices" role="tabpanel" aria-labelledby="tab-indices">
+    <div id="marketStrip" class="market-strip"></div>
+    <div class="panel-head">
+      <h2>주요 지수</h2>
+      <p class="hint">한국·미국·유럽·일본·중국·홍콩·인도 대표지수입니다. 카드를 누르면 차트·시그널 탭에서 자세히 봅니다.</p>
+    </div>
+    <div id="indexRegions" class="chips"></div>
+    <div id="indexGrid" class="grid-cards"></div>
+  </section>
+
+  <!-- 수급 -->
+  <section class="panel" id="panel-supply" role="tabpanel" aria-labelledby="tab-supply" hidden>
+    <div class="panel-head">
+      <h2>현물·선물 수급</h2>
+      <p class="hint" id="supplyAsOf">기준일 —</p>
+    </div>
+    <div id="supplyBody"></div>
+  </section>
+
+  <!-- 유동성 -->
+  <section class="panel" id="panel-liquidity" role="tabpanel" aria-labelledby="tab-liquidity" hidden>
+    <div class="panel-head">
+      <h2>글로벌 유동성 대시보드</h2>
+      <p class="hint">미국 금리·달러·변동성·원자재로 보는 위험 선호(온도)와 국내 증시 유동성(고객예탁금·신용잔고·M2)입니다.</p>
+    </div>
+    <div id="liquidityBody"></div>
+  </section>
+
+  <!-- 스크리너 -->
+  <section class="panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-screener" hidden>
+    <div class="panel-head">
+      <h2>종목 발굴 스크리너</h2>
+      <p class="hint">조건 프리셋을 누르면 한 번에 걸러집니다. 조건을 눌러 직접 조합하고, 머리글을 눌러 정렬하며, 행의 ☆로 관심종목을 저장합니다.</p>
+    </div>
+    <div id="screenBody"></div>
+  </section>
+
+  <!-- 차트 -->
+  <section class="panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart" hidden>
+    <div class="panel-head">
+      <h2>차트 분석 &amp; 타이밍 시그널</h2>
+      <p class="hint">일봉 최대 1년(250봉) · 추세·모멘텀·변동성·수급 4축 점수 · MA200 · 스토캐스틱·ADX·ATR·OBV·피보나치 · 정밀 매수/매도 가격대</p>
+    </div>
+    <div id="chartBody"></div>
+  </section>
+
+  <!-- 보유종목·실적 -->
+  <section class="panel" id="panel-portfolio" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
+    <div class="panel-head">
+      <h2>보유종목 · 실적 모니터링</h2>
+      <p class="hint">내 보유종목의 평가금액·수익률·비중과 보유자 관점 매수/매도 타이밍, 보유·관심종목 실적을 한 화면에서 봅니다.</p>
+    </div>
+    <div id="portfolioBody"></div>
+  </section>
+
+  <!-- 기업분석 -->
+  <section class="panel" id="panel-company" role="tabpanel" aria-labelledby="tab-company" hidden>
+    <div class="panel-head">
+      <h2>기업분석 리포트</h2>
+      <p class="hint">코스피·코스닥 전 상장사를 종목명·종목코드로 찾습니다. 상세 수록 종목은 재무·공시·차트 5기법 리포트를, 그 외 종목은 기본 정보와 네이버 증권·DART 바로가기를 보여 줍니다.</p>
+    </div>
+    <div id="companyBody"></div>
+  </section>
+
+  <section id="errorBox" class="error-box" hidden></section>
+</main>
+
+<footer class="footer">
+  <p id="disclaimer">불러오는 중…</p>
+  <p class="src" id="sources"></p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

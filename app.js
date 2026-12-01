@@ -1939,7 +1939,7 @@
       reasons.push('손절 기준(-' + fmt(stopPct, 1) + '%)까지 ' + fmt(stopPct + ret, 1) +
         '%p 남았습니다. 더 빠지면 비중 축소를 검토하세요.');
     } else {
-      action = '수익 구간 · 보유(목표까지 ' + fmt(Math.max(0, targetPct - ret), 1) + '%)'; tone = 'neutral';
+      action = '수익 구간 · 보유'; tone = 'neutral';
       reasons.push('목표 +' + fmt(targetPct, 1) + '%까지 ' + fmt(Math.max(0, targetPct - ret), 1) +
         '%p 남았습니다. 목표 도달 시 분할 익절을 검토하세요.');
     }
@@ -2075,11 +2075,14 @@
       var t = holdingTiming(h);
       var tone = t.tone;
       var isEtfRow = a.assetType === 'ETF';
+      var notes = [];
+      if (t.etfOnly) notes.push('상세 차트 미수록 ETF');
+      if (isEtfRow && m.dayChangePct !== null && m.dayChangePct !== undefined) {
+        notes.push('오늘 <em class="' + cls(m.dayChangePct) + '">' + pct(m.dayChangePct, 2) + '</em>');
+      }
       var timingCell = '<span class="badge sig-' + (tone === 'buy' ? 4 : (tone === 'sell' || tone === 'strong-sell' ? 2 : 3)) + '">' +
           t.action + '</span>' +
-        (t.etfOnly ? '<small class="pf-etf-note">상세 차트 미수록 ETF</small>' : '') +
-        (isEtfRow && m.dayChangePct !== null && m.dayChangePct !== undefined
-          ? '<small class="pf-etf-note">오늘 <em class="' + cls(m.dayChangePct) + '">' + pct(m.dayChangePct, 2) + '</em></small>' : '');
+        (notes.length ? '<small class="pf-etf-note">' + notes.join(' · ') + '</small>' : '');
       return '<tr>' +
         '<td class="name-cell" data-pfto="' + h.code + '">' + h.name + ' ' +
           (m.stock && m.stock.asset_type === 'ETF' ? etfBadge('ETF — 4축 정밀 차트 수록') :

@@ -140,7 +140,7 @@
   function fmtPrice(v, currency) {
     if (v === null || v === undefined) return '—';
     if (currency === 'USD') return '$' + fmt(v, v >= 1000 ? 0 : 2);
-    return fmt(v, Number.isInteger(v) ? 0 : 1);
+    return fmt(v, Math.abs(v) >= 1000 ? 0 : 1);
   }
   function sign(v) { return v > 0 ? '+' : (v < 0 ? '' : ''); }
   function cls(v) { return v > 0 ? 'up' : (v < 0 ? 'down' : 'flat'); }
@@ -1744,9 +1744,23 @@
     } else if ((axes.trend || 0) < -20 && (axes.momentum || 0) < 0) {
       action = '추세 약화 · 보유 축소 검토'; tone = 'sell';
       reasons.push('추세와 모멘텀이 모두 약합니다. 반등 시 비중을 줄이는 쪽이 안전합니다.');
+    } else if (p.score !== undefined && p.score <= -15 && ret > 0) {
+      action = '수익 구간 · 일부 익절 검토'; tone = 'sell';
+      reasons.push('보유 수익이 나는 가운데 종목 종합 판단이 ‘' + (p.verdict || '약세') + '’(' + signed(p.score, 1) +
+        '/100)입니다. 전량이 아니라 일부 이익 확정을 검토하는 구간입니다.');
+    } else if (p.score !== undefined && p.score <= -45) {
+      action = '추세 훼손 · 비중 축소'; tone = 'strong-sell';
+      reasons.push('4축 종합 ' + signed(p.score, 1) + '/100으로 매도 우위가 강합니다. 손절선과 함께 비중을 점검하세요.');
+    } else if (p.score !== undefined && p.score >= 15 && ret < targetPct) {
+      action = '추세 우위 · 보유(분할 매수 검토)'; tone = 'buy';
+      reasons.push('4축 종합 ' + signed(p.score, 1) + '/100으로 매수 우위입니다. 지지선에서 분할 접근이 가능한 구간입니다.');
     } else {
       action = '보유·관망'; tone = 'neutral';
       reasons.push('추세와 모멘텀이 엇갈려 뚜렷한 신호가 없습니다. 지지·저항 돌파를 확인하세요.');
+    }
+
+    if (L.target1 && L.target1.price < h.avg) {
+      reasons.push('※ 차트 1차 목표가가 평균 매수가보다 낮아, 목표에 닿아도 이익이 나지 않는 상태입니다.');
     }
 
     if (p.verdict) reasons.push('종목 종합 판단: ' + p.verdict + ' (4축 ' + signed(p.score, 1) + '/100)');
@@ -1892,9 +1906,9 @@
           '<ul class="pf-reasons">' + t.reasons.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +
           '<div class="pf-levels">' + lv + '</div>' +
           (t.atTarget !== null && t.atTarget !== undefined
-            ? '<div class="pf-expected">목표 도달 시 <b class="' + cls(t.atTarget) + '">' + (t.atTarget >= 0 ? '+' : '') +
-              fmtPrice(t.atTarget, cur) + '</b> · 손절 시 <b class="' + cls(t.atStop) + '">' +
-              (t.atStop >= 0 ? '+' : '') + fmtPrice(t.atStop, cur) + '</b></div>' : '') +
+            ? '<div class="pf-expected">차트 1차 목표 도달 시 <b class="' + cls(t.atTarget) + '">' + (t.atTarget >= 0 ? '+' : '') +
+              fmtPrice(t.atTarget, cur) + (cur === 'KRW' ? '원' : '') + '</b> · 손절선 이탈 시 <b class="' + cls(t.atStop) + '">' +
+              (t.atStop >= 0 ? '+' : '') + fmtPrice(t.atStop, cur) + (cur === 'KRW' ? '원' : '') + '</b></div>' : '') +
         '</div>';
       }).join('') + '</div>';
   }

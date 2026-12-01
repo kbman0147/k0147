@@ -450,6 +450,14 @@
       '<small class="' + cls(ix.change_pct) + '">' + arrow(ix.change_pct) + ' ' + pct(ix.change_pct) + '</small></div>';
   }
 
+  function stripFxCard(x, label) {
+    var unit = x.unit ? '<small class="unit">' + x.unit + '</small>' : '';
+    return '<div class="strip-item"><span class="strip-label">' + (label || x.name) +
+      ' <em>' + (x.pair || '') + '</em></span>' +
+      '<b>' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + unit + '</b>' +
+      '<small class="' + cls(x.change_pct) + '">' + arrow(x.change_pct) + ' ' + pct(x.change_pct) + '</small></div>';
+  }
+
   function renderMarketStrip() {
     var d = STATE.data || {};
     var box = $('#marketStrip');
@@ -457,43 +465,157 @@
     var indices = d.indices || [];
     var byKey = {};
     indices.forEach(function (ix) { byKey[ix.key] = ix; });
-    var wanted = ['KOSPI', 'KOSDAQ', 'SP500', 'NASDAQ'];
-    var picks = wanted.map(function (k) { return byKey[k]; }).filter(Boolean);
-    var html = '<div class="strip-title"><b>오늘의 시황</b><span class="hint" id="stripAsOf">' +
-      '기준 ' + fmtBizDate((d.meta || {}).data_date) + ' · 지수·환율·금리</span></div><div class="strip-row">';
-    html += picks.map(stripIndexCard).join('');
+    // 첫 화면에는 핵심 6개만 (코스피·코스닥·S&P500·나스닥·원/달러·미 10년물)
+    var core = ['KOSPI', 'KOSDAQ', 'SP500', 'NASDAQ']
+      .map(function (k) { return byKey[k]; }).filter(Boolean);
 
     var fx = (d.fx || {}).items || [];
-    html += fx.map(function (x) {
-      var unit = x.unit ? '<small class="unit">' + x.unit + '</small>' : '';
-      return '<div class="strip-item"><span class="strip-label">' + x.name + ' <em>' + x.pair + '</em></span>' +
-        '<b>' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + unit + '</b>' +
-        '<small class="' + cls(x.change_pct) + '">' + arrow(x.change_pct) + ' ' + pct(x.change_pct) + '</small></div>';
-    }).join('');
+    var fxByKey = {};
+    fx.forEach(function (x) { fxByKey[x.key] = x; });
 
     var bonds = ((d.bonds || {}).items) || [];
     var us10 = null;
     for (var i = 0; i < bonds.length; i++) if (bonds[i].key === 'US10Y') us10 = bonds[i];
+
+    var vix = null;
+    ((d.liquidity || {}).indicators || []).forEach(function (x) { if (x.key === 'VIX') vix = x; });
+
+    var html = '<div class="strip-title"><b>오늘의 시황</b><span class="hint" id="stripAsOf">' +
+      '기준 ' + fmtBizDate((d.meta || {}).data_date) + ' · 핵심 6개</span></div>' +
+      '<div class="strip-row strip-core">';
+    html += core.map(stripIndexCard).join('');
+    if (fxByKey.USDKRW) html += stripFxCard(fxByKey.USDKRW, '원/달러');
     if (us10) {
-      html += '<div class="strip-item"><span class="strip-label">미 국채 10년</span><b>' +
+      html += '<div class="strip-item"><span class="strip-label">미 국채 10년 <em>US10Y</em></span><b>' +
         fmt(us10.value, 3) + '<small class="unit">%</small></b><small class="' + cls(us10.bp) + '">' +
         (us10.bp === null || us10.bp === undefined ? '—' : (us10.bp > 0 ? '+' : '') + fmt(us10.bp, 1) + 'bp') + '</small></div>';
     }
-    var liq = (d.liquidity || {}).indicators || [];
-    liq.forEach(function (x) {
-      if (x.key !== 'VIX') return;
-      html += '<div class="strip-item"><span class="strip-label">VIX(변동성)</span><b>' + fmt(x.value, 2) + '</b>' +
-        '<small class="' + cls(x.change_pct) + '">' + arrow(x.change_pct) + ' ' + pct(x.change_pct) + '</small></div>';
-    });
-    html += '</div>' +
-      '<div class="hint strip-note">지수·환율·금리는 각 원천의 마지막 확정값이며 실시간이 아닙니다. 환율은 1단위당 표기(달러/엔=1달러당 엔)입니다.</div>';
+    html += '</div>';
+
+    // 나머지 환율·변동성은 접어 둔다 (첫 화면이 답답하지 않게)
+    var extra = fx.filter(function (x) { return x.key !== 'USDKRW'; })
+      .map(function (x) { return stripFxCard(x); }).join('');
+    if (vix) {
+      extra += '<div class="strip-item"><span class="strip-label">VIX(변동성) <em>^VIX</em></span><b>' +
+        fmt(vix.value, 2) + '</b><small class="' + cls(vix.change_pct) + '">' +
+        arrow(vix.change_pct) + ' ' + pct(vix.change_pct) + '</small></div>';
+    }
+    if (extra) {
+      var n = fx.filter(function (x) { return x.key !== 'USDKRW'; }).length + (vix ? 1 : 0);
+      html += '<details class="strip-more"><summary>기타 환율·변동성 보기' +
+        '<span class="hint">' + n + '개 · 달러/엔 · 유로/달러 · 위안 · 파운드 · VIX</span></summary>' +
+        '<div class="strip-row">' + extra + '</div></details>';
+    }
+    html += '<div class="hint strip-note">지수·환율·금리는 각 원천의 마지막 확정값이며 실시간이 아닙니다. ' +
+      '환율은 1단위당 표기(달러/엔=1달러당 엔)입니다.</div>';
     box.innerHTML = html;
     bindTargetCards(box);
+  }
+
+  /* ---- 지수·시황 탭: 오늘의 주요 지수·시황 요약 의견 ---- */
+  function marketOpinionHtml(d) {
+    var idx = (d || {}).indices || [];
+    if (!idx.length) return '';
+    var byKey = {};
+    idx.forEach(function (x) { byKey[x.key] = x; });
+    var pick = function (keys) { return keys.map(function (k) { return byKey[k]; }).filter(Boolean); };
+    var dom = pick(['KOSPI', 'KOSDAQ']);
+    var us = pick(['SP500', 'NDX', 'SOX', 'NASDAQ']);
+    var world = pick(['STOXX50E', 'N225', 'SSEC', 'HSI', 'NSEI']);
+    var avg = function (arr) {
+      var v = arr.filter(function (x) { return typeof x.change_pct === 'number'; });
+      if (!v.length) return null;
+      return v.reduce(function (a, x) { return a + x.change_pct; }, 0) / v.length;
+    };
+    var domAvg = avg(dom), usAvg = avg(us), worldAvg = avg(world);
+
+    var fx = null;
+    ((d.fx || {}).items || []).forEach(function (x) { if (x.key === 'USDKRW') fx = x; });
+    var vix = null;
+    (((d || {}).liquidity || {}).indicators || []).forEach(function (x) { if (x.key === 'VIX') vix = x; });
+
+    var upCount = idx.filter(function (x) { return (x.change_pct || 0) > 0; }).length;
+    var downCount = idx.filter(function (x) { return (x.change_pct || 0) < 0; }).length;
+
+    var sc = 0;
+    if (domAvg !== null) sc += domAvg * 0.8;
+    if (usAvg !== null) sc += usAvg * 0.8;
+    if (worldAvg !== null) sc += worldAvg * 0.5;
+    if (fx && typeof fx.change_pct === 'number') sc += fx.change_pct < 0 ? 0.3 : -0.3;
+    var vixLevel = vix ? vix.value : null;
+    if (vixLevel !== null) sc += vixLevel <= 15 ? 0.6 : (vixLevel <= 20 ? 0.2 : (vixLevel <= 25 ? -0.2 : -0.7));
+
+    var kind = sc >= 1 ? 'buy' : (sc <= -1 ? 'sell' : 'neutral');
+    var verdict = kind === 'buy' ? '강세·매수 우호' : (kind === 'sell' ? '약세·경계' : '중립·혼조');
+    var nm = function (x) { return x.name + ' ' + pct(x.change_pct, 2); };
+
+    // ① 국내
+    var sent1 = dom.length
+      ? (domAvg > 0.2 ? '코스피·코스닥이 ' + (dom.length > 1 ? '모두 ' : '') + '올랐어요.'
+        : domAvg < -0.2 ? '코스피·코스닥이 함께 내렸어요.'
+          : '코스피·코스닥은 거의 제자리였어요.')
+      : '';
+
+    // ② 해외: 동반 상승 / 엇갈림
+    var sent2 = '';
+    if (us.length) {
+      var same = (domAvg === null || usAvg === null) ? true : ((domAvg > 0 && usAvg > 0) || (domAvg < 0 && usAvg < 0));
+      sent2 = same
+        ? '미국 증시도 ' + (usAvg > 0 ? '같이 올라 ' : '같이 내려 ') + '방향이 같아요.'
+        : '미국 증시는 ' + (usAvg > 0 ? '올랐는데 ' : '내렸는데 ') + '우리 시장과 방향이 엇갈렸어요 — 우리 시장만의 재료가 있는지 살펴보세요.';
+    }
+
+    // ③ 환율·변동성
+    var sent3 = '';
+    if (fx) {
+      sent3 = '원/달러는 ' + fmt(fx.value, 2) + '원으로 ' + (fx.change_pct < 0
+        ? '원화가 강해졌어요(외국인 돈이 들어오기 좋은 쪽).'
+        : '원화가 약해졌어요(외국인 돈이 빠져나가기 쉬운 쪽).');
+    }
+    if (vixLevel !== null) {
+      sent3 += ' VIX(공포지수)는 ' + fmt(vixLevel, 2) + '로 ' + (vixLevel >= 25 ? '많이 긴장한 상태예요.'
+        : (vixLevel >= 20 ? '조금 긴장한 상태예요.' : '차분한 상태예요.'));
+    }
+
+    var fxTip = (vixLevel !== null && vixLevel >= 25)
+      ? '변동성이 큰 구간이에요 — 하루 등락이 커질 수 있으니 손절선을 미리 정해 두세요.'
+      : (fx && fx.change_pct > 0.3)
+        ? '원화가 약해지는 중이에요 — 외국인 돈이 빠지면 지수가 흔들릴 수 있으니 추격 매수는 조심하세요.'
+        : '환율과 변동성 모두 부담이 크지 않아요 — 위험자산을 보기 좋은 환경이에요.';
+
+    var tip = kind === 'buy'
+      ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 추격 매수보다 눌릴 때 나눠 담는 편이 안전해요.'
+      : kind === 'sell'
+        ? '지수가 약하고 불안한 날이에요. 무리하게 사기보다 현금을 지키고, 갖고 있는 종목의 손절선을 다시 확인하세요.'
+        : '방향이 엇갈리는 날이에요. 성급한 추격 매수보다 보유 종목을 점검하고, 다음 방향이 확인될 때 움직이세요.';
+
+    return '<div class="card supply-opinion market-opinion ' + kind + '">' +
+      '<div class="so-head">' +
+      '<div><div class="vh-kicker">오늘의 주요 지수·시황 요약 <span>기준 ' +
+      fmtBizDate((((d || {}).meta || {}).data_date) || '') + '</span></div>' +
+      '<div class="so-verdict">' + verdict + '</div></div>' +
+      triPill(kind, verdict, 'lg') +
+      '</div>' +
+      '<p class="so-summary">' + [sent1, sent2, sent3].filter(Boolean).join(' ') + ' ' + tip + '</p>' +
+      '<ul class="so-checks">' +
+      '<li><b>① 국내</b><span>' + (dom.length ? dom.map(function (x) {
+        return x.name + ' ' + fmt(x.close, 2) + ' (' + pct(x.change_pct, 2) + ')';
+      }).join(' · ') : '—') + ' — 전체 ' + idx.length + '개 지수 중 ' + upCount + '개가 올랐어요.</span></li>' +
+      '<li><b>② 해외</b><span>' + (us.length ? us.map(nm).join(' · ') : '') +
+      (world.length ? '<br>' + world.map(nm).join(' · ') : '') + '</span></li>' +
+      '<li><b>③ 환율·변동성</b><span>' +
+      (fx ? '원/달러 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 2) + ')' : '') +
+      (vixLevel !== null ? ' · VIX ' + fmt(vixLevel, 2) + ' (' + pct(vix.change_pct, 2) + ')' : '') +
+      '<br>' + fxTip + '</span></li>' +
+      '</ul>' +
+      '</div>';
   }
 
   function renderIndices() {
     var d = STATE.data, list = d.indices || [];
     renderMarketStrip();
+    var mo = $('#marketOpinion');
+    if (mo) mo.innerHTML = marketOpinionHtml(d);
     var regions = (d.meta && d.meta.regions) || [];
     if (!regions.length) {
       var seen = {};
@@ -564,13 +686,136 @@
       '<div class="hint" style="margin-top:2px">단위: ' + unit + '</div>';
   }
 
+  /* ---- 수급 탭: 오늘의 현물·선물 수급 투자의견 요약 ---- */
+  function supplyOpinionHtml(s) {
+    var spot = s.spot || {}, fut = s.futures || {}, prog = s.program || {};
+    var k = spot.KOSPI || {}, q = spot.KOSDAQ || {};
+    var ff = fut.flow || {};
+    var pk = prog.KOSPI || {}, pq = prog.KOSDAQ || {};
+    var n = function (v) { return (v === null || v === undefined || isNaN(Number(v))) ? null : Number(v); };
+    var zero = function (v) { return v === null ? 0 : v; };
+
+    var spotF = (n(k.foreign) === null && n(q.foreign) === null) ? null : zero(n(k.foreign)) + zero(n(q.foreign));
+    var spotI = (n(k.institution) === null && n(q.institution) === null) ? null : zero(n(k.institution)) + zero(n(q.institution));
+    var spotP = (n(k.personal) === null && n(q.personal) === null) ? null : zero(n(k.personal)) + zero(n(q.personal));
+    var futF = n(ff.foreign), futI = n(ff.institution), futP = n(ff.personal);
+    var progTotal = (n(pk.total) === null && n(pq.total) === null) ? null : zero(n(pk.total)) + zero(n(pq.total));
+    if (spotF === null && futF === null) return '';
+
+    var sc = 0;
+    if (spotF !== null) sc += spotF > 0 ? 1.2 : (spotF < 0 ? -1.2 : 0);
+    if (spotI !== null) sc += spotI > 0 ? 0.6 : (spotI < 0 ? -0.6 : 0);
+    if (futF !== null) sc += futF > 0 ? 1.0 : (futF < 0 ? -1.0 : 0);
+    if (progTotal !== null) sc += progTotal > 0 ? 0.4 : (progTotal < 0 ? -0.4 : 0);
+    var kind = sc >= 1 ? 'buy' : (sc <= -1 ? 'sell' : 'neutral');
+    var verdict = kind === 'buy' ? '매수 우위' : (kind === 'sell' ? '매도 우위' : '중립·혼조');
+
+    var won = function (v) { return v === null ? '—' : signed(v, 0) + '억'; };
+    var ctr = function (v) { return v === null ? '—' : signed(v, 0) + '계약'; };
+    var dir = function (v) { return v === null ? '' : (v > 0 ? '사들였어요' : (v < 0 ? '팔았어요' : '사고팔지 않았어요')); };
+
+    // 1) 현물·기관
+    var sent1;
+    if (spotF === null) {
+      sent1 = '현물 수급 자료는 오늘 확정치가 아직 없어요.';
+    } else {
+      var sizeWord = Math.abs(spotF) >= 10000 ? '크게 ' : (Math.abs(spotF) >= 3000 ? '' : '조금 ');
+      sent1 = '외국인이 국내 주식을 ' + (spotF !== 0 ? sizeWord + won(Math.abs(spotF)) + '어치 ' + dir(spotF) : '사고팔지 않았어요') +
+        (spotI === null ? '.' : ' 같은 날 기관은 ' + won(spotI) + ' ' + (spotI > 0 ? '사들였고' : (spotI < 0 ? '팔았고' : '움직이지 않았고')) +
+          ' 개인은 ' + won(spotP) + ' ' + (spotP > 0 ? '샀어요.' : '팔았어요.'));
+    }
+
+    // 2) 선물
+    var sameDir = (spotF !== null && futF !== null && ((spotF > 0 && futF > 0) || (spotF < 0 && futF < 0)));
+    var sent2;
+    if (futF === null) {
+      sent2 = '선물 수급 자료는 오늘 확정치가 아직 없어요.';
+    } else if (spotF === null) {
+      sent2 = '코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) + ' (기관 ' + ctr(futI) + ').';
+    } else if (sameDir) {
+      sent2 = '코스피200 선물에서도 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
+        ' — 현물과 같은 방향이라 지수를 받쳐 주는 힘이 돼요.';
+    } else {
+      sent2 = '다만 코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
+        ' — 현물과 방향이 엇갈려 단기 흔들림에 주의해야 해요.';
+    }
+
+    // 3) 프로그램 + 의미
+    var sent3;
+    if (progTotal === null) {
+      sent3 = '프로그램 매매 자료는 오늘 확정치가 아직 없어요.';
+    } else if (progTotal > 0) {
+      sent3 = '프로그램 매매는 ' + won(progTotal) + ' 순매수로 지수에 힘을 보태고 있어요.';
+    } else if (progTotal < 0) {
+      sent3 = '프로그램 매매는 ' + won(progTotal) + ' 순매도로 지수를 살짝 누르고 있어요.';
+    } else {
+      sent3 = '프로그램 매매는 사고판 금액이 비슷해 방향이 없어요.';
+    }
+
+    var tip = kind === 'buy'
+      ? '수급은 우호적이에요. 다만 하루치 숫자만 보고 따라가기보다, 외국인 순매수가 2~3일 이어지는지 확인하며 나눠서 대응하는 편이 안전해요.'
+      : kind === 'sell'
+        ? '수급은 무거운 편이에요. 반등이 나와도 추격 매수보다 비중을 줄이거나 현금을 확보하는 쪽이 유리할 수 있어요.'
+        : '수급은 서로 힘을 겨루는 중이에요. 방향이 한쪽으로 정리되기 전까지는 성급하게 베팅하지 않는 편이 좋아요.';
+
+    // 최근 흐름 (5거래일)
+    var hist = s.history || [];
+    var tail = hist.slice(-5);
+    var sum = function (getter) {
+      var t = 0, c = 0;
+      tail.forEach(function (h) { var v = getter(h); if (v !== null && v !== undefined) { t += Number(v); c++; } });
+      return c ? t : null;
+    };
+    var f5 = sum(function (h) { return ((h.kospi || {}).foreign); }) === null ? null
+      : sum(function (h) { return ((h.kospi || {}).foreign); }) + (sum(function (h) { return ((h.kosdaq || {}).foreign); }) || 0);
+    var streakBuy = 0, streakSell = 0;
+    for (var i = tail.length - 1; i >= 0; i--) {
+      var fv = ((tail[i].kospi || {}).foreign);
+      if (fv === null || fv === undefined) break;
+      if (Number(fv) > 0 && streakSell === 0) streakBuy++;
+      else if (Number(fv) < 0 && streakBuy === 0) streakSell++;
+      else break;
+    }
+    var trendTxt = '';
+    if (tail.length) {
+      trendTxt = '최근 ' + tail.length + '거래일 외국인 현물 누적 ' + (f5 === null ? '—' : won(f5)) +
+        (streakBuy > 1 ? ' · ' + streakBuy + '거래일 연속 순매수' : (streakSell > 1 ? ' · ' + streakSell + '거래일 연속 순매도' : ''));
+    }
+
+    var basisTxt = (fut.basis === null || fut.basis === undefined) ? ''
+      : (fut.basis > 0
+        ? '베이시스 ' + signed(fut.basis, 2) + ' — 선물이 현물보다 비싼 콘탱고라 시장이 앞으로를 조금 더 밝게 보고 있어요.'
+        : '베이시스 ' + signed(fut.basis, 2) + ' — 선물이 현물보다 싼 백워데이션이라 앞으로를 조금 무겁게 보고 있어요.');
+
+    return '<div class="card supply-opinion ' + kind + '">' +
+      '<div class="so-head">' +
+      '<div><div class="vh-kicker">오늘의 현물·선물 수급 투자의견 <span>기준 ' + fmtBizDate(s.bizdate) + '</span></div>' +
+      '<div class="so-verdict">' + verdict + '</div></div>' +
+      triPill(kind, verdict, 'lg') +
+      '</div>' +
+      '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + sent3 + '</p>' +
+      '<ul class="so-checks">' +
+      '<li><b>① 현물</b><span>코스피 외국인 ' + won(n(k.foreign)) + ' · 기관 ' + won(n(k.institution)) +
+      ' · 개인 ' + won(n(k.personal)) + '<br>코스닥 외국인 ' + won(n(q.foreign)) + ' · 기관 ' + won(n(q.institution)) +
+      ' · 개인 ' + won(n(q.personal)) + '</span></li>' +
+      '<li><b>② 선물</b><span>외국인 ' + ctr(futF) + ' · 기관 ' + ctr(futI) + ' · 개인 ' + ctr(futP) +
+      (basisTxt ? '<br>' + basisTxt : '') + '</span></li>' +
+      '<li><b>③ 프로그램</b><span>코스피 차익 ' + won(n(pk.arbitrage)) + ' · 비차익 ' + won(n(pk.non_arbitrage)) +
+      ' · 합계 ' + won(n(pk.total)) + '<br>코스닥 합계 ' + won(n(pq.total)) + '</span></li>' +
+      '</ul>' +
+      '<div class="so-tip"><b>그래서 어떻게?</b> ' + tip + '</div>' +
+      (trendTxt ? '<div class="hint so-trend">' + trendTxt + '</div>' : '') +
+      '</div>';
+  }
+
   function renderSupply() {
     var s = STATE.data.supply || {};
     var spot = s.spot || {};
     var fut = s.futures || {};
     var prog = s.program || {};
 
-    var html = '<div class="section-grid">' +
+    var html = supplyOpinionHtml(s) +
+      '<div class="section-grid">' +
       '<div class="card">' + flowRows('코스피 현물 순매수', spot.KOSPI, '억원') + '</div>' +
       '<div class="card">' + flowRows('코스닥 현물 순매수', spot.KOSDAQ, '억원') + '</div>' +
       '<div class="card">' +
@@ -665,6 +910,114 @@
   }
 
   /* ---------------------------------------------------------------- 유동성 탭 */
+  /* ---- 유동성 탭: 오늘의 글로벌·국내 유동성 투자의견 요약 ---- */
+  function liquidityOpinionHtml(d) {
+    var L = (d || {}).liquidity || {};
+    var t = L.temperature || {};
+    var gScore = typeof t.score === 'number' ? t.score : 0;
+    var ind = {};
+    (L.indicators || []).forEach(function (x) { ind[x.key] = x; });
+    var kr = {};
+    (((d || {}).liquidity_kr || {}).items || []).forEach(function (x) { kr[x.key] = x; });
+    var dep = kr.DEPOSIT, cre = kr.CREDIT, ratio = kr.CREDIT_RATIO, m2 = kr.M2;
+    if (!ind.DXY && !ind.US10Y && !dep) return '';
+
+    var jo = function (v) { return (v === null || v === undefined) ? '—' : (v / 10000).toFixed(1); };
+
+    // 국내 자금 점수 (-100 ~ +100)
+    var krScore = 0, krParts = 0;
+    if (dep && typeof dep.change_pct === 'number') {
+      krParts++;
+      krScore += dep.change_pct > 1 ? 40 : (dep.change_pct > 0 ? 15 : (dep.change_pct > -1 ? -15 : -40));
+    }
+    if (cre && typeof cre.change_pct === 'number') {
+      krParts++;
+      krScore += cre.change_pct < -0.5 ? 20 : (cre.change_pct < 0 ? 10 : (cre.change_pct < 1.5 ? -10 : -30));
+    }
+    if (ratio && typeof ratio.value === 'number') {
+      krParts++;
+      krScore += ratio.value >= 30 ? -30 : (ratio.value >= 25 ? -10 : (ratio.value >= 20 ? 10 : 25));
+    }
+    var total = krParts ? gScore * 0.55 + krScore * 0.45 : gScore;
+    var kind = total >= 15 ? 'buy' : (total <= -15 ? 'sell' : 'neutral');
+    var verdict = kind === 'buy' ? '유동성 우호적' : (kind === 'sell' ? '유동성 경계' : '중립·혼조');
+
+    // ① 글로벌 돈 사정
+    var gTone = gScore >= 15 ? '넉넉한 편' : (gScore <= -15 ? '팍팍한 편' : '반반인 상태');
+    var dxy = ind.DXY, us10 = ind.US10Y, vix = ind.VIX, fx = ind.USDKRW;
+    var dxy20 = dxy && typeof dxy.change_20d === 'number' ? dxy.change_20d : null;
+    var factors = [];
+    if (dxy20 !== null) {
+      factors.push(dxy20 > 0
+        ? '달러 인덱스가 ' + fmt(dxy.value, 1) + '로 최근 20거래일 새 ' + dxy20.toFixed(1) + '% 올라 달러가 강해지고 있어요. 달러가 강하면 미국으로 돈이 모여 한국 같은 신흥국 증시로 오는 돈이 줄어듭니다.'
+        : '달러 인덱스가 ' + fmt(dxy.value, 1) + '로 최근 20거래일 새 ' + Math.abs(dxy20).toFixed(1) + '% 내려 달러가 약해졌어요. 달러가 약하면 신흥국으로 돈이 흘러가기 좋은 환경이에요.');
+    }
+    if (us10 && typeof us10.change_20d === 'number' && Math.abs(us10.change_20d) >= 0.05) {
+      factors.push('미국 10년 금리는 ' + fmt(us10.value, 2) + '%로 ' + (us10.change_20d > 0 ? '올라' : '내려') +
+        ' 돈을 빌리는 값이 ' + (us10.change_20d > 0 ? '비싸졌어요' : '싸졌어요') + '.');
+    }
+    if (vix) {
+      factors.push('VIX(변동성)는 ' + fmt(vix.value, 2) + '로 ' + (vix.value >= 25 ? '높아 위험을 피하려는 분위기예요.'
+        : (vix.value <= 15 ? '낮아 위험을 감수하려는 분위기예요.' : '보통 수준이에요.')));
+    }
+    var sent1 = '세계 돈 사정은 ' + gTone + '이에요.' + (factors.length ? ' ' + factors[0] : '');
+
+    // ② 국내 증시 자금
+    var sent2 = '';
+    if (dep) {
+      sent2 = '국내 증시에 대기 중인 돈(고객예탁금)은 ' + jo(dep.value) + '조원으로 ' +
+        (typeof dep.change === 'number' ? (dep.change > 0 ? '최근 ' + Math.abs(dep.change / 10000).toFixed(1) + '조원 늘었어요.'
+          : '최근 ' + Math.abs(dep.change / 10000).toFixed(1) + '조원 줄었어요.') : '집계되고 있어요.');
+    }
+    if (cre) {
+      sent2 += ' 빚을 내서 산 주식(신용잔고)은 ' + jo(cre.value) + '조원으로 ' +
+        (typeof cre.change_pct === 'number'
+          ? (cre.change_pct < 0 ? '줄어 빚투 과열이 가라앉는 중이에요.' : '늘어 빚투가 다시 늘고 있어요.')
+          : '집계되고 있어요.');
+    }
+    if (!sent2 && m2) {
+      sent2 = '시중 통화량(M2)은 ' + fmt(m2.value, 1) + '조원으로 ' + (m2.change_pct > 0 ? '늘었어요.' : '줄었어요.');
+    }
+
+    // ③ 그래서 어떻게
+    var tip = kind === 'buy'
+      ? '돈이 마르지 않고 조금씩 풀리는 환경이에요. 다만 신용잔고 비율' + (ratio ? '(' + fmt(ratio.value, 1) + '%)' : '') +
+        '이 더 높아지면 조정이 커질 수 있으니, 빚을 늘리는 매매는 조심하세요.'
+      : kind === 'sell'
+        ? '돈이 조여드는 쪽이에요. 주식 비중을 줄이고 현금·단기채 쪽을 늘려 두는 걸 고려할 자리예요.'
+        : '돈이 넉넉하지도 마르지도 않은 상태예요. 방향이 정해질 때까지 현금 비중을 남겨 두는 편이 좋아요.';
+
+    var bond = null;
+    (((d || {}).bonds || {}).items || []).forEach(function (b) { if (b.key === 'US10Y') bond = b; });
+    var us10bp = bond && typeof bond.bp === 'number' ? (bond.bp > 0 ? '+' : '') + fmt(bond.bp, 1) + 'bp' : '—';
+
+    return '<div class="card supply-opinion liquidity-opinion ' + kind + '">' +
+      '<div class="so-head">' +
+      '<div><div class="vh-kicker">오늘의 글로벌·국내 유동성 투자의견 <span>기준 ' +
+      fmtBizDate((((d || {}).liquidity_kr || {}).asof || '').replace(/-/g, '')) + '</span></div>' +
+      '<div class="so-verdict">' + verdict + '</div></div>' +
+      triPill(kind, verdict, 'lg') +
+      '</div>' +
+      '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + tip + '</p>' +
+      '<ul class="so-checks">' +
+      '<li><b>① 글로벌</b><span>' +
+      (dxy ? '달러 인덱스 ' + fmt(dxy.value, 1) + (dxy20 === null ? '' : ' (20일 ' + pct(dxy20, 1) + ')') : '') +
+      (fx ? ' · 달러/원 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 1) + ')' : '') +
+      (us10 ? '<br>미 10년 금리 ' + fmt(us10.value, 3) + '% (' + us10bp + ')' : '') +
+      (vix ? ' · VIX ' + fmt(vix.value, 2) + ' (' + pct(vix.change_pct, 1) + ')' : '') +
+      '</span></li>' +
+      '<li><b>② 국내 자금</b><span>' +
+      (dep ? '고객예탁금 ' + jo(dep.value) + '조원 (' + pct(dep.change_pct, 2) + ')' : '') +
+      (cre ? ' · 신용잔고 ' + jo(cre.value) + '조원 (' + pct(cre.change_pct, 2) + ')' : '') +
+      (ratio ? '<br>신용잔고/예탁금 ' + fmt(ratio.value, 1) + '% ' +
+        (ratio.value >= 30 ? '(빚투 과열 주의)' : (ratio.value >= 25 ? '(조금 높은 편)' : '(양호)')) : '') +
+      (m2 ? ' · M2 ' + fmt(m2.value, 1) + '조원 (' + pct(m2.change_pct, 2) + ', 전월)' : '') +
+      '</span></li>' +
+      '<li><b>③ 대응 포인트</b><span>' + tip + '</span></li>' +
+      '</ul>' +
+      '</div>';
+  }
+
   function renderLiquidity() {
     var L = STATE.data.liquidity || {};
     var t = L.temperature || {};
@@ -708,6 +1061,7 @@
     }).join('');
 
     $('#liquidityBody').innerHTML =
+      liquidityOpinionHtml(STATE.data) +
       '<div class="card" style="margin-bottom:12px">' + gauge + '</div>' +
       '<div class="grid-cards">' + cards + '</div>' +
       '<div class="note">' + (L.note || '') + '</div>' +
@@ -861,22 +1215,136 @@
   }
 
   /* ---------------------------------------------------------------- 스크리너 */
+  /* 종목 발굴: ①투자 스타일 프리셋 ②자산/시장 ③타이밍 신호 ④기술적·가치 조건 ⑤정렬
+     — 모든 판정은 수집된 실제 지표(signal·precision·supply·consensus)만 사용한다. */
+
+  function screenGrade(s) {
+    var p = s.precision || {};
+    if (typeof p.grade === 'number') return p.grade;
+    return (s.signal || {}).grade || 3;
+  }
+  function screenScore(s) {
+    var p = s.precision || {};
+    return typeof p.score === 'number' ? p.score : (screenGrade(s) - 3) * 25;
+  }
+  function screenKind(s) {
+    var g = screenGrade(s);
+    return g >= 4 ? 'buy' : (g === 3 ? 'neutral' : 'sell');
+  }
+  function ma200Pos(s) {
+    var p = (s.ma_position_pct || {}).ma200;
+    if (p !== null && p !== undefined) return p;
+    var m = (s.ma || {}).ma200;
+    return (m && s.close) ? (s.close / m - 1) * 100 : null;
+  }
+  function targetUpside(s) {
+    var c = s.consensus || {};
+    if (!c.target || !s.close) return null;
+    return (c.target / s.close - 1) * 100;
+  }
+  function supplyNet(s) {
+    var sp = s.supply || {};
+    var f = sp.foreign, i = sp.institution;
+    if ((f === null || f === undefined) && (i === null || i === undefined)) return null;
+    return (f || 0) + (i || 0);
+  }
+  function atrPct(s) { return (((s.precision || {}).indicators || {}).atr || {}).pct; }
+  function recentUpSignal(s) {
+    var pat = (s.precision || {}).patterns || [];
+    for (var i = 0; i < pat.length; i++) {
+      var p = pat[i];
+      if (p.dir !== 'up') continue;
+      if (['ma_cross', 'macd_cross', 'divergence'].indexOf(p.type) < 0) continue;
+      if (p.ago === null || p.ago === undefined || p.ago <= 10) return true;
+    }
+    return false;
+  }
+
+  // 투자 스타일 프리셋
+  var PRESETS = [
+    { id: 'value-bounce', label: '💎 저평가 + 바닥 탈출', hint: 'PER 20배·PBR 1.2배 이하이면서 매수 신호 또는 과매도',
+      test: function (s) {
+        var cheap = (((s.per || 0) > 0 && s.per <= 20) || ((s.pbr || 0) > 0 && s.pbr <= 1.2));
+        return cheap && (screenGrade(s) >= 4 || (s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 <= 45));
+      } },
+    { id: 'dual-buy', label: '🤝 외인·기관 쌍끌이', hint: '외국인과 기관이 같은 날 함께 순매수 + 역배열 아님',
+      test: function (s) {
+        var sp = s.supply || {};
+        return (sp.foreign || 0) > 0 && (sp.institution || 0) > 0 && s.ma_alignment !== '역배열';
+      } },
+    { id: 'pullback', label: '🌊 우상향 눌림목', hint: '200일선 위(장기 상승) + 20일선이 잠시 아래로(단기 조정)',
+      test: function (s) {
+        var p = ma200Pos(s);
+        return p !== null && p > 0 && (s.ma20_slope_pct || 0) < 0;
+      } },
+    { id: 'dividend', label: '🛡 고배당·안정', hint: '배당수익률 1.5% 이상 + 하루 변동 4.5% 이하',
+      test: function (s) {
+        var a = atrPct(s);
+        return (s.div_yield || 0) >= 1.5 && (a === null || a === undefined || a <= 4.5);
+      } },
+    { id: 'etf-trend', label: '🧭 ETF 추세 강세', hint: 'ETF 중 차트 점수 매수 우위',
+      test: function (s) { return isEtfAsset(s) && screenGrade(s) >= 4; } }
+  ];
+
+  var ASSET_FILTERS = [
+    { id: 'ALL', label: '전체', test: function () { return true; } },
+    { id: 'KR', label: '국내 주식', test: function (s) { return s.market === 'KR' && !isEtfAsset(s); } },
+    { id: 'US', label: '미국 주식', test: function (s) { return s.market === 'US' && !isEtfAsset(s); } },
+    { id: 'KR_ETF', label: '국내 ETF', test: function (s) { return s.market === 'KR' && isEtfAsset(s); } },
+    { id: 'US_ETF', label: '미국 ETF', test: function (s) { return s.market === 'US' && isEtfAsset(s); } }
+  ];
+  var TIMING_FILTERS = [
+    { id: 'ALL', label: '전체', test: function () { return true; } },
+    { id: 'buy', label: '매수', test: function (s) { return screenGrade(s) >= 4; } },
+    { id: 'neutral', label: '중립', test: function (s) { return screenGrade(s) === 3; } },
+    { id: 'sell', label: '매도', test: function (s) { return screenGrade(s) <= 2; } }
+  ];
+  var CONDITIONS = [
+    { id: 'ma200', label: '200일선 위', hint: '장기 흐름이 살아 있는 종목',
+      test: function (s) { var p = ma200Pos(s); return p !== null && p > 0; } },
+    { id: 'rsi35', label: '과매도(RSI≤35)', hint: '많이 빠져 반등이 나올 수 있는 종목',
+      test: function (s) { return s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 <= 35; } },
+    { id: 'golden', label: '골든크로스·강세', hint: '최근 10거래일 안에 상향 교차·강세 다이버전스',
+      test: function (s) { return recentUpSignal(s); } },
+    { id: 'vol15', label: '거래량 1.5배+', hint: '평소보다 거래가 1.5배 이상',
+      test: function (s) { return (s.volume_ratio || 0) >= 1.5; } },
+    { id: 'per15', label: 'PER≤15', hint: '이익에 비해 주가가 낮은 편',
+      test: function (s) { return (s.per || 0) > 0 && s.per <= 15; } },
+    { id: 'pbr1', label: 'PBR≤1', hint: '회사 순자산보다 주가가 낮은 편',
+      test: function (s) { return (s.pbr || 0) > 0 && s.pbr <= 1; } },
+    { id: 'div2', label: '배당 2%+', hint: '배당수익률 2% 이상',
+      test: function (s) { return (s.div_yield || 0) >= 2; } },
+    { id: 'upside', label: '목표가 여력 15%+', hint: '증권가 목표주가까지 15% 이상 남은 종목',
+      test: function (s) { var u = targetUpside(s); return u !== null && u >= 15; } },
+    { id: 'foreign', label: '외인+기관 순매수', hint: '외국인과 기관 합계가 순매수',
+      test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } }
+  ];
+  var SORTS = [
+    { key: 'score', label: '매수 점수 높은 순', dir: -1 },
+    { key: 'upside', label: '목표가 여력 큰 순', dir: -1 },
+    { key: 'rsi14', label: 'RSI 낮은 순', dir: 1 },
+    { key: 'supply_net', label: '외인·기관 수급 많은 순', dir: -1 },
+    { key: 'change_pct', label: '등락률 높은 순', dir: -1 },
+    { key: 'market_cap', label: '시가총액 큰 순', dir: -1 }
+  ];
+
   var SCREEN_COLUMNS = [
     { key: 'name', label: '종목', type: 'text' },
+    { key: 'signal', label: '신호', type: 'sig' },
+    { key: 'reason', label: '한 줄 이유', type: 'text' },
     { key: 'close', label: '현재가', type: 'num' },
     { key: 'change_pct', label: '등락률', type: 'pct' },
+    { key: 'upside', label: '목표여력', type: 'pct' },
     { key: 'per', label: 'PER', type: 'num1' },
     { key: 'pbr', label: 'PBR', type: 'num2' },
     { key: 'div_yield', label: '배당%', type: 'num2' },
     { key: 'rsi14', label: 'RSI', type: 'num1' },
-    { key: 'macd_rel', label: 'MACD%', type: 'num2' },
     { key: 'volume_ratio', label: '거래량배', type: 'num2' },
     { key: 'ma_alignment', label: '이평배열', type: 'text' },
-    { key: 'signal', label: '시그널', type: 'sig' }
+    { key: '__act', label: '바로가기', type: 'text' }
   ];
 
   function macdRel(s) {
-    // 종목 간 비교를 위해 MACD 히스토그램을 주가 대비 %로 정규화
     var h = (s.macd || {}).macd_hist;
     if (h === null || h === undefined || !s.close) return null;
     return h / s.close * 100;
@@ -900,35 +1368,104 @@
     return (STATE.data.stocks || []).filter(function (s) { return p.test(s); }).length;
   }
 
-  function renderScreener() {
-    var counts = allTags();
-    var order = ['저평가', 'PBR 1배 이하', '고배당', '과매도', '과매수', '정배열', '역배열',
-                 'MACD 상향', 'MACD 하향', '거래량 급증', '고점 대비 -30%'];
-    var chipHtml = order.filter(function (t) { return counts[t]; }).map(function (t) {
-      return '<button class="chip' + (STATE.filters.indexOf(t) >= 0 ? ' on' : '') + '" data-tag="' + t + '">' +
-        t + '<span class="cnt">' + counts[t] + '</span></button>';
-    }).join('');
+  function screenValue(s, key) {
+    if (key === 'score' || key === 'signal') return screenScore(s) || screenGrade(s);
+    if (key === 'upside') return targetUpside(s);
+    if (key === 'supply_net') return supplyNet(s);
+    if (key === 'macd_rel') return macdRel(s);
+    return s[key];
+  }
 
+  // 한 줄 이유 — 실제 지표에서만 만든다.
+  function screenReason(s) {
+    var bits = [];
+    var net = supplyNet(s);
+    if (net !== null && net > 0) bits.push('외인·기관 순매수');
+    var p = ma200Pos(s);
+    if (p !== null && p > 0) bits.push('200일선 위');
+    if (s.ma_alignment === '정배열') bits.push('이평 정배열');
+    if (s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 <= 35) bits.push('과매도 반등 자리');
+    else if (s.rsi14 !== null && s.rsi14 !== undefined && s.rsi14 >= 70) bits.push('과열 주의');
+    if ((s.volume_ratio || 0) >= 1.5) bits.push('거래량 급증');
+    var up = targetUpside(s);
+    if (up !== null && up >= 15) bits.push('목표가 여력 ' + up.toFixed(0) + '%');
+    if ((s.div_yield || 0) >= 3) bits.push('배당 ' + s.div_yield.toFixed(1) + '%');
+    if (!bits.length) {
+      var g = screenGrade(s);
+      bits.push(g >= 4 ? '차트 신호 매수 우위' : (g === 3 ? '방향을 지켜보는 구간' : '차트 신호 매도 우위'));
+    }
+    return bits.slice(0, 3).join(' + ');
+  }
+
+  function openCompany(name) {
+    STATE.companyQuery = name;
+    STATE.dart = null;
+    var found = findCompany(name);
+    STATE.company = (found && !found.__biz) ? found : null;
+    STATE.companyBasic = null;
+    STATE.companyMiss = '';
+    if (!STATE.company) {
+      var k = findKrx(name);
+      if (k) STATE.companyBasic = k; else STATE.companyMiss = name;
+    }
+    switchTab('company');
+    renderCompany();
+  }
+
+  function renderScreener() {
+    if (STATE.asset === undefined) STATE.asset = 'ALL';
+    if (STATE.timing === undefined) STATE.timing = 'ALL';
+    if (!STATE.sort) STATE.sort = { key: 'score', dir: -1 };
+    var all = STATE.data.stocks || [];
+    var counts = allTags();
+
+    var preset = activePreset();
+    var asset = ASSET_FILTERS.filter(function (a) { return a.id === STATE.asset; })[0] || ASSET_FILTERS[0];
+    var timing = TIMING_FILTERS.filter(function (t) { return t.id === STATE.timing; })[0] || TIMING_FILTERS[0];
+    var conds = CONDITIONS.filter(function (c) { return STATE.filters.indexOf(c.id) >= 0; });
+
+    // 1) 프리셋
     var presetHtml = PRESETS.map(function (p) {
       return '<button class="preset' + (STATE.preset === p.id ? ' on' : '') + '" data-preset="' + p.id +
         '" title="' + p.hint + '">' + p.label + '<span class="cnt">' + presetCount(p) + '</span></button>';
     }).join('');
 
-    var favCount = (STATE.data.stocks || []).filter(function (s) { return isFav(s.code); }).length;
-    var preset = activePreset();
+    // 2) 자산/시장 · 3) 타이밍
+    var assetHtml = ASSET_FILTERS.map(function (a) {
+      var n = all.filter(a.test).length;
+      return '<button class="chip' + (STATE.asset === a.id ? ' on' : '') + '" data-asset="' + a.id + '">' +
+        a.label + '<span class="cnt">' + n + '</span></button>';
+    }).join('');
+    var timingHtml = TIMING_FILTERS.map(function (t) {
+      var n = all.filter(t.test).length;
+      return '<button class="chip chip-' + (t.id === 'buy' ? 'buy' : (t.id === 'sell' ? 'sell' : 'neutral')) +
+        (STATE.timing === t.id ? ' on' : '') + '" data-timing="' + t.id + '">' +
+        t.label + '<span class="cnt">' + n + '</span></button>';
+    }).join('');
 
-    var stocks = (STATE.data.stocks || []).filter(function (s) {
+    // 4) 조건 칩
+    var chipHtml = CONDITIONS.map(function (c) {
+      var n = all.filter(c.test).length;
+      return '<button class="chip' + (STATE.filters.indexOf(c.id) >= 0 ? ' on' : '') + '" data-tag="' + c.id +
+        '" title="' + c.hint + '">' + c.label + '<span class="cnt">' + n + '</span></button>';
+    }).join('');
+
+    var favCount = all.filter(function (s) { return isFav(s.code); }).length;
+
+    // 5) 거르기
+    var stocks = all.filter(function (s) {
       if (STATE.favOnly && !isFav(s.code)) return false;
+      if (!asset.test(s)) return false;
+      if (!timing.test(s)) return false;
       if (preset && !preset.test(s)) return false;
-      return STATE.filters.every(function (t) { return (s.tags || []).indexOf(t) >= 0; });
+      for (var i = 0; i < conds.length; i++) if (!conds[i].test(s)) return false;
+      return true;
     });
 
+    // 6) 정렬
+    var key = STATE.sort.key, dir = STATE.sort.dir;
     stocks.sort(function (a, b) {
-      var k = STATE.sort.key, dir = STATE.sort.dir;
-      var av, bv;
-      if (k === 'macd_rel') { av = macdRel(a); bv = macdRel(b); }
-      else if (k === 'signal') { av = (a.signal || {}).grade; bv = (b.signal || {}).grade; }
-      else { av = a[k]; bv = b[k]; }
+      var av = screenValue(a, key), bv = screenValue(b, key);
       if (typeof av === 'string' || typeof bv === 'string') {
         return String(av || '').localeCompare(String(bv || ''), 'ko') * dir;
       }
@@ -937,53 +1474,105 @@
       return (av - bv) * dir;
     });
 
+    // 7) 요약
+    var buyN = stocks.filter(function (s) { return screenGrade(s) >= 4; }).length;
+    var neuN = stocks.filter(function (s) { return screenGrade(s) === 3; }).length;
+    var sellN = stocks.filter(function (s) { return screenGrade(s) <= 2; }).length;
+    var avgChg = stocks.length
+      ? stocks.reduce(function (t, s) { return t + (s.change_pct || 0); }, 0) / stocks.length : null;
+    var netBuyN = stocks.filter(function (s) { var n = supplyNet(s); return n !== null && n > 0; }).length;
+    var above200 = stocks.filter(function (s) { var p = ma200Pos(s); return p !== null && p > 0; }).length;
+    var sent = stocks.length
+      ? (buyN > sellN ? '지금 조건에서는 <b>매수 신호가 더 많은 종목</b>이 잡혔어요 — 사는 쪽에 힘이 있는 구간이에요.'
+        : sellN > buyN ? '조건에 맞아도 <b>매도 신호가 더 많은 종목</b>이 섞여 있어요 — 차트를 꼭 확인하고 들어가세요.'
+          : '<b>매수와 매도 신호가 비슷</b>하게 섞였어요 — 종목별 차트를 보고 고르세요.')
+      : '<b>조건에 맞는 종목이 없어요.</b> 조건을 하나씩 풀거나 프리셋을 바꿔 보세요.';
+
+    var sumHtml = '<div class="screen-summary">' +
+      '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
+      '<span class="ss-of">/ 전체 ' + all.length + '종목</span>' +
+      '<span class="ss-stats">' +
+      triPill('buy', '매수 ' + buyN, 'sm') + triPill('neutral', '중립 ' + neuN, 'sm') + triPill('sell', '매도 ' + sellN, 'sm') +
+      (avgChg === null ? '' : '<span class="ss-stat">평균 등락 <b class="' + cls(avgChg) + '">' + pct(avgChg, 2) + '</b></span>') +
+      (netBuyN ? '<span class="ss-stat">외인·기관 순매수 <b>' + netBuyN + '</b></span>' : '') +
+      (above200 ? '<span class="ss-stat">200일선 위 <b>' + above200 + '</b></span>' : '') +
+      '</span></div>' +
+      '<p class="ss-sent">' + sent + '</p>' +
+      '</div>';
+
     var head = '<th class="fav-col">★</th>' + SCREEN_COLUMNS.map(function (c) {
+      var sortable = c.key !== 'reason' && c.key !== '__act';
       var ind = STATE.sort.key === c.key ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '';
-      return '<th data-sort="' + c.key + '">' + c.label + ind + '</th>';
+      return '<th' + (sortable ? ' data-sort="' + c.key + '"' : '') + '>' + c.label + ind + '</th>';
     }).join('');
 
     var rows = stocks.map(function (s) {
-      var m = s.macd || {};
+      var up = targetUpside(s);
+      var kind = screenKind(s);
       return '<tr class="' + (isFav(s.code) ? 'is-fav' : '') + '">' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? ' ' + etfBadge() : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
+        '<td>' + triPill(kind, null, 'sm') + '</td>' +
+        '<td class="scr-reason">' + screenReason(s) + '</td>' +
         '<td class="num">' + fmtPrice(s.close, s.market === 'US' ? 'USD' : 'KRW') + '</td>' +
         '<td class="num ' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</td>' +
+        '<td class="num ' + (up === null ? '' : cls(up)) + '">' + (up === null ? '—' : pct(up, 1)) + '</td>' +
         '<td class="num">' + fmt(s.per, 2) + '</td>' +
         '<td class="num">' + fmt(s.pbr, 2) + '</td>' +
         '<td class="num">' + fmt(s.div_yield, 2) + '</td>' +
         '<td class="num">' + fmt(s.rsi14, 1) + '</td>' +
-        '<td class="num ' + cls(macdRel(s)) + '">' + fmt(macdRel(s), 2) + '</td>' +
         '<td class="num ' + ((s.volume_ratio || 0) >= 1.5 ? 'up' : '') + '">' + fmt(s.volume_ratio, 2) + '</td>' +
         '<td>' + (s.ma_alignment || '—') + '</td>' +
-        '<td>' + sigBadge(s.signal) + '</td>' +
+        '<td class="scr-act"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
+        '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></td>' +
         '</tr>';
     }).join('');
 
-    var activeNote = [];
-    if (preset) activeNote.push('프리셋 ' + preset.label + ' (' + preset.hint + ')');
-    if (STATE.favOnly) activeNote.push('★ 관심종목만');
-    if (STATE.filters.length) activeNote.push('조건 ' + STATE.filters.join('·'));
+    var sortOpts = SORTS.map(function (o) {
+      return '<option value="' + o.key + '"' + (STATE.sort.key === o.key ? ' selected' : '') + '>' + o.label + '</option>';
+    }).join('');
+
+    // 모바일에서는 조건 묶음을 접어 두어 결과 표가 첫 화면에 보이게 한다.
+    var isNarrow = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth < 720 : false;
+    var filtOpen = (STATE.scrFilterOpen === undefined || STATE.scrFilterOpen === null) ? !isNarrow : STATE.scrFilterOpen;
+    var applied = (STATE.asset !== 'ALL' ? 1 : 0) + (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
 
     $('#screenBody').innerHTML =
-      '<div class="preset-bar"><span class="preset-label">조건 프리셋</span>' + presetHtml +
-        '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
-      '<div class="chips">' + chipHtml +
-        '<button class="chip fav-chip' + (STATE.favOnly ? ' on' : '') + '" data-favonly="1">★ 관심종목만<span class="cnt">' +
-        favCount + '</span></button></div>' +
-      '<div class="hint" style="margin:-4px 0 10px">' + stocks.length + ' / ' + (STATE.data.stocks || []).length + '종목' +
-      (activeNote.length ? ' · ' + activeNote.join(' · ') : ' · 전체') +
-      ' <span style="color:var(--text-faint)">(행의 ☆를 누르면 관심종목에 저장됩니다 · 브라우저에 유지)</span></div>' +
-      '<div class="table-wrap"><table><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="12" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다.</td></tr>') +
+      '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
+      '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
+      '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
+      '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
+      '<div class="chip-groups">' +
+      '<div class="chip-group"><span class="cg-label">자산·시장</span>' + assetHtml + '</div>' +
+      '<div class="chip-group"><span class="cg-label">타이밍 신호</span>' + timingHtml +
+      '<button class="chip fav-chip' + (STATE.favOnly ? ' on' : '') + '" data-favonly="1">★ 관심종목만' +
+      '<span class="cnt">' + favCount + '</span></button></div>' +
+      '<div class="chip-group"><span class="cg-label">기술적·가치 조건</span>' + chipHtml + '</div>' +
+      '</div></details>' +
+      sumHtml +
+      '<div class="scr-toolbar"><span class="hint">정렬</span>' +
+      '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
+      '<span class="hint">행의 ☆는 관심종목 저장 · 종목명이나 [차트]를 누르면 차트로 이동합니다.</span></div>' +
+      '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
+      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
       '<div class="note">PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
-      '거래량배는 당일 거래량 ÷ 직전 20거래일 평균입니다. 프리셋 판정은 수집된 실제 지표만 사용하며, ' +
-      '값이 없는 종목은 어떤 프리셋에도 잡히지 않습니다.</div>';
+      '거래량배는 당일 거래량 ÷ 직전 20거래일 평균. 신호 배지는 4축 종합 점수(추세·모멘텀·변동성·수급) 기준이고, ' +
+      '값이 없는 항목은 조건 판정에서 제외됩니다(추정치를 만들지 않음).</div>';
 
-    $$('[data-tag]', $('#screenBody')).forEach(function (b) {
+    var box = $('#screenBody');
+    var fbox = $('.scr-filter-box', box);
+    if (fbox) fbox.addEventListener('toggle', function () { STATE.scrFilterOpen = fbox.open; });
+
+    $$('[data-asset]', box).forEach(function (b) {
+      b.addEventListener('click', function () { STATE.asset = b.getAttribute('data-asset'); renderScreener(); });
+    });
+    $$('[data-timing]', box).forEach(function (b) {
+      b.addEventListener('click', function () { STATE.timing = b.getAttribute('data-timing'); renderScreener(); });
+    });
+    $$('[data-tag]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         var t = b.getAttribute('data-tag');
         var i = STATE.filters.indexOf(t);
@@ -991,41 +1580,54 @@
         renderScreener();
       });
     });
-    $$('[data-preset]', $('#screenBody')).forEach(function (b) {
+    var sel = $('#sortSelect');
+    if (sel) {
+      sel.addEventListener('change', function () {
+        var k = sel.value;
+        var o = SORTS.filter(function (x) { return x.key === k; })[0];
+        STATE.sort = { key: k, dir: o ? o.dir : -1 };
+        renderScreener();
+      });
+    }
+    $$('[data-preset]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         var id = b.getAttribute('data-preset');
         STATE.preset = STATE.preset === id ? null : id;
         renderScreener();
       });
     });
-    $$('[data-favonly]', $('#screenBody')).forEach(function (b) {
-      b.addEventListener('click', function () {
-        STATE.favOnly = !STATE.favOnly;
-        renderScreener();
-      });
+    $$('[data-favonly]', box).forEach(function (b) {
+      b.addEventListener('click', function () { STATE.favOnly = !STATE.favOnly; renderScreener(); });
     });
-    $$('[data-reset]', $('#screenBody')).forEach(function (b) {
+    $$('[data-reset]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
-        STATE.sort = { key: 'change_pct', dir: -1 };
+        STATE.asset = 'ALL'; STATE.timing = 'ALL';
+        STATE.sort = { key: 'score', dir: -1 };
         renderScreener();
       });
     });
-    $$('[data-fav]', $('#screenBody')).forEach(function (b) {
+    $$('[data-fav]', box).forEach(function (b) {
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
         toggleFav(b.getAttribute('data-fav'));
       });
     });
-    $$('th[data-sort]', $('#screenBody')).forEach(function (th) {
+    $$('[data-company-link]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        openCompany(b.getAttribute('data-company-link'));
+      });
+    });
+    $$('th[data-sort]', box).forEach(function (th) {
       th.addEventListener('click', function () {
         var k = th.getAttribute('data-sort');
         if (STATE.sort.key === k) STATE.sort.dir *= -1;
-        else STATE.sort = { key: k, dir: k === 'name' || k === 'ma_alignment' ? 1 : -1 };
+        else STATE.sort = { key: k, dir: (k === 'name' || k === 'ma_alignment') ? 1 : -1 };
         renderScreener();
       });
     });
-    bindTargetCards($('#screenBody'));
+    bindTargetCards(box);
   }
 
   /* ---------------------------------------------------------------- 차트 탭 */
@@ -1050,43 +1652,630 @@
     return fmt(v, 0) + '원';
   }
 
-  function biasBadge(bias) {
-    var map = { buy: 'sig-4', neutral: 'sig-3', sell: 'sig-2' };
-    return '<span class="badge ' + (map[bias] || 'sig-3') + '">' + (BIAS_LABEL[bias] || '중립') + '</span>';
+  /* ================================================================
+     차트·시그널 — "매수 / 중립 / 매도" 3단계로 쉽게 읽기
+     · 맨 위: 5초 결론(신호등) → 사고팔 가격 → 차트 → 근거 순서
+     · 전문 용어는 쉬운 말로 풀고, 어려운 숫자는 <details>에 접어 둔다
+     ================================================================ */
+  var TRI = { buy: '매수', neutral: '중립', sell: '매도' };
+  var TRI_SUB = {
+    'strong-buy': '적극 매수 고려', 'buy': '분할 매수 권장', 'neutral': '방향성 확인 후 진입',
+    'sell': '분할 익절·비중 축소', 'strong-sell': '리스크 관리 우선'
+  };
+  var TRI_HEAD = {
+    buy: '지금은 살 만한 자리예요',
+    neutral: '지금은 지켜볼 자리예요',
+    sell: '지금은 팔거나 비중을 줄일 자리예요'
+  };
+
+  function triOfGrade(g) { return g >= 4 ? 'buy' : (g === 3 ? 'neutral' : 'sell'); }
+  function triOfScore(s) { return s >= 0.25 ? 'buy' : (s <= -0.25 ? 'sell' : 'neutral'); }
+  function triOfIndex(s) { return s >= 15 ? 'buy' : (s > -15 ? 'neutral' : 'sell'); }
+
+  function triPill(kind, text, size) {
+    return '<span class="tri ' + kind + (size ? ' ' + size : '') + '">' +
+      (text === null || text === undefined ? TRI[kind] : text) + '</span>';
   }
 
-  function axisTableHtml(p) {
+  // 매도(왼쪽) ↔ 중립(가운데) ↔ 매수(오른쪽) 3구간 게이지. 판정 구간과 바늘 위치를 일치시킨다.
+  function triBoardHtml(score, kind) {
+    var s = Math.max(-100, Math.min(100, score || 0));
+    var pos = s <= -15 ? 33.33 * (s + 100) / 85
+      : (s < 15 ? 33.33 + 33.34 * (s + 15) / 30
+        : 66.67 + 33.33 * (s - 15) / 85);
+    return '<div class="tri-board">' +
+      '<div class="tri-track">' +
+      '<div class="tri-seg sell' + (kind === 'sell' ? ' on' : '') + '">매도</div>' +
+      '<div class="tri-seg neutral' + (kind === 'neutral' ? ' on' : '') + '">중립</div>' +
+      '<div class="tri-seg buy' + (kind === 'buy' ? ' on' : '') + '">매수</div>' +
+      '<i class="tri-pointer" style="left:' + pos.toFixed(1) + '%"></i>' +
+      '</div>' +
+      '<div class="tri-scale"><span>← 팔기 좋은 쪽</span><span>사기 좋은 쪽 →</span></div>' +
+      '</div>';
+  }
+
+  function countChipsHtml(c) {
+    c = c || {};
+    return '<span class="cnt-chip buy">매수 <b>' + (c.buy || 0) + '</b></span>' +
+      '<span class="cnt-chip neutral">중립 <b>' + (c.neutral || 0) + '</b></span>' +
+      '<span class="cnt-chip sell">매도 <b>' + (c.sell || 0) + '</b></span>';
+  }
+
+  function countBarHtml(c) {
+    c = c || {};
+    var total = (c.buy || 0) + (c.neutral || 0) + (c.sell || 0);
+    if (!total) return '';
+    var seg = function (n, k) {
+      return n ? '<i class="' + k + '" style="width:' + (n / total * 100).toFixed(1) + '%"></i>' : '';
+    };
+    return '<span class="cnt-bar">' + seg(c.buy || 0, 'buy') + seg(c.neutral || 0, 'neutral') +
+      seg(c.sell || 0, 'sell') + '</span>';
+  }
+
+  // ---- 전문 용어 → 쉬운 말 ----
+  var EASY_LABEL = {
+    'MA 배열': '이동평균선 정렬',
+    'MA20 기울기': '20일 평균선 방향',
+    'MA200 대비': '장기 흐름(200일선)',
+    'ADX 추세강도': '추세 힘의 세기',
+    '일목 구름대': '매물벽(구름대)',
+    'RSI(14)': '과열·침체 온도(RSI)',
+    'MACD 히스토그램': '상승·하락 힘(MACD)',
+    '스토캐스틱 %K/%D': '단기 반등 탄력',
+    '다이버전스': '힘의 방향 변화',
+    'ATR(14)': '하루 변동 폭',
+    '볼린저 %B': '밴드 안 가격 위치',
+    '거래량 비율': '평소 대비 거래량',
+    'OBV(20일)': '거래량 유입 흐름',
+    '외국인+기관 순매수': '외국인·기관 매매'
+  };
+
+  var EASY_AXIS_NAME = { trend: '추세(방향)', momentum: '모멘텀(힘)', volatility: '변동성(출렁임)', volume: '거래량·수급' };
+
+  function numIn(s, re) {
+    var m = String(s === null || s === undefined ? '' : s).match(re || /-?\d+(?:\.\d+)?/);
+    if (!m) return null;
+    var v = m[1] !== undefined ? m[1] : m[0];
+    v = parseFloat(String(v).replace(/,/g, ''));
+    return isFinite(v) ? v : null;
+  }
+
+  // 4축 항목 하나 → {쉬운 문장, 매수/중립/매도 배지}
+  function easyItem(label, value, score, p) {
+    var v = String(value === null || value === undefined ? '' : value);
+    var out = function (t, k) { return { t: t, k: k || null }; };
+    if (label === 'MA 배열') {
+      return score > 0 ? out('짧은 기간 평균선이 긴 기간 평균선 위에 있어요 — 오르는 순서로 정리된 상태예요.', 'buy')
+        : score < 0 ? out('짧은 기간 평균선이 긴 기간 평균선 아래로 내려가 있어요 — 내리는 순서로 정리된 상태예요.', 'sell')
+          : out('최근 주가 흐름이 아직 자리를 못 잡고 평균선끼리 엇갈려 있어요.', 'neutral');
+    }
+    if (label === 'MA20 기울기') {
+      var g = numIn(v, /(-?\d+(?:\.\d+)?)\s*%/);
+      if (g === null) return out('20일 평균선이 어느 쪽으로 가는지 계산하지 못했어요.', 'neutral');
+      return g < -0.5 ? out('최근 5일 동안 20일 평균선이 ' + Math.abs(g).toFixed(1) + '% 내려왔어요 — 흐름이 아래쪽으로 기울고 있어요.', 'sell')
+        : g > 0.5 ? out('최근 5일 동안 20일 평균선이 ' + g.toFixed(1) + '% 올라왔어요 — 흐름이 위쪽으로 기울고 있어요.', 'buy')
+          : out('20일 평균선이 거의 평평해요 — 방향이 아직 정해지지 않았어요.', 'neutral');
+    }
+    if (label === 'MA200 대비') {
+      var d = numIn(v, /\(([-+]?\d+(?:\.\d+)?)\s*%\)/);
+      if (d === null) return out('1년 평균 가격과 비교하지 못했어요.', 'neutral');
+      return d < 0 ? out('1년 평균 가격보다 ' + Math.abs(d).toFixed(1) + '% 아래에서 거래되고 있어요 — 장기 흐름은 아직 아래쪽이에요.', 'sell')
+        : out('1년 평균 가격보다 ' + d.toFixed(1) + '% 위에서 거래되고 있어요 — 장기 흐름은 위쪽이에요.', 'buy');
+    }
+    if (label === 'ADX 추세강도') {
+      var adx = numIn(v, /ADX\s*([\d.]+)/);
+      var dm = v.match(/\+DI\s*([\d.]+)\s*\/\s*-DI\s*([\d.]+)/);
+      var up = dm ? parseFloat(dm[1]) > parseFloat(dm[2]) : score > 0;
+      if (adx !== null && adx < 20) return out('아직 한 방향으로 힘이 모이지 않았어요 — 방향이 흔들릴 수 있는 구간이에요.', 'neutral');
+      var strength = adx === null ? '' : (adx >= 25 ? '힘 있게 ' : '슬슬 ');
+      return out('추세가 ' + strength + (up ? '위쪽으로' : '아래쪽으로') + ' 움직이고 있어요' +
+        (adx === null ? ' (힘의 세기는 계산하지 못했어요).' : ' (힘 ' + adx.toFixed(1) + ').'), up ? 'buy' : 'sell');
+    }
+    if (label === '일목 구름대') {
+      if (v.indexOf('아래') >= 0) return out('위에 매물 벽(구름대)이 있어서 반등해도 막힐 수 있는 자리예요.', 'sell');
+      if (v.indexOf('위') >= 0) return out('가격이 매물 벽(구름대) 위에 있어요 — 아래쪽이 받쳐 주는 자리예요.', 'buy');
+      return out('매물 벽(구름대) 근처에서 방향을 찾고 있어요 — 위로 뚫는지 보세요.', 'neutral');
+    }
+    if (label === 'RSI(14)') {
+      var r = numIn(v);
+      if (r === null) return out('', 'neutral');
+      if (r <= 30) return out('많이 빠져서 반등이 나올 수 있는 자리예요(과매도, 온도 ' + r.toFixed(0) + ').', 'buy');
+      if (r >= 70) return out('많이 올라서 쉬어갈 수 있는 자리예요(과매수, 온도 ' + r.toFixed(0) + ').', 'sell');
+      return out('과열도 침체도 아닌 중간 온도예요(온도 ' + r.toFixed(0) + ').', 'neutral');
+    }
+    if (label === 'MACD 히스토그램') {
+      return v.indexOf('-') === 0
+        ? out('하락 힘이 상승 힘보다 세요 — 아래로 미는 힘이 더 큽니다.', 'sell')
+        : out('상승 힘이 시그널선을 웃돌고 있어요' + (v.indexOf('확대') >= 0 ? ' — 게다가 점점 커지는 중이에요.' : '.'), 'buy');
+    }
+    if (label === '스토캐스틱 %K/%D') {
+      var kd = v.match(/([\d.]+)\s*\/\s*([\d.]+)/);
+      if (!kd) return out('', 'neutral');
+      return parseFloat(kd[1]) >= parseFloat(kd[2])
+        ? out('단기 흐름이 위로 꺾여 반등 탄력이 붙었어요.', 'buy')
+        : out('단기 흐름이 아래로 꺾여 탄력이 떨어졌어요.', 'sell');
+    }
+    if (label === '다이버전스') {
+      if (v.indexOf('강세') >= 0) return out('주가는 더 내려갔는데 매수 힘은 오히려 살아나며 바닥을 다지는 신호가 나왔어요.', 'buy');
+      if (v.indexOf('약세') >= 0) return out('주가는 더 올라갔는데 힘은 빠지고 있어요 — 고점 주의 신호예요.', 'sell');
+      return out('지금은 힘의 방향이 크게 어긋난 곳이 없어요.', 'neutral');
+    }
+    if (label === 'ATR(14)') {
+      var ap = numIn(v, /종가의\s*([\d.]+)\s*%/);
+      if (ap === null) return out('', 'neutral');
+      return ap >= 4 ? out('하루에도 가격이 ' + ap.toFixed(1) + '%씩 출렁여요 — 변동이 커서 손절·목표를 넉넉히 잡아야 해요.', 'sell')
+        : ap >= 2 ? out('하루 변동 폭이 가격의 ' + ap.toFixed(1) + '% 정도예요 — 보통 수준이에요.', 'neutral')
+          : out('하루 변동이 ' + ap.toFixed(1) + '%로 작아요 — 잠잠한 구간이에요.', 'buy');
+    }
+    if (label === '볼린저 %B') {
+      var squeeze = !!(p && p.indicators && p.indicators.bollinger && p.indicators.bollinger.squeeze);
+      var b = numIn(v);
+      if (squeeze) return out('가격이 좁은 폭에 갇혀 힘을 모으고 있어요 — 곧 큰 움직임이 올 수 있어요.', 'neutral');
+      if (b === null) return out('', 'neutral');
+      if (b >= 80) return out('밴드 위쪽 끝에 붙어 있어요 — 과열이거나 곧 크게 흔들릴 수 있어요.', 'sell');
+      if (b <= 20) return out('밴드 아래쪽 끝에 붙어 있어요 — 곧 크게 흔들릴 수 있는 자리예요.', 'sell');
+      return out('밴드 안쪽 ' + b.toFixed(0) + '% 위치에서 안정적으로 움직이고 있어요.', 'buy');
+    }
+    if (label === '거래량 비율') {
+      var vr = numIn(v, /([\d.]+)\s*배/);
+      if (vr === null) return out('', 'neutral');
+      return vr >= 1.5 ? out('평소보다 거래가 ' + vr.toFixed(1) + '배 많아요 — 관심이 몰리고 있어요.', 'buy')
+        : vr >= 1.1 ? out('평소보다 거래가 조금 많은 편이에요.', 'neutral')
+          : vr <= 0.7 ? out('평소보다 거래가 적어요 — 힘이 실리지 않은 움직임이에요.', 'neutral')
+            : out('거래는 평소와 비슷한 수준이에요.', 'neutral');
+    }
+    if (label === 'OBV(20일)') {
+      if (v.indexOf('상승') >= 0) return out('거래량으로 보면 사려는 쪽이 조금 더 세요.', 'buy');
+      if (v.indexOf('하락') >= 0) return out('거래량으로 보면 팔려는 쪽이 조금 더 세요.', 'sell');
+      return out('거래량은 어느 쪽으로도 기울지 않았어요.', 'neutral');
+    }
+    if (label === '외국인+기관 순매수') {
+      return v.indexOf('-') === 0
+        ? out('외국인과 기관이 최근 순매도(팔고 있어요)예요.', 'sell')
+        : out('외국인과 기관이 최근 순매수(사들이고 있어요)예요.', 'buy');
+    }
+    return out('', null);
+  }
+
+  function axisPlain(key, ax, p) {
+    var s = ax.score;
+    if (key === 'trend') {
+      return s >= 15 ? '주가가 위쪽으로 가는 흐름이 비교적 뚜렷해요.'
+        : s <= -15 ? '주가가 아래쪽으로 가는 흐름이 우세해요.'
+          : '위로도 아래로도 방향이 확실하지 않아요 — 방향이 정해질 때까지 서두를 필요가 없어요.';
+    }
+    if (key === 'momentum') {
+      return s >= 15 ? '오르려는 힘이 살아 있는 구간이에요.'
+        : s <= -15 ? '오르려는 힘이 빠지고 있는 구간이에요.'
+          : '오르려는 힘과 빠지는 힘이 비슷하게 맞서고 있어요.';
+    }
+    if (key === 'volatility') {
+      var ap = (p && p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+      if (ap === null || ap === undefined) {
+        return s >= 15 ? '가격이 비교적 얌전하게 움직여요.' : (s <= -15 ? '가격이 크게 출렁여요.' : '가격 출렁임은 보통 수준이에요.');
+      }
+      return ap >= 4 ? '가격이 크게 출렁여요 — 손절·목표를 넓게 잡아야 해요.'
+        : ap >= 2 ? '가격 출렁임은 보통 수준이에요.'
+          : '가격이 잠잠하게 움직여요 — 손절·목표를 좁게 잡아도 돼요.';
+    }
+    if (key === 'volume') {
+      return s >= 15 ? '사려는 돈이 들어오고 있어요.'
+        : s <= -15 ? '사려는 돈이 빠지고 있어요.'
+          : '누가 사고파는지(수급)는 아직 뚜렷하지 않아요.';
+    }
+    return '';
+  }
+
+  // ---- 패턴·신호 탐지: 이름 대신 무슨 뜻인지 ----
+  function patternPlain(pt) {
+    var t = pt.type || '';
+    var up = pt.dir === 'up';
+    if (t === 'ma_cross') {
+      return up ? '단기 선이 장기 선을 위로 뚫었어요(매수 신호). 오르는 힘이 붙기 시작했다는 뜻이에요.'
+        : '단기 선이 장기 선을 아래로 뚫었어요(매도 신호). 흐름이 꺾였다는 뜻이에요.';
+    }
+    if (t === 'macd_cross') {
+      return up ? '차트의 힘 지표(MACD)가 시그널선을 위로 뚫었어요(매수 신호). 상승 힘이 붙는 자리예요.'
+        : '차트의 힘 지표(MACD)가 시그널선을 아래로 뚫었어요(매도 신호). 하락 힘이 커지는 자리예요.';
+    }
+    if (t === 'stoch_cross') {
+      return up ? '단기 지표(스토캐스틱)가 바닥에서 위로 꺾였어요(매수 신호). 반등이 시작되는 자리예요.'
+        : '단기 지표(스토캐스틱)가 꼭대기에서 아래로 꺾였어요(매도 신호). 쉬어가는 자리예요.';
+    }
+    if (t === 'divergence') {
+      return up ? '주가는 더 내려갔는데 매수 힘은 오히려 살아나며 바닥을 다지는 신호가 나왔어요.'
+        : '주가는 더 올라갔는데 힘은 빠지고 있어요 — 고점 주의 신호예요.';
+    }
+    if (t === 'rsi_reversal') {
+      return up ? '과매도(많이 빠진 상태)에서 벗어나 반등 쪽으로 돌아섰어요.' : '과매수(많이 오른 상태)에서 식어 내려오고 있어요.';
+    }
+    var txt = String(pt.text || '');
+    if (txt.indexOf('골든크로스') >= 0) return '단기 선이 장기 선을 위로 뚫었어요(매수 신호).';
+    if (txt.indexOf('데드크로스') >= 0) return '단기 선이 장기 선을 아래로 뚫었어요(매도 신호).';
+    if (txt.indexOf('강세') >= 0) return '주가는 더 빠졌는데 힘은 살아남았어요(바닥 신호).';
+    if (txt.indexOf('약세') >= 0) return '주가는 더 올랐는데 힘은 빠졌어요(고점 주의).';
+    return up ? '매수 쪽 신호가 새로 나왔어요.' : (pt.dir === 'down' ? '매도 쪽 신호가 새로 나왔어요.' : '');
+  }
+
+  function patternShort(pt) {
+    var t = pt.type || '';
+    var up = pt.dir === 'up';
+    if (t === 'macd_cross') return up ? 'MACD가 위로 교차' : 'MACD가 아래로 교차';
+    if (t === 'stoch_cross') return up ? '단기 지표가 바닥에서 반등' : '단기 지표가 꼭대기에서 꺾임';
+    if (t === 'ma_cross') return up ? '이동평균선 골든크로스' : '이동평균선 데드크로스';
+    if (t === 'divergence') return up ? '바닥 다지기(강세 다이버전스)' : '힘 빠짐(약세 다이버전스)';
+    if (t === 'rsi_reversal') return up ? 'RSI가 과매도에서 벗어남' : 'RSI가 과매수에서 식음';
+    return String(pt.text || '');
+  }
+
+  function agoText(ago) {
+    if (ago === 0) return '오늘 ';
+    if (ago === 1) return '어제 ';
+    if (ago === undefined || ago === null) return '최근 ';
+    return ago + '거래일 전 ';
+  }
+
+  function recentSignalText(p) {
+    if (!p || !(p.patterns || []).length) return '';
+    var pts = p.patterns.filter(function (pt) { return pt.ago === undefined || pt.ago === null || pt.ago <= 5; }).slice(0, 2);
+    if (!pts.length) return '';
+    return pts.map(function (pt) { return agoText(pt.ago) + patternShort(pt); }).join(', ') + ' 신호가 나왔어요.';
+  }
+
+  function flagPlain(f) {
+    var t = String(f || '');
+    if (/MA200/.test(t)) return '1년 평균선(200일선)보다 아래예요 — 장기 흐름은 아직 약해요.';
+    if (/과매수/.test(t)) return t.replace('과매수', '') + '과열 상태예요 — 쉬어갈 수 있어요.';
+    if (/과매도/.test(t)) return t.replace('과매도', '') + '많이 빠진 상태예요 — 반등이 나올 수 있어요.';
+    if (/스퀴즈|수축/.test(t)) return '가격이 좁은 폭에 갇혀 힘을 모으고 있어요 — 곧 크게 움직일 수 있어요.';
+    if (/ADX/.test(t)) return '추세가 강하게 붙었어요 — 방향을 거스르는 매매는 위험해요.';
+    if (/골든크로스/.test(t)) return t.replace(/\s*\(.*\)\s*$/, '') + ' — 매수 쪽 신호가 나왔어요.';
+    if (/데드크로스|역전/.test(t)) return t.replace(/\s*\(.*\)\s*$/, '') + ' — 매도 쪽 신호가 나왔어요.';
+    return t;
+  }
+
+  // ---- 가격대 라벨을 쉬운 말로 ----
+  function easyBasis(v) {
+    var s = String(v || '');
+    var map = [
+      [/피봇 S1/g, '단기 지지선(S1)'], [/피봇 S2/g, '2차 지지선(S2)'],
+      [/피봇 R1/g, '단기 저항선(R1)'], [/피봇 R2/g, '2차 저항선(R2)'],
+      [/볼린저 중심/g, '볼린저 밴드 가운데'], [/20일선/g, '20일 평균선'],
+      [/60일선/g, '60일 평균선'], [/일목 기준선/g, '일목 기준선(중기 균형선)'],
+      [/MA200/g, '200일 평균선'], [/ATR14/g, '하루 변동 폭(ATR)']
+    ];
+    map.forEach(function (m) { s = s.replace(m[0], m[1]); });
+    return s;
+  }
+
+  function biasBadge(bias) {
+    return triPill(bias === 'buy' ? 'buy' : (bias === 'sell' ? 'sell' : 'neutral'), null, 'sm');
+  }
+
+  /* ---- ① 5초 결론 카드 ---- */
+  function heroLines(kind, p) {
+    var lines = [];
+    var AXIS_GOOD = {
+      trend: '위로 가는 흐름', momentum: '살아 있는 매수 힘',
+      volatility: '얌전한 가격 움직임', volume: '들어오는 매수 자금'
+    };
+    var AXIS_BAD = {
+      trend: '아래로 가는 흐름', momentum: '빠지는 매수 힘',
+      volatility: '큰 가격 출렁임', volume: '빠지는 매수 자금'
+    };
+    var good = [], bad = [];
+    if (p && p.axes) {
+      p.axes.forEach(function (ax) {
+        if (ax.key === 'volatility') {
+          var ap = (p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+          if (ap === null || ap === undefined) return;
+          if (ap >= 4) bad.push('큰 가격 출렁임');
+          else if (ap < 2) good.push('잠잠한 가격 움직임');
+          return;
+        }
+        if (ax.score >= 15) good.push(AXIS_GOOD[ax.key] || ax.name);
+        else if (ax.score <= -15) bad.push(AXIS_BAD[ax.key] || ax.name);
+      });
+    }
+    var why;
+    if (good.length && bad.length) {
+      why = '좋은 신호는 ' + good.slice(0, 2).join('·') + ', 걸리는 부분은 ' + bad.slice(0, 2).join('·') + '이에요.';
+    } else if (good.length) {
+      why = good.slice(0, 3).join('·') + ' 쪽 신호가 우세해요.';
+    } else if (bad.length) {
+      why = bad.slice(0, 3).join('·') + ' 쪽 신호가 우세해요.';
+    } else {
+      why = '사라는 신호와 팔라는 신호가 비슷하게 섞여 있어요.';
+    }
+    lines.push({ k: '지금', v: why });
+
+    var recent = recentSignalText(p);
+    if (recent) lines.push({ k: '최근', v: recent });
+
+    var act = {
+      buy: '한 번에 다 사기보다 아래 ‘분할 매수 자리’까지 기다려 나눠 담는 편이 안전해요.',
+      neutral: '새로 사기보다 지켜보세요. ‘분할 매수 자리’까지 내려오거나 저항을 넘어서면 그때 움직이면 돼요.',
+      sell: '갖고 있다면 ‘수익 실현’ 자리에서 일부를 팔아 이익을 챙기거나 비중을 줄이는 걸 생각해 볼 자리예요.'
+    }[kind];
+    lines.push({ k: '그래서', v: act });
+    return lines;
+  }
+
+  function verdictHeroHtml(o, cur, isIndex) {
+    var a = o.advice || {};
+    var p = o.precision || null;
+    var grade = (p && p.grade) || a.grade || 3;
+    var tone = (p && p.tone) || a.tone || 'neutral';
+    var score = (p && typeof p.score === 'number') ? p.score
+      : (typeof a.score === 'number' ? a.score * 10 : 0);
+    var kind = triOfGrade(grade);
+    var sub = TRI_SUB[tone] || TRI_SUB[kind] || '';
+    var c = a.counts || {};
+    var lines = heroLines(kind, p);
+    var flags = (p && p.flags) || [];
+
+    var details = '';
+    if (p || (a.rationale || []).length) {
+      details = '<details class="vh-more"><summary>점수와 판단 근거 자세히 보기</summary>' +
+        '<div class="vh-nums">' +
+        (p ? '<span>4축 종합 <b>' + signed(p.score, 1) + '</b> / 100</span>' : '') +
+        (typeof a.score === 'number' ? '<span>5기법 합산 <b>' + signed(a.score, 0) + '</b> / 10</span>' : '') +
+        (p && p.verdict ? '<span>원래 판정 <b>' + p.verdict + '</b></span>' : '') +
+        '</div>' +
+        (flags.length ? '<ul class="vh-flag">' + flags.map(function (f) {
+          return '<li>· ' + flagPlain(f) + '</li>';
+        }).join('') + '</ul>' : '') +
+        ((a.rationale || []).length ? '<ul class="advice-lines">' + a.rationale.map(function (t) {
+          return '<li>' + t + '</li>';
+        }).join('') + '</ul>' : '') +
+        '</details>';
+    }
+
+    return '<div class="card advice-card verdict-hero tone-' + tone + ' ' + kind + '">' +
+      '<div class="vh-top">' +
+      '<div class="vh-left">' +
+      '<div class="vh-kicker">① 지금 어떻게 할까요? <span>5초 요약</span></div>' +
+      '<div class="vh-verdict">' + TRI[kind] + '</div>' +
+      '<div class="vh-sub">' + TRI_HEAD[kind] + (sub ? ' · <em>' + sub + '</em>' : '') + '</div>' +
+      '</div>' +
+      '<div class="vh-right">' + triBoardHtml(score, kind) + '</div>' +
+      '</div>' +
+      '<ul class="vh-lines">' + lines.map(function (l) {
+        return '<li><span class="vh-key">' + l.k + '</span><span class="vh-val">' + l.v + '</span></li>';
+      }).join('') + '</ul>' +
+      '<div class="vh-counts"><span class="vh-counts-title">5가지 기법으로 본 신호</span>' +
+      countChipsHtml(c) + countBarHtml(c) + '</div>' +
+      details +
+      '<div class="advice-note">' + (a.disclaimer || '기술적 지표 기반 참고용 분석입니다. 최종 투자 판단은 본인 책임입니다.') + '</div>' +
+      '</div>';
+  }
+
+  /* ---- ② 언제 사고, 언제 팔까 ---- */
+  function planHtml(o, cur, isIndex) {
+    var a = o.advice;
+    if (!a) return '';
+    var lv = a.levels || {};
+    var close = o.close;
+    var dist = function (box) { return (close && box && box.price) ? (box.price / close - 1) * 100 : null; };
+    var money = function (v) { return fmtLevel(v, cur, isIndex); };
+
+    function row(box, tag, why, tone) {
+      if (!box) return '';
+      var d = dist(box);
+      return '<div class="plan-row ' + tone + '">' +
+        '<div class="plan-line"><span class="plan-tag">' + tag + '</span>' +
+        '<b class="plan-price">' + money(box.price) + '</b>' +
+        '<em class="plan-dist ' + cls(d) + '">' + (d === null ? '' : (d > 0 ? '+' : '') + d.toFixed(1) + '%') + '</em></div>' +
+        '<p class="plan-why">' + why + (box.label ? ' <span class="basis">(' + easyBasis(box.label) + ')</span>' : '') + '</p>' +
+        '</div>';
+    }
+
+    var entry1 = lv.entry1, entry2 = lv.entry2, t1 = lv.target1, t2 = lv.target2, stop = lv.stop;
+    var d1 = entry1 && dist(entry1);
+    var entryWhy1 = d1 === null ? '이 가격대 부근까지 내려오면 나눠서 사기 좋은 자리예요.'
+      : '지금보다 ' + Math.abs(d1).toFixed(1) + '% 더 내려오면 1차로 조금씩 사기 좋은 자리예요.';
+    var d2 = entry2 && dist(entry2);
+    var entryWhy2 = d2 === null ? '더 눌릴 때 한 번 더 담는 자리예요.'
+      : '지금보다 ' + Math.abs(d2).toFixed(1) + '% 내려오면 2차로 한 번 더 담는 자리예요.';
+    var dt1 = t1 && dist(t1);
+    var targetWhy1 = dt1 === null ? '여기까지 오르면 일부를 팔아 이익을 챙기는 자리예요.'
+      : '지금보다 ' + dt1.toFixed(1) + '% 오르면 일부를 팔아 이익을 챙기는 자리예요.';
+    var targetWhy2 = '더 오르면 2차로 이익을 챙기는 자리예요.';
+
+    var rr = lv.risk_reward;
+    var rrText = (rr === null || rr === undefined)
+      ? '지금은 손익비를 계산하기 어려운 구간이에요.'
+      : (rr >= 2 ? '지금 사면 버는 폭이 잃는 폭의 ' + fmt(rr, 2) + '배예요 — 유리한 자리예요.'
+        : rr >= 1 ? '지금 사면 버는 폭이 잃는 폭보다 조금 커요 — 무난한 자리예요.'
+          : '지금 사면 버는 폭보다 잃는 폭이 더 커요 — 조금 더 좋은 자리를 기다리는 편이 안전해요.');
+
+    return '<div class="card plan-card">' +
+      '<div class="block-title">② 언제 사고, 언제 팔까? <span class="hint" style="font-weight:400">' +
+      '가격 자리만 보면 됩니다</span></div>' +
+      '<div class="plan-grid">' +
+      '<div class="plan-col buy"><div class="plan-h">' + triPill('buy', null, 'sm') + ' 나눠서 사는 자리</div>' +
+      row(entry1, '1차', entryWhy1, 'buy') + row(entry2, '2차', entryWhy2, 'buy') + '</div>' +
+      '<div class="plan-col target"><div class="plan-h">' + triPill('sell', null, 'sm') + ' 이익을 챙기는 자리</div>' +
+      row(t1, '1차', targetWhy1, 'target') + row(t2, '2차', targetWhy2, 'target') + '</div>' +
+      '<div class="plan-col stop"><div class="plan-h">' + triPill('neutral', null, 'sm') + ' 위험 관리</div>' +
+      row(stop, '손절', '이 가격 아래로 밀리면 흐름이 깨진 것으로 보고 비중을 줄이는 자리예요.', 'stop') +
+      '</div>' +
+      '</div>' +
+      '<div class="rr-line"><span class="rr-k">손익비</span><b>' +
+      (rr === null || rr === undefined ? '—' : fmt(rr, 2) + ' : 1') + '</b><span>' + rrText + '</span></div>' +
+      '<div class="advice-note">' + (a.disclaimer || '기술적 지표 기반 참고용 분석입니다. 최종 투자 판단은 본인 책임입니다.') + '</div>' +
+      '</div>';
+  }
+
+  /* ---- ④ 5대 기법: 쉬운 신호 ---- */
+  function techPlain(k, t) {
+    var b = t.bias || 'neutral';
+    if (k === 'ma') {
+      return b === 'buy' ? '짧은 평균선이 긴 평균선 위로 올라서 있어요. 오르는 흐름이에요.'
+        : b === 'sell' ? '짧은 평균선이 긴 평균선 아래로 내려가 있어요. 내리는 흐름이에요.'
+          : '평균선들이 엇갈려 있어요. 방향이 정해질 때까지 기다려 보세요.';
+    }
+    if (k === 'bb') {
+      return b === 'buy' ? '가격이 밴드 아래쪽에서 위로 올라서는 중이에요 — 반등 자리예요.'
+        : b === 'sell' ? '가격이 밴드 위쪽에 붙어 있어요 — 과열이거나 곧 밀릴 수 있는 자리예요.'
+          : '가격이 밴드 가운데에서 움직여요. 특별한 신호는 없어요.';
+    }
+    if (k === 'macd') {
+      return b === 'buy' ? '상승 힘이 커지고 있어요(힘 막대가 점점 길어지는 중).'
+        : b === 'sell' ? '하락 힘이 커지고 있어요(힘 막대가 아래로 길어지는 중).'
+          : '상승 힘과 하락 힘이 비슷해요.';
+    }
+    if (k === 'rsi') {
+      return b === 'buy' ? '많이 빠져서 반등이 나올 만한 자리예요(과매도).'
+        : b === 'sell' ? '많이 올라서 쉬어갈 자리예요(과매수).'
+          : '과열도 침체도 아니에요.';
+    }
+    if (k === 'ichimoku') {
+      return b === 'buy' ? '가격이 매물 벽(구름대) 위에 있어요. 위쪽 흐름이 유지되고 있어요.'
+        : b === 'sell' ? '가격이 매물 벽(구름대) 아래에 있어요. 반등해도 위에서 막힐 수 있어요.'
+          : '구름대 근처에서 방향을 찾고 있어요.';
+    }
+    return t.note || '';
+  }
+
+  /* ---- ④ 차트 분석 핵심 5가지 (쉽게 읽기) ---- */
+  function techGuideHtml(o, cur, isIndex) {
+    var tech = o.techniques || {};
+    var p = o.precision || {};
+    var ind = p.indicators || {};
+    var lv = function (v) { return fmtLevel(v, cur, isIndex); };
+    var ma = tech.ma || {}, bb = tech.bb || {}, macd = tech.macd || {}, rsi = tech.rsi || {}, ich = tech.ichimoku || {};
+    var st = ind.stoch || {};
+    var val = function (t, label) {
+      var arr = t.values || [];
+      for (var i = 0; i < arr.length; i++) if (arr[i].label === label) return arr[i].value;
+      return null;
+    };
+    var sup = o.support || {}, res = o.resistance || {};
+
+    var rsiKind = rsi.bias === 'buy' ? 'buy' : (rsi.bias === 'sell' ? 'sell' : 'neutral');
+    var stKind = !st.k || !st.d ? 'neutral' : (st.k >= st.d ? 'buy' : 'sell');
+    var stNow = (!st.k || !st.d) ? '' :
+      (st.k >= st.d ? '단기 지표(스토캐스틱)는 위로 꺾여 반등 탄력이 붙었어요.'
+        : '단기 지표(스토캐스틱)는 아래로 꺾여 탄력이 떨어졌어요.');
+    var comboKind = (rsiKind === stKind) ? rsiKind : 'neutral';
+
+    var cards = [
+      techCard('ma', '이동평균선', '무엇을 보나요?',
+        '5·20·60·200일 동안의 평균 가격을 이어 그은 선이에요. 짧은 선이 긴 선 위에 차례로 놓이면 오르는 흐름, 반대로 놓이면 내리는 흐름이에요.',
+        techPlain('ma', ma),
+        'MA20 ' + lv(val(ma, 'MA20')) + ' · MA60 ' + lv(val(ma, 'MA60')) + ' · MA200 ' + lv(val(ma, 'MA200')) +
+        (val(ma, '20일선 기울기') === null ? '' : ' · 20일선 기울기 ' + fmt(val(ma, '20일선 기울기'), 2) + '%'),
+        ma.bias),
+
+      techCard('rsi', 'RSI · 스토캐스틱', '무엇을 보나요?',
+        '주가가 얼마나 뜨거운지(과열) 차가운지(침체) 재는 온도계예요. 70 위면 너무 뜨거운 상태, 30 아래면 너무 차가운 상태이고, 스토캐스틱은 단기 반등 탄력을 봐요.',
+        '온도는 ' + fmt(o.rsi14, 1) + '로 ' + (o.rsi14 >= 70 ? '과열' : (o.rsi14 <= 30 ? '침체' : '중간')) + '이에요. ' + stNow,
+        'RSI(14) ' + fmt(o.rsi14, 1) + ' · 스토캐스틱 K ' + fmt(st.k, 1) + ' / D ' + fmt(st.d, 1) +
+        (st.state ? ' (' + st.state + ')' : ''),
+        comboKind),
+
+      techCard('macd', 'MACD', '무엇을 보나요?',
+        '빠른 평균과 느린 평균의 차이를 그린 선이에요. 선이 시그널선을 위로 뚫으면 오르는 힘이 붙는 것, 아래로 뚫으면 내리는 힘이 커지는 것으로 봐요.',
+        techPlain('macd', macd),
+        'MACD ' + fmt(val(macd, 'MACD'), 1) + ' · 시그널 ' + fmt(val(macd, '시그널'), 1) +
+        ' · 히스토그램 ' + fmt(val(macd, '히스토그램'), 1),
+        macd.bias),
+
+      techCard('bb', '볼린저밴드', '무엇을 보나요?',
+        '20일 평균 위아래로 "평소 이만큼은 흔들린다"는 폭을 그려 놓은 띠예요. 가격이 띠의 위쪽 끝에 붙으면 과열, 아래쪽 끝이면 침체, 띠가 좁아지면 곧 크게 움직일 신호로 봐요.',
+        techPlain('bb', bb) + (ind.bollinger && ind.bollinger.percent_b !== undefined
+          ? ' 밴드 안 ' + fmt(ind.bollinger.percent_b, 0) + '% 위치예요.' : ''),
+        '상단 ' + lv(val(bb, '상단')) + ' · 중심 ' + lv(val(bb, '중심')) + ' · 하단 ' + lv(val(bb, '하단')) +
+        (ind.bollinger ? ' · 밴드폭 ' + fmt(ind.bollinger.width_pct, 1) + '%' : ''),
+        bb.bias),
+
+      techCard('ichimoku', '일목균형표 · 지지/저항', '무엇을 보나요?',
+        '여러 기간의 중간값으로 만든 "구름대"로 위아래 매물 벽을 봐요. 지지선은 아래에서 받쳐 주는 가격, 저항선은 위에서 막아서는 가격이에요.',
+        techPlain('ichimoku', ich) +
+        ((sup.s1 || res.r1) ? ' 가까운 지지는 ' + lv(sup.s1) + ', 저항은 ' + lv(res.r1) + '이에요.' : ''),
+        '전환선 ' + lv(val(ich, '전환선(9)')) + ' · 기준선 ' + lv(val(ich, '기준선(26)')) +
+        ((sup.s1 || res.r1) ? ' · 지지 S1 ' + lv(sup.s1) + ' / 저항 R1 ' + lv(res.r1) : ''),
+        ich.bias)
+    ].join('');
+
+    return '<div class="card" style="margin-bottom:12px">' +
+      '<div class="block-title">④ 차트 분석 핵심 5가지 <span class="hint" style="font-weight:400">' +
+      '무엇을 보는 지표인지 → 지금 이 종목은 어떤지 순서로 읽어 보세요. 카드를 누르면 그 지표를 차트에 켜고 끕니다.</span></div>' +
+      '<div class="tech-guide">' + cards + '</div></div>';
+  }
+
+  function techCard(key, name, whatLabel, what, now, facts, bias) {
+    var kind = bias === 'buy' ? 'buy' : (bias === 'sell' ? 'sell' : 'neutral');
+    var on = STATE.tech[key] !== false;
+    return '<div class="tech-card ' + kind + (on ? '' : ' off') + '" data-tech="' + key + '" role="button" tabindex="0">' +
+      '<div class="tc-head"><b>' + name + '</b>' + triPill(kind, null, 'sm') + '</div>' +
+      '<p class="tc-what">' + whatLabel + ' ' + what + '</p>' +
+      '<p class="tc-now"><b>지금 이 종목은</b> ' + now + '</p>' +
+      '<div class="tc-facts">' + facts + (on ? '' : ' · 차트에 꺼져 있음(눌러서 표시)') + '</div>' +
+      '</div>';
+  }
+
+  /* ---- ⑤ 4축: 매수·중립·매도 배지로 ---- */
+  function axisCardsHtml(p) {
     if (!p || !p.axes) return '';
-    var rows = p.axes.map(function (ax) {
-      var w = Math.min(50, Math.abs(ax.score) / 2);   // -100~100 → 막대 0~50%
-      var bar = ax.score >= 0
-        ? '<i style="left:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--up') + '"></i>'
-        : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--down') + '"></i>';
-      var items = (ax.items || []).map(function (it) {
+    var cards = p.axes.map(function (ax) {
+      var kind = triOfScore(ax.score);
+      var volWord = { buy: '안정', neutral: '보통', sell: '출렁임' };
+      var headPill = triPill(kind, null, 'sm');
+      if (ax.key === 'volatility') {
+        // 변동성은 점수보다 실제 하루 변동 폭(ATR%)이 체감과 맞으므로 그 값으로 표기
+        var vp = (p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+        var vk = (vp === null || vp === undefined) ? kind : (vp >= 4 ? 'sell' : (vp >= 2 ? 'neutral' : 'buy'));
+        headPill = triPill(vk, volWord[vk], 'sm');
+      }
+      var visible = (ax.items || []).map(function (it) {
         var sc = it.score === null || it.score === undefined ? 0 : it.score;
-        return '<li><span class="ax-item-label">' + it.label + '</span>' +
-          '<span class="ax-item-value">' + it.value + '</span>' +
+        var easy = easyItem(it.label, it.value, sc, p);
+        var k = easy.k || triOfScore(sc);
+        return '<li class="ax-item ' + k + '">' +
+          '<div class="ax-row"><span class="ax-easy">' + (EASY_LABEL[it.label] || it.label) + '</span>' +
+          triPill(k, null, 'sm') + '</div>' +
+          (easy.t ? '<p class="ax-why">' + easy.t + '</p>' : '') +
+          '</li>';
+      }).join('');
+      var raw = (ax.items || []).map(function (it) {
+        var sc = it.score === null || it.score === undefined ? 0 : it.score;
+        return '<li><span>' + it.label + '</span><span class="ax-raw-val">' + it.value + '</span>' +
           '<em class="' + cls(sc) + '">' + (sc > 0 ? '+' : '') + fmt(sc, 2) + '</em></li>';
       }).join('');
-      return '<div class="axis">' +
-        '<div class="axis-head"><b>' + ax.name + '</b><span class="axis-score ' + cls(ax.score) + '">' +
-          (ax.score > 0 ? '+' : '') + fmt(ax.score, 1) + '</span>' +
-          '<span class="axis-weight">가중 ' + Math.round(ax.weight * 100) + '%</span></div>' +
+      var w = Math.min(50, Math.abs(ax.score) / 2);
+      var bar = ax.score >= 0
+        ? '<i style="left:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--buy') + '"></i>'
+        : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--sell') + '"></i>';
+      return '<div class="axis axis-' + kind + '">' +
+        '<div class="axis-head"><b>' + (EASY_AXIS_NAME[ax.key] || ax.name) + '</b>' +
+        headPill + '<span class="axis-weight">영향력 ' + Math.round(ax.weight * 100) + '%</span></div>' +
+        '<div class="axis-summary">' + axisPlain(ax.key, ax, p) + '</div>' +
         '<div class="score-track axis-track">' + bar + '</div>' +
-        '<div class="axis-summary">' + (ax.summary || '') + '</div>' +
-        '<ul class="axis-items">' + items + '</ul></div>';
+        '<ul class="ax-list">' + visible + '</ul>' +
+        '<details class="ax-detail"><summary>숫자로 보기</summary><ul class="axis-items">' + raw + '</ul></details>' +
+        '</div>';
     }).join('');
-    return '<div class="axis-grid">' + rows + '</div>';
+    return '<div class="card" style="margin-bottom:12px">' +
+      '<div class="block-title">⑤ 4가지 관점으로 본 신호 <span class="hint" style="font-weight:400">' +
+      '추세 35% · 모멘텀 30% · 거래량 20% · 변동성 15%</span></div>' +
+      '<div class="axis-grid">' + cards + '</div>' +
+      '</div>';
   }
 
+  /* ---- ⑥ 전문가용 숫자(접어 둠) ---- */
   function patternsHtml(p) {
     if (!p || !(p.patterns || []).length) {
-      return '<div class="hint">최근 3개월 안에 뚜렷한 패턴 신호가 없습니다.</div>';
+      return '<div class="hint">최근 3개월 동안 눈에 띄는 신호는 없었어요.</div>';
     }
     return '<div class="pattern-list">' + p.patterns.map(function (pt) {
-      var dirCls = pt.dir === 'up' ? 'up' : (pt.dir === 'down' ? 'down' : 'flat');
-      return '<span class="pattern ' + dirCls + '" title="' + (pt.date || '') + '">' +
-        '<b>' + pt.text + '</b><small>' + (pt.date || '') + (pt.ago !== undefined ? ' · ' + pt.ago + '거래일 전' : '') + '</small></span>';
+      var k = pt.dir === 'up' ? 'buy' : (pt.dir === 'down' ? 'sell' : 'neutral');
+      return '<div class="pattern ' + k + '">' +
+        '<div class="pattern-top">' + triPill(k, null, 'sm') + '<b>' + pt.text + '</b></div>' +
+        '<p>' + patternPlain(pt) + '</p>' +
+        '<small>' + (pt.date || '') + (pt.ago !== undefined ? ' · ' + pt.ago + '거래일 전' : '') + '</small>' +
+        '</div>';
     }).join('') + '</div>';
   }
 
@@ -1098,117 +2287,42 @@
     var fib = (p.fib && p.fib.levels) || [];
     var piv = p.pivots || {};
     var cells = [
-      ['스토캐스틱 %K / %D', fmt(st.k, 1) + ' / ' + fmt(st.d, 1) + '<small>' + (st.state || '') + '</small>'],
-      ['ADX / +DI / -DI', fmt(ax.value, 1) + '<small>' + (ax.state || '') + ' · ' + (ax.direction || '') + ' (' +
+      ['단기 반등 탄력', '스토캐스틱 %K / %D', fmt(st.k, 1) + ' / ' + fmt(st.d, 1) + '<small>' + (st.state || '') + '</small>'],
+      ['추세 힘의 세기', 'ADX / +DI / -DI', fmt(ax.value, 1) + '<small>' + (ax.state || '') + ' · ' + (ax.direction || '') + ' (' +
         fmt(ax.plus_di, 1) + ' / ' + fmt(ax.minus_di, 1) + ')</small>'],
-      ['ATR(14)', lv(at.value) + '<small>종가의 ' + fmt(at.pct, 2) + '%</small>'],
-      ['OBV', (ob.state || '—') + '<small>' + (ob.slope20 === null || ob.slope20 === undefined ? '' :
+      ['하루 변동 폭', 'ATR(14)', lv(at.value) + '<small>종가의 ' + fmt(at.pct, 2) + '%</small>'],
+      ['거래량 유입 흐름', 'OBV', (ob.state || '—') + '<small>' + (ob.slope20 === null || ob.slope20 === undefined ? '' :
         (ob.slope20 > 0 ? '+' : '') + fmt(ob.slope20, 0) + ' (20일)') + '</small>'],
-      ['볼린저 %B / 밴드폭', fmt(bb.percent_b, 0) + '% / ' + fmt(bb.width_pct, 1) + '%' +
-        '<small>' + (bb.squeeze ? '밴드 수축(스퀴즈)' : '') + '</small>']
+      ['밴드 안 가격 위치', '볼린저 %B / 밴드폭', fmt(bb.percent_b, 0) + '% / ' + fmt(bb.width_pct, 1) + '%' +
+        '<small>' + (bb.squeeze ? '밴드 수축(곧 큰 움직임)' : '') + '</small>']
     ].map(function (c) {
-      return '<div class="pi-cell"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
+      return '<div class="pi-cell"><span>' + c[0] + '<em>' + c[1] + '</em></span><b>' + c[2] + '</b></div>';
     }).join('');
 
     var fibRow = fib.map(function (f) {
-      return '<div class="ladder-row"><span>피보나치 ' + fmt(f.ratio, 1) + '%</span><b>' + lv(f.price) + '</b>' +
+      return '<div class="ladder-row"><span>고점에서 ' + fmt(f.ratio, 1) + '% 되돌림</span><b>' + lv(f.price) + '</b>' +
         '<em class="' + cls(f.price - (p.close || 0)) + '">' + (p.close ? pct((f.price / p.close - 1) * 100, 1) : '') + '</em></div>';
     }).join('');
     var pivRow = ['r2', 'r1', 'p', 's1', 's2'].map(function (k) {
       if (piv[k] === null || piv[k] === undefined) return '';
-      var nm = { r2: '저항 R2', r1: '저항 R1', p: '피봇 P', s1: '지지 S1', s2: '지지 S2' }[k];
+      var nm = { r2: '2차 저항', r1: '1차 저항', p: '오늘 중심값', s1: '1차 지지', s2: '2차 지지' }[k];
       return '<div class="ladder-row"><span>' + nm + '</span><b>' + lv(piv[k]) + '</b></div>';
     }).join('');
 
-    return '<div class="card precision-card" style="margin-bottom:12px">' +
-      '<div class="block-title">정밀 지표 <span class="hint" style="font-weight:400">일봉 실데이터로 계산 · 추정 없음</span></div>' +
+    return '<details class="card expert-card">' +
+      '<summary><b>⑥ 전문가용 숫자 자세히 보기</b>' +
+      '<span class="hint" style="font-weight:400">ATR·ADX·OBV·볼린저 %B·피보나치·피봇 · 눌러서 펼치기</span></summary>' +
       '<div class="pi-grid">' + cells + '</div>' +
       '<div class="ladder-grid">' +
-        '<div><div class="ladder-title">피보나치 되돌림 <span class="hint" style="font-weight:400">' +
-          (p.fib ? p.fib.note + ' · 최근 120봉' : '') + '</span></div>' + (fibRow || '<div class="hint">산출 불가</div>') + '</div>' +
-        '<div><div class="ladder-title">피봇 지지·저항</div>' + (pivRow || '<div class="hint">산출 불가</div>') + '</div>' +
+      '<div><div class="ladder-title">피보나치 되돌림 <span class="hint" style="font-weight:400">' +
+      '고점에서 저점까지 내려온 뒤 반등할 때 자주 걸리는 가격대 · ' + (p.fib ? p.fib.note : '') + '</span></div>' +
+      (fibRow || '<div class="hint">산출 불가</div>') + '</div>' +
+      '<div><div class="ladder-title">오늘 기준 지지·저항 <span class="hint" style="font-weight:400">' +
+      '전일 시·고·저·종가로 계산한 하루짜리 가격대</span></div>' + (pivRow || '<div class="hint">산출 불가</div>') + '</div>' +
       '</div>' +
-    '</div>';
-  }
-
-  function adviceHtml(o, cur, isIndex) {
-    var a = o.advice;
-    if (!a) return '';
-    var p = o.precision || null;
-    var lv = a.levels || {};
-    var countChip = function (n, label, cl) {
-      return '<span class="cnt-chip ' + cl + '">' + label + ' <b>' + n + '</b></span>';
-    };
-    var c = a.counts || {};
-    var close = o.close;
-    var boxes = [
-      ['entry1', '1차 매수 참고', lv.entry1],
-      ['entry2', '2차 분할 매수', lv.entry2],
-      ['target1', '1차 목표가', lv.target1],
-      ['target2', '2차 목표가', lv.target2],
-      ['stop', '손절 기준가', lv.stop]
-    ].filter(function (b) { return b[2]; }).map(function (b) {
-      var box = b[2];
-      var dist = (close && box.price) ? (box.price / close - 1) * 100 : null;
-      return '<div class="level-box ' + b[0] + '"><span>' + b[1] + '</span>' +
-        '<b>' + fmtLevel(box.price, cur, isIndex) + '</b>' +
-        '<em class="dist ' + cls(dist) + '">' + (dist === null ? '' : pct(dist, 1)) + '</em>' +
-        '<small>' + (box.label || '') + '</small></div>';
-    }).join('');
-
-    var verdict = (p && p.verdict) || a.verdict || '—';
-    var tone = (p && p.tone) || a.tone || 'neutral';
-    var scoreTxt = (p ? '4축 종합 ' + signed(p.score, 1) + ' / 100' : '합산 점수 ' + signed(a.score, 0) + ' / 10');
-
-    return '<div class="advice-card tone-' + tone + '">' +
-      '<div class="advice-head">' +
-        '<div><div class="hint">정밀 매수·매도 타이밍 (추세·모멘텀·변동성·수급 4축 + 5대 기법)</div>' +
-        '<div class="advice-verdict">' + verdict + '</div>' +
-        '<div class="advice-counts">' + countChip(c.buy || 0, '매수', 'up') +
-          countChip(c.neutral || 0, '중립', 'flat') + countChip(c.sell || 0, '매도', 'down') +
-          '<span class="advice-score">5기법 ' + signed(a.score, 0) + '/10 · ' + scoreTxt + '</span></div></div>' +
-        '<div class="advice-rr"><span>손익비</span><b>' +
-          (lv.risk_reward === null || lv.risk_reward === undefined ? '—' : fmt(lv.risk_reward, 2) + ' : 1') +
-          '</b><small>ATR14 ' + fmtLevel(lv.atr14, cur, isIndex) + '</small></div>' +
-      '</div>' +
-      '<ul class="advice-lines">' + (a.rationale || []).map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' +
-      (p && p.flags && p.flags.length
-        ? '<div class="flag-row">' + p.flags.map(function (f) { return '<span class="flag">' + f + '</span>'; }).join('') + '</div>' : '') +
-      '<div class="levels-grid">' + boxes + '</div>' +
-      '<div class="advice-note">' + (a.disclaimer || '기술적 지표 기반 참고용 분석입니다. 최종 투자 판단은 본인 책임입니다.') + '</div>' +
-      '</div>' +
-      (p ? '<div class="card precision-card" style="margin-bottom:12px">' +
-        '<div class="block-title">4축 정밀 점수 <span class="hint" style="font-weight:400">추세 35% · 모멘텀 30% · 거래량 20% · 변동성 15%</span></div>' +
-        axisTableHtml(p) +
-        '<div class="block-title" style="margin-top:16px">패턴·신호 탐지</div>' + patternsHtml(p) +
-      '</div>' : '');
-  }
-
-  function techTableHtml(o) {
-    var tech = o.techniques;
-    if (!tech) return '';
-    var rows = TECH_ORDER.map(function (k) {
-      var t = tech[k];
-      if (!t) return '';
-      var vals = (t.values || []).map(function (v) {
-        return v.label + ' ' + fmt(v.value, Math.abs(v.value) < 10 ? 2 : 1) + (v.unit || '');
-      }).join(' · ');
-      var sig = t.signal
-        ? t.signal.date + (t.signal.ago !== undefined ? ' (' + t.signal.ago + '거래일 전)' : '') + ' · ' + t.signal.text
-        : '최근 1년 내 신호 없음';
-      return '<tr data-tech="' + k + '"><td class="tech-name">' + t.name + '<small>' + (t.sub || '') + '</small></td>' +
-        '<td>' + biasBadge(t.bias) + '</td>' +
-        '<td>' + t.state + '</td>' +
-        '<td class="tech-vals">' + vals + '</td>' +
-        '<td class="tech-note">' + (t.note || '') + '</td>' +
-        '<td class="tech-sig">' + sig + '</td></tr>';
-    }).join('');
-    return '<div class="card" style="margin-bottom:12px">' +
-      '<div class="block-title">차트 5대 기법 비교 <span class="hint" style="font-weight:400">' +
-      '행을 누르면 해당 기법을 차트에 표시/숨김합니다.</span></div>' +
-      '<div class="table-wrap tech-table"><table><thead><tr>' +
-      '<th>기법</th><th>상태</th><th>현재 국면</th><th>핵심 수치</th><th>한줄 해석</th><th>최근 시그널</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      '<div class="block-title" style="margin-top:16px">패턴·신호 탐지 <span class="hint" style="font-weight:400">최근 3개월</span></div>' +
+      patternsHtml(p) +
+      '</details>';
   }
 
   function techToggleHtml() {
@@ -1320,10 +2434,25 @@
         '" title="일봉 ' + p.label + '">' + p.key + '</button>';
     }).join('');
 
+    var p100 = o.precision || null;
+    var kind3 = triOfGrade((p100 && p100.grade) || sig.grade || 3);
+    var score100 = (p100 && typeof p100.score === 'number') ? p100.score
+      : (typeof sig.score === 'number' ? sig.score * 10 : 0);
+    var reasonItems = '';
+    if (o.techniques) {
+      reasonItems = TECH_ORDER.map(function (k) {
+        var t = (o.techniques || {})[k];
+        if (!t) return '';
+        return '<li><span class="tri ' + (t.bias === 'buy' ? 'buy' : (t.bias === 'sell' ? 'sell' : 'neutral')) +
+          ' sm">' + (t.bias === 'buy' ? '매수' : (t.bias === 'sell' ? '매도' : '중립')) + '</span> ' +
+          '<b>' + TECH_LABEL[k] + '</b> — ' + techPlain(k, t) + '</li>';
+      }).join('');
+    }
+    if (!reasonItems) {
+      reasonItems = (sig.reasons || []).map(function (r) { return '<li>' + r + '</li>'; }).join('');
+    }
+
     $('#chartBody').innerHTML =
-      adviceHtml(o, cur.currency, isIndex) +
-      precisionIndicatorsHtml(o.precision, cur.currency, isIndex) +
-      techTableHtml(o) +
       '<div class="chart-toolbar">' +
         '<select id="symbolSelect" aria-label="종목 또는 지수 선택">' + options + '</select>' +
         (cur.kind === 'stock' ? starBtn(cur.obj.code, 'star-lg') : '') +
@@ -1335,6 +2464,10 @@
         '<span class="pill">일봉 ' + periodInfo.label + ' · 보관 최대 1년(250봉)</span>' +
         '<span class="pill" id="rangeStats"></span>' +
       '</div>' +
+      verdictHeroHtml(o, cur.currency, isIndex) +
+      planHtml(o, cur.currency, isIndex) +
+      '<div class="sec-title">③ 차트로 모양 확인하기 ' +
+        '<span class="hint">캔들 위에 마우스를 올리면 그날 시가·고가·저가·종가가 나옵니다</span></div>' +
       techToggleHtml() +
       '<div class="chart-grid">' +
         '<div class="chart-stack">' +
@@ -1346,26 +2479,27 @@
         '</div>' +
         '<div class="signal-card">' +
           '<div class="signal-head"><div><div class="hint">기술적 지표 종합</div>' +
-          '<div class="signal-label">' + (sig.label || '—') + '</div></div>' +
-          '<div style="text-align:right"><div class="price" style="font-size:20px">' +
-          (isIndex ? fmt(o.close, 2) : fmtPrice(o.close, cur.currency)) + '</div>' +
-          '<div class="chg ' + cls(o.change_pct) + '">' + pct(o.change_pct) + '</div></div></div>' +
-          '<div class="score-track"><i style="' + (score >= 0
-            ? 'left:50%;width:' + scoreW.toFixed(1) + '%;background:' + cssVar('--up')
-            : 'left:' + (50 - scoreW).toFixed(1) + '%;width:' + scoreW.toFixed(1) + '%;background:' + cssVar('--down')) + '"></i></div>' +
-          '<div class="score-scale"><span>매도</span><span>관망</span><span>매수</span></div>' +
-          '<ul class="reason-list">' + (sig.reasons || []).map(function (r) { return '<li>' + r + '</li>'; }).join('') + '</ul>' +
+          '<div class="signal-label">' + (isIndex ? fmt(o.close, 2) : fmtPrice(o.close, cur.currency)) +
+          ' <em class="chg ' + cls(o.change_pct) + '">' + pct(o.change_pct) + '</em></div></div>' +
+          triPill(kind3, null, 'lg') + '</div>' +
+          '<div class="hint" style="margin-top:6px">' + (TRI_HEAD[kind3] || '') + '</div>' +
+          triBoardHtml(score100, kind3) +
           '<div class="price-levels">' + levels.map(function (l) {
             return '<div class="level"><span>' + l[0] + '</span><b>' +
               (isIndex ? fmt(l[1], 2) : fmtPrice(l[1], cur.currency)) + '</b></div>';
           }).join('') + '</div>' +
-          '<div class="badges" style="margin-top:12px">' + sigBadge(sig) +
+          '<details class="sig-detail"><summary>이렇게 판단했어요 (5가지 기법)</summary>' +
+          '<ul class="reason-list">' + reasonItems + '</ul></details>' +
+          '<div class="badges" style="margin-top:12px">' +
           '<span class="badge">' + (o.trend || '—') + '</span><span class="badge">' + (o.ma_alignment || '—') + '</span>' +
           '<span class="badge">RSI ' + fmt(o.rsi14, 1) + '</span>' +
           '<span class="badge">거래량 ' + fmt(o.volume_ratio, 2) + '배</span></div>' +
           '<div style="margin-top:14px">' + fundamentals + '</div>' +
         '</div>' +
       '</div>' +
+      techGuideHtml(o, cur.currency, isIndex) +
+      axisCardsHtml(o.precision) +
+      precisionIndicatorsHtml(o.precision, cur.currency, isIndex) +
       '<div class="note"><b>참고 안내</b> 이 탭의 매수/매도 판단은 이동평균·볼린저밴드·MACD·RSI·일목균형표 5기법과 ' +
       '추세·모멘텀·변동성·수급 4축 점수, 스토캐스틱·ADX·ATR·OBV·피보나치를 합산한 <b>기술적 지표 기반 참고 시그널</b>이며 투자 자문이 아닙니다. ' +
       '지지·저항과 목표·손절 가격대는 일봉 실데이터(이동평균·볼린저밴드·일목균형표·스윙 고저점·피보나치·피봇·ATR)로 계산한 참고 수치이고, ' +
@@ -1401,7 +2535,7 @@
       });
     });
 
-    $$('.tech-toggle [data-tech], tr[data-tech]').forEach(function (b) {
+    $$('.tech-toggle [data-tech], tr[data-tech], .tech-guide [data-tech]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-tech');
         if (k === 'all') {

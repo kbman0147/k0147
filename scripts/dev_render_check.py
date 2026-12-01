@@ -192,7 +192,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
-['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -321,7 +321,7 @@ if (chips.length) {
   var before = rowCount(__els['#screenBody']._html);
   try { chip._h.click(); } catch(e) { out.errors.push('chip: ' + e); }
   out.inter.filter = { tag: tag, before: before, after: rowCount(__els['#screenBody']._html),
-                       on: (__els['#screenBody']._html.match(/class="chip on"/g) || []).length };
+                       on: (__els['#screenBody']._html.match(/class="chip on" data-tag=/g) || []).length };
   // 필터 해제
   var chips2 = __parsed['[data-tag]'] || [];
   var same = chips2.filter(function(c){ return c.getAttribute('data-tag') === tag; })[0];
@@ -539,6 +539,10 @@ fetch = function(){ return {
 
     print("\n  metaLine:", res["metaLine"])
 
+    # 시황 스트립: 첫 줄(핵심 6개)과 접힌 기타 환율을 구분해서 센다
+    _ms = res["html"]["#marketStrip"]
+    _ms_core = _ms.split('class="strip-row strip-core"')[-1].split("strip-more")[0]
+
     # 접힘 검증: 주요 이름이 실제로 HTML 에 있는지
     checks = [
         ("지수 카드 코스피", "코스피" in res["html"]["#indexGrid"]),
@@ -548,17 +552,44 @@ fetch = function(){ return {
         ("유동성 온도", "온도" in res["html"]["#liquidityBody"]),
         ("유동성 달러인덱스", "달러 인덱스" in res["html"]["#liquidityBody"]),
         ("스크리너 삼성전자", "삼성전자" in res["html"]["#screenBody"]),
-        ("스크리너 필터칩", "저평가" in res["html"]["#screenBody"]),
+        ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
+        ("스크리너 프리셋 5종", res["html"]["#screenBody"].count("data-preset=") == 5),
+        ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
+        ("스크리너 자산·타이밍 칩", "자산·시장" in res["html"]["#screenBody"]
+            and "타이밍 신호" in res["html"]["#screenBody"] and 'data-asset="KR_ETF"' in res["html"]["#screenBody"]),
+        ("스크리너 요약 카드", "screen-summary" in res["html"]["#screenBody"]),
+        ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
+            and "기업분석" in res["html"]["#screenBody"]),
+        ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
         ("차트 탭 시그널", "기술적 지표 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
         ("차트 안내문", "투자 자문이 아닙니다" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
+        ("시황 스트립 핵심 6개", _ms_core.count('class="strip-item') == 6),
+        ("시황 기타 환율 접힘", "strip-more" in res["html"]["#marketStrip"]),
+        ("시황 요약 의견 카드", "market-opinion" in res["html"]["#marketOpinion"]
+            and "주요 지수·시황 요약" in res["html"]["#marketOpinion"]),
+        ("시황 요약 핵심 체크 3줄", "① 국내" in res["html"]["#marketOpinion"]
+            and "③ 환율·변동성" in res["html"]["#marketOpinion"]),
+        ("수급 투자의견 요약", "supply-opinion" in res["html"]["#supplyBody"]
+            and "현물·선물 수급 투자의견" in res["html"]["#supplyBody"]),
+        ("수급 핵심 체크 3줄", res["html"]["#supplyBody"].count("① 현물") == 1
+            and "③ 프로그램" in res["html"]["#supplyBody"]),
+        ("유동성 투자의견 요약", "liquidity-opinion" in res["html"]["#liquidityBody"]
+            and "유동성 투자의견" in res["html"]["#liquidityBody"]),
+        ("유동성 핵심 체크 3줄", "① 글로벌" in res["html"]["#liquidityBody"]
+            and "③ 대응 포인트" in res["html"]["#liquidityBody"]),
+        ("차트 5초 결론 카드", "verdict-hero" in res["afterTabs"]["chart"]),
+        ("차트 신호등 게이지", "tri-board" in res["afterTabs"]["chart"] and "tri-pointer" in res["afterTabs"]["chart"]),
+        ("차트 사고팔 가격 카드", "plan-card" in res["afterTabs"]["chart"] and "plan-price" in res["afterTabs"]["chart"]),
+        ("차트 4축 쉬운 설명", "ax-why" in res["afterTabs"]["chart"] and "숫자로 보기" in res["afterTabs"]["chart"]),
+        ("차트 전문가 숫자 접힘", "expert-card" in res["afterTabs"]["chart"]),
     ]
     comp = (res.get("company") or {})
     by_name = comp.get("byName") or ""
     by_biz = comp.get("byBizUnknown") or ""
     checks += [
-        ("차트 5대 기법 표", "차트 5대 기법 비교" in res["afterTabs"]["chart"]),
+        ("차트 분석 핵심 5가지", res["afterTabs"]["chart"].count('class="tech-card ') == 5),
         ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
         ("유동성 국채금리", "주요국 국채금리" in res["html"]["#liquidityBody"]),
         ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),

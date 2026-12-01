@@ -1957,7 +1957,7 @@
     // 모바일에서는 조건 묶음을 접어 두어 결과 표가 첫 화면에 보이게 한다.
     var isNarrow = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth < 720 : false;
     var filtOpen = (STATE.scrFilterOpen === undefined || STATE.scrFilterOpen === null) ? !isNarrow : STATE.scrFilterOpen;
-    var applied = (STATE.asset !== 'ALL' ? 1 : 0) + (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
+    var applied = (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
 
     $('#screenBody').innerHTML =
       assetHtml +

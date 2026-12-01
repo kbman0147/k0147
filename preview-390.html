@@ -12,17 +12,20 @@
 <iframe id="f" src="./index.html?v=20261202-4#indices" title="390px 미리보기"></iframe>
 <script>
   // 모바일 폭(390px)에서 '지수·시황' 탭의 주요 지수 카드가 바로 보이게 그 위치로 스크롤한다.
-  var f = document.getElementById('f');
-  f.addEventListener('load', function () {
+  // 데이터가 늦게 붙어 레이아웃이 밀리므로 로드 뒤 몇 초간 위치를 다시 맞춘다.
+  var f = document.getElementById('f'), tries = 0;
+  function align() {
     try {
       var d = f.contentDocument, w = f.contentWindow;
       var head = d.querySelector('#panel-indices .panel-head');
       if (head) {
-        var top = head.getBoundingClientRect().top + w.scrollY - 6;
-        w.scrollTo(0, top);
+        var top = Math.round(head.getBoundingClientRect().top + w.scrollY - 6);
+        if (Math.abs(w.scrollY - top) > 2) w.scrollTo(0, top);
       }
     } catch (e) {}
-  });
+    if (++tries < 24) setTimeout(align, 250);
+  }
+  f.addEventListener('load', function () { tries = 0; align(); });
 </script>
 </body>
 </html>

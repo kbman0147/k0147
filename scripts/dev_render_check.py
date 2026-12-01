@@ -322,7 +322,51 @@ try {
   bak.forEach(function(b){ b[0].volume_surge.cond1 = b[1]; b[0].volume_surge.cond2 = b[2]; });
   DATA.volume_surge.counts.cond1 = bakC.c1; DATA.volume_surge.counts.cond2 = bakC.c2;
   if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
+  // 예전 데이터(수집기가 필드를 아직 안 넣은 경우) → 일봉으로 화면에서 직접 계산
+  var allAsset = (__parsed['[data-rise-asset]'] || []).filter(function(b){ return b.getAttribute('data-rise-asset') === 'ALL'; })[0];
+  if (allAsset && allAsset._h && allAsset._h.click) allAsset._h.click();
+  var c1Tab = (__parsed['[data-rise-tab]'] || []).filter(function(b){ return b.getAttribute('data-rise-tab') === 'cond1'; })[0];
+  if (c1Tab && c1Tab._h && c1Tab._h.click) c1Tab._h.click();
+  var bakVS = DATA.stocks.map(function(s){ var v = s.volume_surge; delete s.volume_surge; return v; });
+  var bakSum = DATA.volume_surge; delete DATA.volume_surge;
+  if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
+  out.rise.fallback = {
+    cond1: (rh().match(/class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</) || [])[1],
+    cond2: (rh().match(/class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</) || [])[1],
+    rows: bodyRows(mainSeg(rh())),
+    bad: rh().indexOf('undefined') >= 0 || rh().indexOf('NaN') >= 0
+  };
+  DATA.stocks.forEach(function(s, i){ if (bakVS[i]) s.volume_surge = bakVS[i]; });
+  DATA.volume_surge = bakSum;
+  if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
 } catch (e) { out.errors.push('rising: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 검증 전략 프리셋 4종(듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열) ----
+out.vstrat = {};
+try {
+  var sTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTab && sTab._h && sTab._h.click) sTab._h.click();
+  var shtml = function(){ return (__els['#screenBody'] || {})._html || ''; };
+  var rowsOf = function(h){ return (h.match(/<tr data-mkt=/g) || []).length; };
+  out.vstrat.presets = (shtml().match(/data-preset="/g) || []).length;
+  out.vstrat.sep = shtml().indexOf('preset-sep') >= 0;
+  out.vstrat.reason = { cards: shtml().indexOf('검증 전략') >= 0, note: shtml().indexOf('검증 전략 20%') >= 0 };
+  out.vstrat.trend = shtml().indexOf('strat-trend') >= 0;
+  ['dual', 'valqual', 'vcp', 'supply'].forEach(function(id){
+    var btn = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === id; })[0];
+    if (btn && btn._h && btn._h.click) btn._h.click();
+    var h = shtml();
+    out.vstrat[id] = {
+      rows: rowsOf(h),
+      on: h.indexOf('class="preset on"') >= 0,
+      badge: h.indexOf('class="strat-badge"') >= 0,
+      trend: h.indexOf('strat-trend') >= 0,
+      bad: h.indexOf('undefined') >= 0 || h.indexOf('NaN') >= 0
+    };
+    var btn2 = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === id; })[0];
+    if (btn2 && btn2._h && btn2._h.click) btn2._h.click();
+  });
+} catch (e) { out.errors.push('strat presets: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 보유종목·실적: 예시 포트폴리오 → 평가·타이밍·실적 렌더 ----
 out.pf = {};
@@ -636,6 +680,15 @@ out.newfeat.candles = {};
 // ---- 미국 종목 기업분석(SEC 공시·목표주가·실적) · 실적 보드 ----
 out.us = {};
 try {
+  // 재무제표 표의 기간 열(왼쪽→오른쪽) — 최신순 검증용
+  function finCols(html) {
+    var res = [], re = /<table class="fin-table">([\s\S]*?)<\/table>/g, m;
+    while ((m = re.exec(String(html || '')))) {
+      var ths = (m[1].match(/<th>[^<]*<\/th>/g) || []).map(function(t){ return t.replace(/<[^>]+>/g, ''); });
+      res.push(ths.slice(1));   // 첫 열 '구분' 제외
+    }
+    return res;
+  }
   function runCompanySearch(v) {
     var q = __els['#companyQuery'], b = __els['#companySearchBtn'];
     if (q) q.value = v;
@@ -662,6 +715,8 @@ try {
   out.us.alias = { nvda: alias.indexOf('NVIDIA') >= 0, summary: alias.indexOf('한눈에 보는 기업분석 요약') >= 0 };
   var tsla = runCompanySearch('테슬라');
   out.us.tsla = { name: tsla.indexOf('Tesla') >= 0, sec: tsla.indexOf('SEC EDGAR 공식 공시') >= 0 };
+  out.finCols = { us: finCols(nv) };
+  out.finCols.kr = finCols((out.company || {}).byName || '');
   var alphabet = runCompanySearch('알파벳A');
   out.us.alphabet = { googl: alphabet.indexOf('Alphabet') >= 0, report: alphabet.indexOf('기업 개요') >= 0 };
   var spacex = runCompanySearch('스페이스X');
@@ -799,8 +854,8 @@ try {
     badges: r0.slice(0, 4).map(function (x) { return x.badge; }),
     ranks: r0.map(function (x) { return x.rank; }),
     sellRanks: r0.filter(function (x) { return x.kind === 'sell'; }).map(function (x) { return Number(x.rank); }),
-    style: h0.indexOf('차트·목표가·수급·실적 종합 참고 순위') >= 0,
-    note: h0.indexOf('차트·타이밍 35%') >= 0,
+    style: h0.indexOf('차트·목표가·수급·실적 + 검증 전략 종합 참고 순위') >= 0,
+    note: h0.indexOf('차트·타이밍 30%') >= 0 && h0.indexOf('검증 전략 20%') >= 0,
     all: r0.map(function (x) { return x.rank + '.' + x.name + ':' + x.kind + ':' + x.score; }),
     top: screenTop(h0),
     topMatches: blockMatchesRows(h0),
@@ -1295,7 +1350,7 @@ fetch = function(){ return {
         ("유동성 달러인덱스", "달러 인덱스" in res["html"]["#liquidityBody"]),
         ("스크리너 삼성전자", "삼성전자" in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
-        ("스크리너 프리셋 5종", res["html"]["#screenBody"].count("data-preset=") == 5),
+        ("스크리너 프리셋 8종(기존 4 + 검증 전략 4)", res["html"]["#screenBody"].count("data-preset=") == 8),
         ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
         ("스크리너 시장 세그먼트·타이밍 칩", 'class="mkt-seg"' in res["html"]["#screenBody"]
             and all(f'data-asset="{i}"' in res["html"]["#screenBody"] for i in ("KR", "US", "ETF", "ALL"))
@@ -1657,7 +1712,70 @@ fetch = function(){ return {
         ("매집 세력 0건 안내 문구", bool((rise.get("empty") or {}).get("msg"))
             and (rise.get("empty") or {}).get("rows") == 0
             and bool((rise.get("empty") or {}).get("ref"))),
+        ("매집 세력 이전 데이터 자체 계산(일봉)", str((rise.get("fallback") or {}).get("cond1")) == str(vc.get("cond1"))
+            and (rise.get("fallback") or {}).get("rows") == vc.get("cond1")
+            and not (rise.get("fallback") or {}).get("bad")),
     ]
+
+    # ---- 검증 전략 4종(듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열) ----
+    strat = res.get("vstrat") or {}
+    ss = mdata.get("strategy_summary") or {}
+    st_by_code = {str(s.get("code")): (s.get("strategies") or {}) for s in (mdata.get("stocks") or [])}
+    st_counts = ss.get("counts") or {}
+    recomputed = {"dual_momentum": 0, "value_quality": 0, "vcp": 0, "supply_trend": 0}
+    for _st in st_by_code.values():
+        for _k in recomputed:
+            if (_st.get(_k) or {}).get("pass"):
+                recomputed[_k] += 1
+    checks += [
+        ("검증 전략 지표 71종목 수록", all(k in st_by_code for k in st_by_code)
+            and all(all(x in st for x in ("dual_momentum", "vcp", "supply_trend", "value_quality"))
+                    for st in st_by_code.values())),
+        ("검증 전략 건수 = 종목별 판정 합계", all(st_counts.get(k) == recomputed[k] for k in recomputed)),
+        ("시장 추세 필터(코스피·S&P500 MA200)", bool((ss.get("market_trend") or {}).get("KR", {}).get("label"))
+            and isinstance((ss.get("market_trend") or {}).get("KR", {}).get("above"), bool)
+            and bool((ss.get("market_trend") or {}).get("US", {}).get("label"))),
+        ("전략 프리셋 8개·검증 그룹 구분", strat.get("presets") == 8 and bool(strat.get("sep"))),
+        ("전략 프리셋 시장 추세 안내", bool(strat.get("trend"))),
+        ("듀얼 모멘텀 프리셋 결과·배지", (strat.get("dual") or {}).get("rows", 0) >= 1
+            and bool((strat.get("dual") or {}).get("on")) and bool((strat.get("dual") or {}).get("badge"))),
+        ("가치+퀄리티 프리셋 결과·배지", (strat.get("valqual") or {}).get("rows", 0) >= 1
+            and bool((strat.get("valqual") or {}).get("on")) and bool((strat.get("valqual") or {}).get("badge"))),
+        ("VCP 프리셋 결과·배지", (strat.get("vcp") or {}).get("rows", 0) >= 1
+            and bool((strat.get("vcp") or {}).get("on")) and bool((strat.get("vcp") or {}).get("badge"))),
+        ("수급 정배열 프리셋 결과·배지", (strat.get("supply") or {}).get("rows", 0) >= 1
+            and bool((strat.get("supply") or {}).get("on")) and bool((strat.get("supply") or {}).get("badge"))),
+        ("전략 프리셋 화면 undefined/NaN 없음", not any((strat.get(k) or {}).get("bad")
+            for k in ("dual", "valqual", "vcp", "supply"))),
+        ("추천 이유·카드에 검증 전략 반영", bool((strat.get("reason") or {}).get("cards"))
+            and bool((strat.get("reason") or {}).get("note"))),
+        ("검증 전략 2개 이상 충족 종목 존재", sum(1 for _st in st_by_code.values()
+            if sum(1 for _k in ("dual_momentum", "value_quality", "vcp", "supply_trend")
+                   if (_st.get(_k) or {}).get("pass")) >= 2) >= 2),
+    ]
+
+    # ---- 재무제표 기간 열: 가장 최근 연도·분기가 왼쪽 첫 열 ----
+    fin_cols = res.get("finCols") or {}
+    kr_name_rep = next((c for c in (comps.get("reports") or []) if c.get("name") == "삼성전자"), {}) or {}
+    us_nvda_rep = next((c for c in (comps.get("reports") or []) if c.get("code") == "NVDA"), {}) or {}
+
+    def _labels(rep, key):
+        fin = (rep or {}).get("financials") or {}
+        return sorted([str(p.get("label") or "") for p in (fin.get(key) or [])], reverse=True)
+
+    kr_cols = fin_cols.get("kr") or []
+    us_cols = fin_cols.get("us") or []
+    checks += [
+        ("국내 재무제표 연간 최신순(왼쪽 첫 열이 최근 연도)",
+         len(kr_cols) >= 1 and kr_cols[0] == _labels(kr_name_rep, "annual")),
+        ("국내 재무제표 분기 최신순",
+         len(kr_cols) >= 2 and kr_cols[1] == _labels(kr_name_rep, "quarter")),
+        ("미국 재무제표 연간 최신순(SEC XBRL)",
+         len(us_cols) >= 1 and us_cols[0] == _labels(us_nvda_rep, "annual")),
+        ("미국 재무제표 분기 최신순",
+         len(us_cols) >= 2 and us_cols[1] == _labels(us_nvda_rep, "quarter")),
+    ]
+
 
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
@@ -1710,6 +1828,8 @@ fetch = function(){ return {
         if k == "c10":
             v.pop("compare", None)
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
 
     print("\n== 🔥 매집 세력 포착 ==")
     rv = dict(res.get("rise") or {})

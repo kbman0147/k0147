@@ -1689,3 +1689,36 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .rise-table { min-width: 520px; }
   .rise-table th:nth-child(7), .rise-table td:nth-child(7) { display: none; }
 }
+
+/* ================================================================
+   2026-12-02 · 검증 전략 프리셋 4종 (듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열)
+   ================================================================ */
+.preset-sep {
+  font-size: 10.5px; font-weight: 800; letter-spacing: .04em; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft); border-radius: 999px; padding: 3px 8px; align-self: center;
+  white-space: nowrap;
+}
+.preset-warn { font-size: 11.5px; color: var(--warn); align-self: center; }
+.strat-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px;
+  font-size: 10.5px; font-weight: 700; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft); white-space: nowrap;
+}
+.strat-trend {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--bg-soft); padding: 8px 11px; margin: 0 0 10px; font-size: 12px;
+}
+.strat-trend > b { font-size: 11.5px; color: var(--text-dim); }
+.strat-trend .st-item { font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.strat-trend .st-item.up b { color: var(--up); }
+.strat-trend .st-item.down b { color: var(--down); }
+.strat-trend small { flex: 1 1 240px; color: var(--text-faint); font-size: 11px; line-height: 1.5; word-break: keep-all; }
+@media (max-width: 720px) {
+  .preset-bar { row-gap: 6px; }
+  .strat-trend { padding: 7px 10px; }
+  .strat-trend small { flex: 1 1 100%; }
+  .strat-badge { display: block; margin: 2px 0 0; width: fit-content; }
+}

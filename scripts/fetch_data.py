@@ -3396,6 +3396,199 @@ def volume_surge_summary(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------
+# 4대 검증 전략 — 종목 발굴 프리셋용 지표
+# --------------------------------------------------------------------------------------
+# 1) 듀얼 모멘텀(12-1): 최근 1년 수익률에서 직전 1개월을 뺀 상대 모멘텀 + 지수 MA200 시장 필터
+# 2) 가치 + 퀄리티(한국형 마법공식): 저PER·저PBR(가치) + ROE·이익률(퀄리티) 백분위 결합
+# 3) 신고가 돌파 · VCP 눌림목: 52주 고점 근접 + ATR 축소 + 거래량 돌파 / MA20·MA50 위 눌림
+# 4) 외국인·기관 쌍끌이 + 정배열: 외국인·기관 동반 순매수 + MA20 > MA60 (수급 미제공 시 정배열+거래량)
+ST_MOM_MIN_BARS = 240      # 12-1 모멘텀에 필요한 최소 일봉(약 1년)
+ST_NEAR_HIGH_PCT = -10.0   # 52주 고점 -10% 이내 = 돌파 후보(신고가 근접)
+ST_NEAR_HIGH_VCP = -15.0   # VCP 눌림목은 고점 -15% 이내까지 허용
+ST_VCP_CONTRACT = 1.10     # ATR20/ATR60 이 이 값 이하면 단기 변동성이 확대되지 않은 구간(수축)
+ST_VOL_BREAKOUT = 1.5      # 돌파 거래량 배수(당일 ÷ 20일 평균)
+ST_VQ_PASS = 60.0          # 가치+퀄리티 통과 점수
+
+
+def _pct_ranks(pairs: Sequence[Tuple[str, Optional[float]]], higher_better: bool = True) -> Dict[str, float]:
+    """(키, 값) 목록을 0~100 백분위로 바꿔 준다. 값이 클수록 100(또는 higher_better=False면 작을수록 100)."""
+    vals = [(k, float(v)) for k, v in pairs if v is not None]
+    n = len(vals)
+    out: Dict[str, float] = {}
+    if n == 0:
+        return out
+    if n == 1:
+        out[vals[0][0]] = 50.0
+        return out
+    for k, v in vals:
+        less = sum(1 for _, x in vals if x < v)
+        eq = sum(1 for _, x in vals if x == v)
+        p = (less + 0.5 * eq) / n * 100
+        out[k] = round(p if higher_better else 100 - p, 1)
+    return out
+
+
+def _mean(vals: Sequence[Optional[float]]) -> Optional[float]:
+    xs = [float(v) for v in vals if v is not None]
+    return round(sum(xs) / len(xs), 1) if xs else None
+
+
+def strategy_summary(stocks: List[Dict[str, Any]], indices: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """4대 전략의 시장 추세 필터와 종목 수 요약(화면 상단·프리셋 배지용)."""
+    trend: Dict[str, Any] = {}
+    for key, label, mk in (("KOSPI", "코스피", "KR"), ("SP500", "S&P 500", "US")):
+        ix = next((i for i in indices if i.get("key") == key), None) or {}
+        close = ix.get("close")
+        ma200 = (ix.get("ma") or {}).get("ma200")
+        trend[mk] = {"key": key, "label": label, "close": close, "ma200": ma200,
+                     "above": bool(close and ma200 and close > ma200),
+                     "position_pct": pct(close, ma200) if (close and ma200) else None}
+    counts = {"dual_momentum": 0, "value_quality": 0, "vcp": 0, "supply_trend": 0}
+    for s in stocks:
+        st = s.get("strategies") or {}
+        for k in counts:
+            if (st.get(k) or {}).get("pass"):
+                counts[k] += 1
+    return {
+        "market_trend": trend,
+        "counts": counts,
+        "rules": {
+            "dual_momentum": (f"최근 1년 수익률에서 직전 1개월을 뺀 12-1 모멘텀(D-21 ÷ D-250 - 1) > 0, "
+                              "지수 MA200 상회 여부를 함께 표시"),
+            "value_quality": ("같은 시장 안에서 PER·PBR 백분위(낮을수록 우수)와 ROE·영업이익률 백분위를 "
+                              "반반 합산한 0~100점. 가치·퀄리티 각 55점 이상 + 흑자만 통과"),
+            "vcp": (f"52주 고점 {ST_NEAR_HIGH_PCT:.0f}% 이내 + MA20 위 + 거래량 {ST_VOL_BREAKOUT}배 돌파, "
+                    f"또는 고점 {ST_NEAR_HIGH_VCP:.0f}% 이내 + MA20·MA50 위 + ATR20/ATR60 ≤ {ST_VCP_CONTRACT} "
+                    "변동성 미확대 눌림목"),
+            "supply_trend": ("MA20 > MA60 정배열 + 외국인·기관 순매수(둘 다 +면 '쌍끌이', 한쪽만이면 그 방향 표시). "
+                             "수급이 없는 미국·ETF는 정배열 + 거래량 1.5배 이상으로 대신 판정"),
+        },
+        "note": ("모든 전략은 확정 일봉·공개 수급 데이터로만 계산한 참고 지표입니다. "
+                 "백분위 순위는 같은 시장(한국/미국) 안에서 매깁니다."),
+    }
+
+
+def apply_strategy_scores(stocks: List[Dict[str, Any]]) -> None:
+    """종목별 strategies(4대 전략) 지표를 채운다. 배분위 계산이 필요해 2단계로 돌린다."""
+    for s in stocks:
+        c = s.get("candles") or {}
+        cl = [float(x) for x in (c.get("close") or []) if x is not None]
+        hi = [float(x) for x in (c.get("high") or []) if x is not None]
+        lo = [float(x) for x in (c.get("low") or []) if x is not None]
+        n = len(cl)
+        close = s.get("close") or (cl[-1] if cl else None)
+
+        # 1) 듀얼 모멘텀(12-1)
+        mom_12_1 = pct(cl[-21], cl[0]) if n >= ST_MOM_MIN_BARS else None
+        mom_1m = pct(cl[-1], cl[-21]) if n >= 21 else None
+        s.setdefault("strategies", {})["dual_momentum"] = {
+            "mom_12_1_pct": mom_12_1,
+            "mom_1m_pct": mom_1m,
+            "pass": bool(mom_12_1 is not None and mom_12_1 > 0),
+            "bars": n,
+        }
+
+        # 3) 신고가 돌파 · VCP
+        a20 = atr(hi, lo, cl, 20) if n > 25 else None
+        a60 = atr(hi, lo, cl, 60) if n > 65 else None
+        ma50 = last(sma(cl, 50)) if n >= 50 else None
+        ma20 = (s.get("ma") or {}).get("ma20")
+        atr_pct = rnd(a20 / close * 100, 2) if (a20 and close) else None
+        contract = rnd(a20 / a60, 2) if (a20 and a60) else None
+        fh = s.get("from_high52_pct")
+        near_high = bool(fh is not None and fh >= ST_NEAR_HIGH_PCT)
+        near_vcp = bool(fh is not None and fh >= ST_NEAR_HIGH_VCP)
+        above20 = bool(close and ma20 and close > ma20)
+        above50 = bool(close and ma50 and close > ma50)
+        volr = s.get("volume_ratio") or 0
+        rsi14 = s.get("rsi14")
+        breakout = bool(near_high and above20 and volr >= ST_VOL_BREAKOUT)
+        pullback = bool(near_vcp and above20 and above50 and contract is not None
+                        and contract <= ST_VCP_CONTRACT and rsi14 is not None and 40 <= rsi14 <= 75)
+        s["strategies"]["vcp"] = {
+            "near_high": near_high,
+            "near_high_vcp": near_vcp,
+            "from_high52_pct": s.get("from_high52_pct"),
+            "atr20_pct": atr_pct,
+            "atr_contract": contract,
+            "above_ma20": above20,
+            "above_ma50": above50,
+            "volume_ratio": volr,
+            "breakout": breakout,
+            "pullback": pullback,
+            "stage": "돌파" if breakout else ("눌림목" if pullback else ""),
+            "pass": bool(breakout or pullback),
+        }
+
+        # 4) 외국인·기관 쌍끌이 + 정배열
+        sup = s.get("supply") or {}
+        f0, i0 = sup.get("foreign"), sup.get("institution")
+        ma60 = (s.get("ma") or {}).get("ma60")
+        aligned = bool(ma20 and ma60 and ma20 > ma60)
+        has_supply = (s.get("market") == "KR" and (f0 is not None or i0 is not None))
+        both = bool(aligned and (f0 or 0) > 0 and (i0 or 0) > 0)
+        if has_supply:
+            passed = bool(aligned and ((f0 or 0) > 0 or (i0 or 0) > 0))
+            basis = "외국인·기관 쌍끌이" if both else ("외국인 순매수" if (f0 or 0) > 0 else ("기관 순매수" if (i0 or 0) > 0 else ""))
+        else:
+            both = False
+            passed = bool(aligned and volr >= ST_VOL_BREAKOUT)
+            basis = "정배열 + 거래량(수급 미제공)"
+        s["strategies"]["supply_trend"] = {
+            "foreign": f0, "institution": i0, "unit": sup.get("unit") or "주",
+            "ma20_gt_ma60": aligned, "basis": basis, "has_supply": has_supply,
+            "both": both, "pass": passed,
+        }
+
+    # 2) 가치 + 퀄리티 — 같은 시장(한국/미국) 안에서 백분위
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for s in stocks:
+        if (s.get("asset_type") or "STOCK") == "ETF":
+            s["strategies"]["value_quality"] = {"available": False, "reason": "ETF(기업 실적 없음)", "pass": False}
+            continue
+        groups.setdefault(s.get("market") or "ETC", []).append(s)
+
+    for _, rows in groups.items():
+        per_r = _pct_ranks([(s["code"], s.get("per") if (s.get("per") or 0) > 0 else None) for s in rows], False)
+        pbr_r = _pct_ranks([(s["code"], s.get("pbr") if (s.get("pbr") or 0) > 0 else None) for s in rows], False)
+        roe_map: Dict[str, Optional[float]] = {}
+        for s in rows:
+            r = s.get("roe")
+            if r is None:
+                eps, bps = s.get("eps"), s.get("bps")
+                if eps is not None and bps:
+                    r = eps / bps * 100
+            roe_map[s["code"]] = rnd(r, 2) if r is not None else None
+        roe_r = _pct_ranks([(s["code"], roe_map.get(s["code"])) for s in rows], True)
+        mar_r = _pct_ranks([(s["code"], s.get("op_margin") if s.get("op_margin") is not None else None) for s in rows], True)
+        for s in rows:
+            code = s["code"]
+            value = _mean([per_r.get(code), pbr_r.get(code)])
+            quality = _mean([roe_r.get(code), mar_r.get(code)])
+            if value is None and quality is None:
+                score = None
+            elif value is None:
+                score = quality
+            elif quality is None:
+                score = value
+            else:
+                score = round(value * 0.5 + quality * 0.5, 1)
+            roe = roe_map.get(code)
+            profitable = bool((roe is not None and roe > 0) or (s.get("eps") or 0) > 0)
+            passed = bool(score is not None and score >= ST_VQ_PASS
+                          and (value is None or value >= 55) and (quality is None or quality >= 55)
+                          and profitable)
+            s["strategies"]["value_quality"] = {
+                "available": True,
+                "value_score": value, "quality_score": quality, "score": score,
+                "per_rank": per_r.get(code), "pbr_rank": pbr_r.get(code),
+                "roe_rank": roe_r.get(code), "margin_rank": mar_r.get(code),
+                "roe": roe, "per": s.get("per"), "pbr": s.get("pbr"),
+                "profitable": profitable, "pass": passed,
+            }
+
+
+# --------------------------------------------------------------------------------------
 # 수집 단계
 # --------------------------------------------------------------------------------------
 
@@ -4429,6 +4622,8 @@ def collect_stocks() -> List[Dict[str, Any]]:
         out.append(row)
         log(f"종목 수집 {row['name']} {row['close']} ({row['change_pct']}%)")
 
+    # 4대 전략(듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열)은 전 종목이 모인 뒤 백분위로 계산한다.
+    apply_strategy_scores(out)
     return out
 
 
@@ -5340,6 +5535,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     prefetch_all()
     stocks = collect_stocks()
     volume_surge = volume_surge_summary(stocks)
+    strategy = strategy_summary(stocks, indices)
     companies = collect_companies(stocks)
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
 
@@ -5422,6 +5618,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "supply_history_days": len(supply["history"]),
                 "volume_surge_cond1": volume_surge["counts"]["cond1"],
                 "volume_surge_cond2": volume_surge["counts"]["cond2"],
+                "strategy_dual_momentum": strategy["counts"]["dual_momentum"],
+                "strategy_value_quality": strategy["counts"]["value_quality"],
+                "strategy_vcp": strategy["counts"]["vcp"],
+                "strategy_supply_trend": strategy["counts"]["supply_trend"],
             },
             "warnings": WARNINGS,
         },
@@ -5433,6 +5633,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "supply": supply,
         "stocks": stocks,
         "volume_surge": volume_surge,
+        "strategy_summary": strategy,
         "etf_list": etf_list,
         "market_events": events,
         "paper_trading": paper,

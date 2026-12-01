@@ -71,11 +71,11 @@ button { font-family: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .logo {
   width: 34px; height: 34px; flex: 0 0 34px;
-  display: grid; place-items: center;
-  border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), #7a5cff);
-  color: #fff; font-size: 17px;
-  box-shadow: 0 4px 14px rgba(79, 140, 255, .35);
+  display: block;
+  border-radius: 9px;
+  object-fit: contain;
+  background: transparent;
+  filter: drop-shadow(0 3px 10px rgba(10, 40, 120, .45));
 }
 .brand-text { min-width: 0; }
 .brand-text h1 { font-size: 17px; }

@@ -1176,3 +1176,139 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .pt-why { min-height: 0; }
   .pt-score { font-size: 18px; }
 }
+
+/* ---------- 뉴스 · 실적/배당 일정 카드 (차트·기업분석) ---------- */
+.news-card { margin: 14px 0; }
+.news-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); margin-top: 4px; }
+.news-col { min-width: 0; }
+.news-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.news-list li { margin: 0 0 8px; }
+.news-list li:last-child { margin-bottom: 0; }
+.news-list a { color: var(--text); text-decoration: none; font-weight: 600; }
+.news-list a:hover { color: var(--accent); text-decoration: underline; }
+.news-meta { display: block; font-size: 11px; color: var(--text-faint); margin-top: 2px; }
+.news-empty { margin: 0; }
+.events-col {
+  border-left: 1px solid var(--line-soft); padding-left: 14px;
+}
+.ev-list { display: flex; flex-direction: column; gap: 7px; }
+.ev-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.ev-label { color: var(--text-faint); min-width: 84px; }
+.ev-date { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ev-dday {
+  font-size: 10.5px; font-weight: 700; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft); border-radius: 999px; padding: 1px 7px;
+}
+.ev-dday.today { color: #fff; background: var(--up); border-color: var(--up); }
+.ev-dday.past { color: var(--text-faint); border-color: var(--line); background: var(--bg-soft); }
+.ev-est { font-size: 10px; padding: 1px 6px; color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+
+/* ---------- 오늘의 타이밍 알림 배너 ---------- */
+.alert-banner { margin: 0 0 12px; border-left: 3px solid var(--warn); }
+.alert-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.alert-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.alert-chip {
+  font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-dim);
+}
+.alert-chip b { font-variant-numeric: tabular-nums; color: var(--text); }
+.alert-chip.tone-stop-hit, .alert-chip.tone-stop-near { color: var(--up); border-color: color-mix(in srgb, var(--up) 45%, transparent); }
+.alert-chip.tone-target, .alert-chip.tone-signal-sell { color: var(--down); border-color: color-mix(in srgb, var(--down) 45%, transparent); }
+.alert-chip.tone-signal-buy, .alert-chip.tone-entry { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.alert-chip.none { color: var(--text-faint); }
+.alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.alert-item {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  font-size: 12.5px; padding: 7px 9px; border-radius: 10px;
+  background: var(--bg-soft); border: 1px solid var(--line-soft); border-left: 2px solid var(--text-faint);
+}
+.alert-item.tone-stop-hit, .alert-item.tone-stop-near { border-left-color: var(--up); }
+.alert-item.tone-target, .alert-item.tone-signal-sell { border-left-color: var(--down); }
+.alert-item.tone-signal-buy, .alert-item.tone-entry { border-left-color: var(--accent); }
+.alert-item b { font-size: 13px; }
+.alert-detail { color: var(--text-dim); }
+.alert-w { color: var(--text-faint); font-size: 11px; }
+.fav-tag { font-size: 10px; color: var(--warn); font-weight: 600; }
+.pf-copy-src {
+  position: absolute; width: 1px; height: 1px; padding: 0; border: 0;
+  opacity: 0; pointer-events: none; resize: none;
+}
+
+/* ---------- 포트폴리오 비중·리스크 건강검진 ---------- */
+.pf-health { margin-top: 18px; }
+.pf-diag {
+  font-size: 12.5px; line-height: 1.6; padding: 9px 11px; border-radius: 10px;
+  background: var(--bg-soft); border: 1px solid var(--line-soft); margin-bottom: 12px;
+}
+.pf-diag b { margin-right: 4px; }
+.pf-diag.ok { border-left: 3px solid var(--down); }
+.pf-diag.ok b { color: var(--down); }
+.pf-diag.warn { border-left: 3px solid var(--warn); }
+.pf-diag.warn b { color: var(--warn); }
+.mix-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.mix-block { margin-bottom: 14px; }
+.mix-title { font-size: 12px; font-weight: 700; color: var(--text-dim); margin-bottom: 7px; }
+.mix-row { display: grid; grid-template-columns: minmax(96px, 1.3fr) minmax(60px, 1.6fr) 52px; gap: 8px; align-items: center; font-size: 12px; padding: 2px 0; }
+.mix-label { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-track { display: block; height: 8px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.mix-track i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--up))); }
+.mix-pct { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.badge.mix-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.rb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 6px 0 8px; }
+.rb-head .mix-title { margin: 0; }
+.rb-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.rb-table { min-width: 780px; }
+.rb-table th { cursor: default; }
+.pf-target-input {
+  width: 64px; padding: 4px 6px; text-align: right; font-variant-numeric: tabular-nums;
+  background: var(--bg-soft); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; font-size: 12.5px; font-family: inherit;
+}
+.pf-target-input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.rb-order small { display: block; font-size: 10px; color: var(--text-faint); }
+.rb-sum { margin-top: 7px; }
+
+/* ---------- DART 연동 설정(접힘) ---------- */
+.dart-panel { margin: 0 0 14px; padding: 0; }
+.dart-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 11px 14px; cursor: pointer; list-style: none;
+}
+.dart-summary::-webkit-details-marker { display: none; }
+.dart-sum-title { font-size: 13px; font-weight: 700; color: var(--text-dim); }
+.dart-sum-title small { font-weight: 500; color: var(--text-faint); }
+.dart-panel[open] .dart-sum-title { color: var(--text); }
+.dart-summary .hint { margin: 0; }
+.pill.dart-on {
+  color: var(--down); border-color: color-mix(in srgb, var(--down) 45%, transparent);
+  background: color-mix(in srgb, var(--down) 12%, transparent); font-weight: 700;
+}
+.dart-body { padding: 0 14px 14px; }
+.dart-guide { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.dart-guide summary { font-size: 12.5px; font-weight: 700; color: var(--accent); cursor: pointer; }
+.dart-steps { margin: 8px 0 4px; padding-left: 18px; font-size: 12.5px; line-height: 1.6; color: var(--text-dim); }
+.dart-steps li { margin: 3px 0; }
+.dart-steps b { color: var(--text); }
+.dart-cors { margin-top: 10px; }
+
+@media (max-width: 640px) {
+  .news-grid { grid-template-columns: minmax(0, 1fr); }
+  .events-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+  .mix-row { grid-template-columns: minmax(84px, 1.2fr) minmax(50px, 1.4fr) 46px; }
+  .alert-head { align-items: flex-start; }
+  .alert-item { font-size: 12px; }
+  .rb-table { min-width: 640px; }
+}
+
+/* ---------- 기기 간 복사·불러오기 ---------- */
+.pf-transfer { margin: 0 0 12px; }
+.pf-transfer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pf-transfer-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pf-transfer-body { margin-top: 10px; }
+.pf-transfer-text {
+  width: 100%; margin-top: 6px; background: var(--bg-soft); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.5; resize: vertical;
+}
+.pf-transfer-text:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }

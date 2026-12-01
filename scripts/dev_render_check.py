@@ -108,6 +108,15 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfcode]') attr = 'data-pfcode';
   else if (sel === '[data-earn]') attr = 'data-earn';
   else if (sel === '[data-earnchart]') attr = 'data-earnchart';
+  else if (sel === '[data-pftarget]') attr = 'data-pftarget';
+  else if (sel === '[data-pfequal]') attr = 'data-pfequal';
+  else if (sel === '[data-pfreset]') attr = 'data-pfreset';
+  else if (sel === '[data-pfcopy]') attr = 'data-pfcopy';
+  else if (sel === '[data-dartopen]') attr = 'data-dartopen';
+  else if (sel === '[data-pfexport]') attr = 'data-pfexport';
+  else if (sel === '[data-pfimport]') attr = 'data-pfimport';
+  else if (sel === '[data-pfapply]') attr = 'data-pfapply';
+  else if (sel === '[data-pftcancel]') attr = 'data-pftcancel';
   else if (sel === '[data-pfcode]' || sel === '#pfSuggest [data-pfcode]') attr = 'data-pfcode';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
@@ -118,14 +127,44 @@ function parseEls(sel, html) {
   return out;
 }
 var __bootFn = null;
+var __windowHandlers = {};
 var window = {
   matchMedia: function(){ return { matches: false }; },
   scrollTo: function(){},
-  addEventListener: function(){},
+  addEventListener: function(ev, fn) { (__windowHandlers[ev] = __windowHandlers[ev] || []).push(fn); },
   confirm: function(){ return true; },
   ResizeObserver: undefined
 };
-var location = { protocol: 'https:', href: 'https://example.invalid/' };
+// history 스텁 — 탭 이동·뒤로 가기 동작을 실제로 확인한다.
+var __hist = [];
+var __histIdx = -1;
+function __firePop() {
+  (__windowHandlers.popstate || []).forEach(function(fn){
+    try { fn({ state: history.state }); } catch(e) { __errors.push('popstate: ' + (e && e.stack ? e.stack : e)); }
+  });
+}
+var history = {
+  state: null,
+  length: 0,
+  pushState: function(st, title, url) {
+    __hist = __hist.slice(0, __histIdx + 1);
+    __hist.push({ state: st, url: url });
+    __histIdx = __hist.length - 1;
+    this.state = st; this.length = __hist.length;
+  },
+  replaceState: function(st, title, url) {
+    if (__histIdx < 0) { __hist.push({ state: st, url: url }); __histIdx = 0; }
+    else { __hist[__histIdx] = { state: st, url: url }; }
+    this.state = st; this.length = __hist.length;
+  },
+  back: function() {
+    if (__histIdx <= 0) return;
+    __histIdx--;
+    this.state = __hist[__histIdx].state;
+    __firePop();
+  }
+};
+var location = { protocol: 'https:', href: 'https://example.invalid/', hash: '' };
 var localStorage = { _d: {}, getItem: function(k){ return this._d[k] || null; }, setItem: function(k,v){ this._d[k]=v; }, removeItem: function(k){ delete this._d[k]; } };
 function getComputedStyle(node) { return { getPropertyValue: function(n){ return ({'--up':'#ff4d6a','--down':'#2ebd85','--warn':'#ffb020','--accent':'#4f8cff','--text-faint':'#66748c','--line':'#232c3d','--line-soft':'#1b2432'})[n] || '#888'; } }; }
 
@@ -193,7 +232,7 @@ var console = { log: function(){}, warn: function(){}, error: function(m){ __err
 RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
-var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
+var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
 ['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
@@ -364,8 +403,15 @@ var sel = __els['#symbolSelect'];
 if (sel && sel._h && sel._h.change) {
   sel.value = 'stock:NVDA';
   try { sel._h.change(); } catch(e) { out.errors.push('select change: ' + e); }
-  var nm2 = (__els['#chartBody']._html || '').match(/<div class="pane-label"><span>([^<]*)</);
+  var nmHtml = (__els['#chartBody'] || {})._html || '';
+  var nm2 = nmHtml.match(/<div class="pane-label"><span>([^<]*)</);
   out.inter.selectChange = nm2 ? nm2[1] : null;
+  out.inter.stockNews = {
+    card: nmHtml.indexOf('최근 핵심 뉴스') >= 0,
+    list: nmHtml.indexOf('news-list') >= 0,
+    link: /news-list"><li><a href="https?:/.test(nmHtml),
+    events: nmHtml.indexOf('주요 일정') >= 0
+  };
 } else {
   out.inter.selectChange = 'select 핸들러 없음';
 }
@@ -377,6 +423,14 @@ try {
   if (q1) q1.value = '삼성전자';
   if (b1 && b1._h && b1._h.click) b1._h.click();
   out.company.byName = (__els['#companyBody'] || {})._html || '';
+  out.company.dartPanel = {
+    collapsed: /<details class="card dart-panel" id="dartPanel">/.test(out.company.byName),
+    title: out.company.byName.indexOf('실시간 DART 공시 연동 설정') >= 0,
+    guide: out.company.byName.indexOf('1분 만에 무료 인증키 발급받는 법') >= 0,
+    steps: out.company.byName.indexOf('1단계') >= 0 && out.company.byName.indexOf('3단계') >= 0,
+    cors: out.company.byName.indexOf('CORS') >= 0,
+    news: out.company.byName.indexOf('최근 핵심 뉴스') >= 0
+  };
 } catch (e) { out.errors.push('company name search: ' + (e && e.stack ? e.stack : e)); }
 // 기업분석: 미수록 사업자번호 → DART 안내 카드
 try {
@@ -460,7 +514,13 @@ try {
     out.newfeat.krx = { name: cand.name, code: cand.code,
                         hasBasic: chtml.indexOf('기본 기업 정보') >= 0,
                         hasNaver: chtml.indexOf('finance.naver.com/item/main.naver?code=' + cand.code) >= 0,
-                        hasDart: chtml.indexOf('dart.fss.or.kr') >= 0, len: chtml.length };
+                        hasDart: chtml.indexOf('dart.fss.or.kr') >= 0, len: chtml.length,
+                        dartOpenBtn: chtml.indexOf('data-dartopen') >= 0 };
+    // 미수록 종목의 「인증키 입력 열기」 → DART 설정 펼침
+    var dop = (parseEls('[data-dartopen]', chtml) || [])[0];
+    if (dop && dop._h && dop._h.click) dop._h.click();
+    var chtml2 = (__els['#companyBody'] || {})._html || '';
+    out.newfeat.krx.dartOpen = /<details class="card dart-panel" id="dartPanel" open>/.test(chtml2);
   }
 } catch (e) { out.errors.push('krx search: ' + (e && e.stack ? e.stack : e)); }
 
@@ -473,8 +533,9 @@ try {
   if (ds && ds._h && ds._h.click) ds._h.click();
   var dhtml = (__els['#companyBody'] || {})._html || '';
   out.newfeat.dart = { stored: localStorage.getItem('si-dart-key') ? 'yes' : 'no',
-                       panel: dhtml.indexOf('DART OpenAPI 키 설정') >= 0,
-                       saved: dhtml.indexOf('키 저장됨') >= 0,
+                       panel: dhtml.indexOf('실시간 DART 공시 연동 설정') >= 0,
+                       saved: dhtml.indexOf('DART 연동됨') >= 0,
+                       guide: dhtml.indexOf('1분 만에 무료 인증키 발급받는 법') >= 0,
                        statusPill: (dhtml.match(/id="dartStatus"/g) || []).length };
 } catch (e) { out.errors.push('dart: ' + (e && e.stack ? e.stack : e)); }
 
@@ -513,12 +574,23 @@ try {
     target: nv.indexOf('평균 목표주가') >= 0,
     upside: nv.indexOf('상승여력') >= 0,
     usd: nv.indexOf('$') >= 0,
+    news: nv.indexOf('최근 핵심 뉴스') >= 0 && nv.indexOf('news-list') >= 0,
+    events: nv.indexOf('주요 일정') >= 0,
     bad: nv.indexOf('undefined') >= 0 || nv.indexOf('NaN') >= 0
   };
   var alias = runCompanySearch('엔비디아');
   out.us.alias = { nvda: alias.indexOf('NVIDIA') >= 0, summary: alias.indexOf('한눈에 보는 기업분석 요약') >= 0 };
   var tsla = runCompanySearch('테슬라');
   out.us.tsla = { name: tsla.indexOf('Tesla') >= 0, sec: tsla.indexOf('SEC EDGAR 공식 공시') >= 0 };
+  var alphabet = runCompanySearch('알파벳A');
+  out.us.alphabet = { googl: alphabet.indexOf('Alphabet') >= 0, report: alphabet.indexOf('기업 개요') >= 0 };
+  var spacex = runCompanySearch('스페이스X');
+  out.us.spacex = { name: spacex.indexOf('SpaceX') >= 0, news: spacex.indexOf('최근 핵심 뉴스') >= 0,
+                    sec: spacex.indexOf('SEC EDGAR 공식 공시') >= 0,
+                    bad: spacex.indexOf('undefined') >= 0 || spacex.indexOf('NaN') >= 0 };
+  var unknown = runCompanySearch('BRK-B');
+  out.us.unknown = { miss: unknown.indexOf('찾지 못했습니다') >= 0,
+                     yahoo: unknown.indexOf('finance.yahoo.com/quote/BRK-B') >= 0 };
   var qi = __els['#companyQuery'];
   if (qi && qi._h && qi._h.input) { qi.value = '엔비'; qi._h.input(); }
   var sug = (__els['#companySuggest'] || {})._html || '';
@@ -692,6 +764,197 @@ try {
   if (allChip && allChip._h && allChip._h.click) allChip._h.click();
 } catch (e) { out.errors.push('priority: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 포트폴리오 건강검진·리밸런싱·타이밍 알림 ----
+out.health = {};
+try {
+  var pfT1 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfT1 && pfT1._h && pfT1._h.click) pfT1._h.click();
+  var hh = (__els['#portfolioBody'] || {})._html || '';
+  out.health.banner = hh.indexOf('오늘의 타이밍 알림') >= 0;
+  out.health.chips = (hh.match(/alert-chip/g) || []).length;
+  out.health.items = (hh.match(/alert-item tone-/g) || []).length;
+  out.health.section = hh.indexOf('포트폴리오 비중·리스크 건강검진') >= 0;
+  out.health.diag = /pf-diag (ok|warn)/.test(hh);
+  out.health.mixRows = (hh.match(/class="mix-row"/g) || []).length;
+  out.health.currency = hh.indexOf('통화 비중') >= 0 && (hh.indexOf('원화(KRW)') >= 0 || hh.indexOf('달러(USD)') >= 0);
+  out.health.sector = hh.indexOf('업종·자산군 비중') >= 0;
+  out.health.rebalance = hh.indexOf('리밸런싱 계산기') >= 0;
+  out.health.targets = (hh.match(/data-pftarget=/g) || []).length;
+  out.health.orders = (hh.match(/class="num rb-order/g) || []).length;
+  out.health.bad = /—%|undefined|NaN/.test(hh);
+  // 균등 비중 맞추기
+  var eqBtn = (parseEls('[data-pfequal]', hh) || [])[0];
+  if (eqBtn && eqBtn._h && eqBtn._h.click) eqBtn._h.click();
+  var hh2 = (__els['#portfolioBody'] || {})._html || '';
+  var targets2 = [];
+  var re2 = /data-pftarget="([^"]+)"[^>]*value="([^"]+)"/g, m2;
+  while ((m2 = re2.exec(hh2))) targets2.push(Number(m2[2]));
+  out.health.equal = {
+    stored: localStorage.getItem('si-pf-targets'),
+    sum: Math.round(targets2.reduce(function(a, b){ return a + b; }, 0) * 10) / 10,
+    count: targets2.length
+  };
+  // 목표 비중 직접 입력 → 재계산·합계 안내
+  var tInp = (parseEls('[data-pftarget]', hh2) || [])[0];
+  if (tInp && tInp._h && tInp._h.change) { tInp.value = '55'; tInp._h.change(); }
+  var hh3 = (__els['#portfolioBody'] || {})._html || '';
+  out.health.edit = { sumWarn: hh3.indexOf('목표 비중 합계가') >= 0,
+                      has55: /data-pftarget="[^"]+"[^>]*value="55/.test(hh3) };
+  // 현재 비중으로 되돌리기
+  var rsBtn = (parseEls('[data-pfreset]', hh3) || [])[0];
+  if (rsBtn && rsBtn._h && rsBtn._h.click) rsBtn._h.click();
+  out.health.reset = { stored: localStorage.getItem('si-pf-targets') };
+  // 보유·관심종목 목록 복사
+  var hhR = (__els['#portfolioBody'] || {})._html || '';
+  var cp = (parseEls('[data-pfcopy]', hhR) || [])[0];
+  if (cp && cp._h && cp._h.click) cp._h.click();
+  var hh4 = (__els['#portfolioBody'] || {})._html || '';
+  var copySrc = (hh4.match(/id="pfCopySrc"[^>]*>([\s\S]*?)<\/textarea>/) || [])[1] || '';
+  out.health.copy = { len: copySrc.length, hasHolding: copySrc.indexOf('평단') >= 0,
+                      hasTarget: copySrc.indexOf('목표 +') >= 0, msg: hh4.indexOf('복사') >= 0 };
+} catch (e) { out.errors.push('health: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 기기 간 복사·불러오기(왕복) ----
+out.transfer = {};
+try {
+  var pfT2 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfT2 && pfT2._h && pfT2._h.click) pfT2._h.click();
+  var th0 = (__els['#portfolioBody'] || {})._html || '';
+  var exBtn = (parseEls('[data-pfexport]', th0) || [])[0];
+  out.transfer.button = !!exBtn;
+  if (exBtn && exBtn._h && exBtn._h.click) exBtn._h.click();
+  var th1 = (__els['#portfolioBody'] || {})._html || '';
+  var exText = (th1.match(/id="pfExportText"[^>]*>([\s\S]*?)<\/textarea>/) || [])[1] || '';
+  out.transfer.export = {
+    len: exText.length,
+    app: exText.indexOf('stock-insight-portfolio') >= 0,
+    portfolio: exText.indexOf('"portfolio"') >= 0,
+    favs: exText.indexOf('"favs"') >= 0,
+    msg: th1.indexOf('복사했습니다') >= 0 || th1.indexOf('자동 복사를 막았어요') >= 0
+  };
+  // 가져오기 화면 열기
+  var imBtn = (parseEls('[data-pfimport]', th1) || [])[0];
+  if (imBtn && imBtn._h && imBtn._h.click) imBtn._h.click();
+  var th2 = (__els['#portfolioBody'] || {})._html || '';
+  out.transfer.importForm = th2.indexOf('id="pfImportText"') >= 0 && th2.indexOf('data-pfapply="replace"') >= 0;
+  // 붙여넣기 → 덮어쓰기
+  var payload = JSON.stringify({ app: 'stock-insight-portfolio', version: 1,
+    portfolio: [{ code: '005930', name: '삼성전자', market: 'KR', avg: 180000, qty: 10, targetPct: 15, stopPct: 7 },
+                { code: 'NVDA', name: 'NVIDIA', market: 'US', avg: 150, qty: 5, targetPct: 20, stopPct: 10 }],
+    favs: ['NVDA', 'TSLA'] });
+  var impEl = __els['#pfImportText'] || document.querySelector('#pfImportText');
+  __els['#pfImportText'] = impEl;
+  impEl.value = payload;
+  var apBtns = parseEls('[data-pfapply]', th2);
+  var apRep = apBtns.filter(function(b){ return b.getAttribute('data-pfapply') === 'replace'; })[0];
+  if (apRep && apRep._h && apRep._h.click) apRep._h.click();
+  var th3 = (__els['#portfolioBody'] || {})._html || '';
+  var st3 = localStorage.getItem('si-portfolio') || '';
+  out.transfer.replace = {
+    stored: st3 ? JSON.parse(st3).length : 0,
+    nvda: st3.indexOf('NVDA') >= 0,
+    favs: localStorage.getItem('si-favs'),
+    msg: th3.indexOf('가져왔습니다') >= 0,
+    rows: (th3.match(/<tr>/g) || []).length - 1,
+    health: th3.indexOf('포트폴리오 비중·리스크 건강검진') >= 0
+  };
+  // 병합: 기존(005930·NVDA) 유지 + NAVER 1건 추가
+  var imBtn2 = (parseEls('[data-pfimport]', th3) || [])[0];
+  if (imBtn2 && imBtn2._h && imBtn2._h.click) imBtn2._h.click();
+  var th4 = (__els['#portfolioBody'] || {})._html || '';
+  __els['#pfImportText'].value = JSON.stringify({ app: 'stock-insight-portfolio', version: 1,
+    portfolio: [{ code: '035420', name: 'NAVER', market: 'KR', avg: 200000, qty: 3, targetPct: 15, stopPct: 7 },
+                { code: '005930', name: '삼성전자', market: 'KR', avg: 1, qty: 1 }],
+    favs: ['AAPL'] });
+  var apMg = parseEls('[data-pfapply]', th4).filter(function(b){ return b.getAttribute('data-pfapply') === 'merge'; })[0];
+  if (apMg && apMg._h && apMg._h.click) apMg._h.click();
+  var th5 = (__els['#portfolioBody'] || {})._html || '';
+  var st5 = localStorage.getItem('si-portfolio') || '';
+  out.transfer.merge = {
+    stored: st5 ? JSON.parse(st5).length : 0,
+    naver: st5.indexOf('035420') >= 0,
+    favs: localStorage.getItem('si-favs'),
+    msg: th5.indexOf('병합했습니다') >= 0
+  };
+  // 잘못된 붙여넣기 → 안내문
+  var imBtn3 = (parseEls('[data-pfimport]', th5) || [])[0];
+  if (imBtn3 && imBtn3._h && imBtn3._h.click) imBtn3._h.click();
+  var th6 = (__els['#portfolioBody'] || {})._html || '';
+  __els['#pfImportText'].value = 'not a json';
+  var apBad = parseEls('[data-pfapply]', th6).filter(function(b){ return b.getAttribute('data-pfapply') === 'replace'; })[0];
+  if (apBad && apBad._h && apBad._h.click) apBad._h.click();
+  var th7 = (__els['#portfolioBody'] || {})._html || '';
+  out.transfer.invalid = { msg: th7.indexOf('JSON 형식이 아닙니다') >= 0,
+                           kept: (localStorage.getItem('si-portfolio') || '').indexOf('035420') >= 0 };
+  var cancelBtn = (parseEls('[data-pftcancel]', th7) || [])[0];
+  if (cancelBtn && cancelBtn._h && cancelBtn._h.click) cancelBtn._h.click();
+} catch (e) { out.errors.push('transfer: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 미국 종목 한글 별칭 검색(보유종목) · 목록 밖 페커 안내 ----
+out.ussearch = {};
+try {
+  var pfTab6 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTab6 && pfTab6._h && pfTab6._h.click) pfTab6._h.click();
+  function tryQuery(q) {
+    var inp = __els['#pfQuery'] || document.querySelector('#pfQuery');
+    __els['#pfQuery'] = inp;
+    inp.value = q;
+    if (inp._h && inp._h.input) inp._h.input();
+    var card = (__els['.pf-form-card'] || {})._html || '';
+    var chips = [];
+    var re = /data-pfcode="([^"]+)"/g, mm;
+    while ((mm = re.exec(card))) chips.push(mm[1]);
+    return { chips: chips, note: card.indexOf('상세 수록 목록') >= 0, yahoo: card.indexOf('finance.yahoo.com/quote/') >= 0 };
+  }
+  function has(q, code) { return tryQuery(q).chips.indexOf(code) >= 0; }
+  out.ussearch.nvda = has('엔비디아', 'NVDA');
+  out.ussearch.googl = has('알파벳A', 'GOOGL');
+  out.ussearch.googlSpace = has('알파벳 A', 'GOOGL');
+  out.ussearch.google = has('구글', 'GOOGL');
+  out.ussearch.tsla = has('테슬라', 'TSLA');
+  out.ussearch.msft = has('마소', 'MSFT');
+  out.ussearch.jpm = has('JP모건', 'JPM');
+  out.ussearch.schd = has('슈드', 'SCHD');
+  out.ussearch.spy = has('스파이', 'SPY');
+  out.ussearch.tqqq = has('TQQQ', 'TQQQ');
+  out.ussearch.tqqqKo = has('나스닥3배', 'TQQQ');
+  out.ussearch.soxl = has('속슬', 'SOXL');
+  out.ussearch.spacex = has('스페이스X', 'SPCX');
+  out.ussearch.spacexEn = has('SpaceX', 'SPCX');
+  out.ussearch.unknown = tryQuery('BRK-B');
+  __els['#pfQuery'].value = '';
+} catch (e) { out.errors.push('ussearch: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 브라우저 뒤로 가기(탭·종목 복원) ----
+out.nav = {};
+try {
+  out.nav.initial = history.state ? history.state.tab : null;
+  function tabClick(name) {
+    var t = __tabEls.filter(function(x){ return x.getAttribute('data-tab') === name; })[0];
+    if (t && t._h && t._h.click) t._h.click();
+  }
+  tabClick('portfolio');
+  out.nav.pushedPortfolio = history.state ? history.state.tab : null;
+  tabClick('chart');
+  var ns1 = __els['#symbolSelect'];
+  if (ns1 && ns1._h && ns1._h.change) { ns1.value = 'stock:NVDA'; ns1._h.change(); }
+  var ns2 = __els['#symbolSelect'];
+  if (ns2 && ns2._h && ns2._h.change) { ns2.value = 'stock:TSLA'; ns2._h.change(); }
+  var paneBefore = ((__els['#chartBody'] || {})._html || '').match(/<div class="pane-label"><span>([^<]*)</);
+  history.back();
+  var paneAfter = ((__els['#chartBody'] || {})._html || '').match(/<div class="pane-label"><span>([^<]*)</);
+  history.back();
+  history.back();
+  out.nav.back = {
+    tab: history.state ? history.state.tab : null,
+    paneBefore: paneBefore ? paneBefore[1] : null,
+    paneAfter: paneAfter ? paneAfter[1] : null,
+    chartHidden: !!((__els['#panel-chart'] || {}).hidden),
+    portfolioShown: !((__els['#panel-portfolio'] || {}).hidden),
+    bodyHasHealth: ((__els['#portfolioBody'] || {})._html || '').indexOf('포트폴리오 비중·리스크') >= 0
+  };
+} catch (e) { out.errors.push('nav: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 """
@@ -802,9 +1065,13 @@ fetch = function(){ return {
     us_rep_by_code = {c.get("code"): c for c in us_reports}
     for s in us_stocks:
         need = list(need_fields)
-        ann = (((us_rep_by_code.get(s.get("code")) or {}).get("financials") or {}).get("annual") or [])
+        rep = us_rep_by_code.get(s.get("code")) or {}
+        ann = ((rep.get("financials") or {}).get("annual") or [])
+        # 신규 상장 등으로 SEC 재무가 아직 없는 기업(SPCX)은 컨센서스·목표가만 필수로 본다.
+        if not rep.get("financials"):
+            need = [k for k in need if k in ("target_price", "upside_pct", "opinion")]
         # 은행처럼 영업이익을 공시하지 않는 기업(연간 영업이익이 전부 —)은 영업이익 항목을 제외한다.
-        if ann and all(p.get("op_income") is None for p in ann):
+        elif ann and all(p.get("op_income") is None for p in ann):
             need = [k for k in need if k not in ("op_margin", "recent_op_income")]
         miss = [k for k in need if s.get(k) is None]
         if miss:
@@ -812,12 +1079,27 @@ fetch = function(){ return {
     us_js = (res.get("us") or {})
     nvda_js = us_js.get("nvda") or {}
     board_js = us_js.get("board") or {}
+    uss = res.get("ussearch") or {}
     checks += [
-        ("미국 주식 14종목 수록", len(us_stocks) == 14),
+        ("미국 주식 15종목 수록", len(us_stocks) == 15),
+        ("미국 종목 한글 별칭 검색(보유종목·기업분석)", all([
+            uss.get("nvda"), uss.get("googl"), uss.get("googlSpace"), uss.get("google"),
+            uss.get("tsla"), uss.get("msft"), uss.get("jpm"), uss.get("schd"), uss.get("spy"),
+            uss.get("tqqq"), uss.get("tqqqKo"), uss.get("soxl"), uss.get("spacex"), uss.get("spacexEn"),
+            bool((us_js.get("alphabet") or {}).get("googl"))])),
+        ("목록 밖 미국 페커 안내(Yahoo 링크)", bool((uss.get("unknown") or {}).get("note"))
+            and bool((uss.get("unknown") or {}).get("yahoo"))),
+        ("기업분석 목록 밖 페커 안내", bool((us_js.get("unknown") or {}).get("miss"))
+            and bool((us_js.get("unknown") or {}).get("yahoo"))),
+        ("SpaceX 리포트(뉴스·SEC 공시·짧은 상장)", bool((us_js.get("spacex") or {}).get("name"))
+            and bool((us_js.get("spacex") or {}).get("news"))
+            and bool((us_js.get("spacex") or {}).get("sec"))
+            and not bool((us_js.get("spacex") or {}).get("bad"))),
         ("미국 종목 목표가·실적 필드", not field_miss),
-        ("미국 기업리포트 14개사", len(us_reports) == 14),
+        ("미국 기업리포트 15개사", len(us_reports) == 15),
         ("미국 기업리포트 SEC 재무 3기 이상", all(
-            len(((c.get("financials") or {}).get("annual") or [])) >= 3 for c in us_reports)),
+            len(((c.get("financials") or {}).get("annual") or [])) >= 3
+            for c in us_reports if c.get("financials"))),
         ("미국 기업리포트 목표주가·SEC 공시 5건 이상", all(
             bool((c.get("consensus") or {}).get("target")) and len(c.get("disclosures") or []) >= 5
             for c in us_reports)),
@@ -895,6 +1177,67 @@ fetch = function(){ return {
             and bool((pri.get("preset") or {}).get("topInRows"))),
         ("매도만 걸렸을 때 안내 문구", bool((pri.get("sellOnly") or {}).get("allSell"))
             and bool((pri.get("sellOnly") or {}).get("warn"))),
+    ]
+    # ---- 뉴스·일정·건강검진·기기 간 복사·뒤로 가기 ----
+    stocks_all = mdata.get("stocks") or []
+    news_missing = [s.get("code") for s in stocks_all if not s.get("news")]
+    news_rows = [n for s in stocks_all for n in (s.get("news") or [])]
+    news_bad = [n for n in news_rows if not str(n.get("url") or "").startswith("http") or not n.get("title")]
+    news_three = sum(1 for s in stocks_all if len(s.get("news") or []) == 3)
+    cal_us = [s for s in stocks_all if s.get("market") == "US" and (s.get("asset_type") or "STOCK") == "STOCK"]
+    cal_missing = [s.get("code") for s in cal_us if not s.get("events")]
+    rep_news = [c.get("code") for c in (comps.get("reports") or []) if not c.get("news")]
+    stock_news_js = (res.get("inter") or {}).get("stockNews") or {}
+    hl = res.get("health") or {}
+    tr = res.get("transfer") or {}
+    nv = res.get("nav") or {}
+    ex = tr.get("export") or {}
+    checks += [
+        ("미국 주식·ETF 수록(TQQQ·SOXL·SPCX)", all(
+            code in {x.get("code") for x in stocks_all}
+            for code in ("TQQQ", "SOXL", "SPCX"))),
+        ("TQQQ·SOXL 차트·4축·뉴스", all(
+            len((s.get("candles") or {}).get("close") or []) >= 200
+            and (s.get("precision") or {}).get("score") is not None
+            and len(s.get("news") or []) == 3
+            for s in stocks_all if s.get("code") in ("TQQQ", "SOXL"))),
+        ("SPCX 짧은 상장 대응(봉·목표가·일정)", all(
+            len((s.get("candles") or {}).get("close") or []) >= 60
+            and s.get("target_price") is not None and s.get("events") is not None
+            for s in stocks_all if s.get("code") == "SPCX")),
+        ("71종목 뉴스 수록", not news_missing),
+        ("뉴스 3건 종목 60개 이상", news_three >= 60),
+        ("뉴스 제목·원문 URL 정상", not news_bad),
+        ("미국 15개사 실적·배당 일정", not cal_missing),
+        ("기업리포트 뉴스 포함", not rep_news),
+        ("차트 탭 뉴스 카드", bool(stock_news_js.get("card")) and bool(stock_news_js.get("list"))
+            and bool(stock_news_js.get("link")) and bool(stock_news_js.get("events"))),
+        ("기업분석 뉴스·일정 카드", bool(nvda_js.get("news")) and bool(nvda_js.get("events"))),
+        ("타이밍 알림 배너·칩", bool(hl.get("banner")) and (hl.get("chips") or 0) >= 1),
+        ("비중·리스크 건강검진 진단", bool(hl.get("section")) and bool(hl.get("diag"))),
+        ("통화·업종 비중 막대", bool(hl.get("currency")) and bool(hl.get("sector"))
+            and (hl.get("mixRows") or 0) >= 4),
+        ("리밸런싱 계산기(목표 입력·주문)", bool(hl.get("rebalance"))
+            and (hl.get("targets") or 0) >= 3 and (hl.get("orders") or 0) >= 3),
+        ("균등 비중 맞추기(합계 100%)", (hl.get("equal") or {}).get("sum") == 100
+            and (hl.get("equal") or {}).get("count", 0) >= 3),
+        ("목표 비중 변경 재계산", bool((hl.get("edit") or {}).get("has55"))),
+        ("보유·관심종목 목록 복사", bool((hl.get("copy") or {}).get("hasHolding"))),
+        ("건강검진 화면에 —%/undefined 없음", not bool(hl.get("bad"))),
+        ("기기 간 내보내기 JSON", bool(ex.get("app")) and bool(ex.get("portfolio")) and bool(ex.get("favs"))),
+        ("기기 간 가져오기 입력창", bool(tr.get("importForm"))),
+        ("가져오기 덮어쓰기(2종목·즉시 재렌더)", (tr.get("replace") or {}).get("stored") == 2
+            and bool((tr.get("replace") or {}).get("nvda")) and bool((tr.get("replace") or {}).get("msg"))
+            and bool((tr.get("replace") or {}).get("health"))),
+        ("가져오기 병합(1종목 추가)", (tr.get("merge") or {}).get("stored") == 3
+            and bool((tr.get("merge") or {}).get("naver")) and bool((tr.get("merge") or {}).get("msg"))),
+        ("잘못된 JSON 안내·기존 유지", bool((tr.get("invalid") or {}).get("msg"))
+            and bool((tr.get("invalid") or {}).get("kept"))),
+        ("뒤로 가기 → 직전 탭 복원", (nv.get("back") or {}).get("tab") == "portfolio"
+            and bool((nv.get("back") or {}).get("portfolioShown"))
+            and bool((nv.get("back") or {}).get("chartHidden"))),
+        ("뒤로 가기 → 직전 종목 복원", "NVIDIA" in str((nv.get("back") or {}).get("paneAfter"))),
+        ("초기 히스토리 replaceState", res.get("navInitial") == "indices"),
     ]
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
@@ -1009,6 +1352,10 @@ fetch = function(){ return {
     print("  리포트 길이:", len(by_name), "바이트 · 미수록 안내 길이:", len(by_biz), "바이트")
     print("  미국 NVDA 리포트:", json.dumps(nvda_js, ensure_ascii=False))
     print("  미국 NVDA 실적 보드:", json.dumps({k: v for k, v in board_js.items() if k != "snippet"}, ensure_ascii=False))
+
+    print("\n== 건강검진·알림·기기 간 복사·뒤로 가기 ==")
+    for k in ("health", "transfer", "nav"):
+        print(f"  {k}: {json.dumps(res.get(k) or {}, ensure_ascii=False)}")
 
     print("\n== 샘플 (지수 카드 1개) ==")
     m = re.search(r"<article.*?</article>", res["html"]["#indexGrid"], re.S)

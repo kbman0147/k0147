@@ -19,6 +19,8 @@
 6) 한국은행 ECOS OpenAPI           : M2 통화량(평잔, 원계열) 월별
 7) CNBC quote API                  : 주요국 국채금리, 일부 해외지수의 당일 시·고·저 보완
 8) DART OpenAPI(선택)              : 사용자 인증키를 넣었을 때만 기업개황·공시 원문 조회
+9) NAVER 종목 뉴스 / Yahoo 검색 뉴스 : 상세 수록 68개 종목·ETF의 최근 뉴스 최대 3건
+10) Yahoo quoteSummary calendarEvents : 실적 발표일·배당락일·배당 지급일(제공되지 않으면 비움)
 
 원칙
 ----
@@ -41,6 +43,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime as dt
+import html
 import http.cookiejar
 import json
 import os
@@ -147,24 +150,31 @@ STOCKS: Sequence[Dict[str, str]] = (
     {"code": "MU", "ticker": "MU", "name": "Micron", "market": "US", "sector": "반도체"},
     {"code": "NFLX", "ticker": "NFLX", "name": "Netflix", "market": "US", "sector": "미디어"},
     {"code": "JPM", "ticker": "JPM", "name": "JPMorgan Chase", "market": "US", "sector": "금융"},
+    {"code": "SPCX", "ticker": "SPCX", "name": "SpaceX", "market": "US", "sector": "우주항공",
+     "keywords": ["SPCX", "SpaceX", "스페이스X", "스페이스엑스", "스타링크"]},
 )
 
 # 미국 종목 검색용 한글 별칭(티커·영문명과 함께 검색된다).
+# 보유종목·기업분석 검색은 공백·대소문자를 무시하므로 "알파벳 A"도 "알파벳A"와 같이 찾아진다.
 US_ALIAS: Dict[str, Sequence[str]] = {
-    "NVDA": ("엔비디아", "nvidia", "엔비디아코퍼레이션"),
-    "AAPL": ("애플", "apple", "애플컴퓨터"),
-    "MSFT": ("마이크로소프트", "마소", "ms", "microsoft"),
-    "TSLA": ("테슬라", "tesla", "테슬라모터스"),
-    "AVGO": ("브로드컴", "아바고", "broadcom"),
-    "PLTR": ("팔란티어", "palantir", "팔란티어테크놀로지스"),
-    "GOOGL": ("구글", "알파벳", "google", "alphabet"),
-    "AMZN": ("아마존", "amazon", "아마존닷컴"),
-    "META": ("메타", "메타플랫폼", "페이스북", "인스타그램", "facebook", "meta"),
-    "AMD": ("에이엠디", "amd", "어드밴스드마이크로디바이시스"),
+    "NVDA": ("엔비디아", "엔비디아코퍼레이션", "nvidia", "엔비디아주식"),
+    "AAPL": ("애플", "애플컴퓨터", "애플주식", "apple"),
+    "MSFT": ("마이크로소프트", "마소", "microsoft", "마이크로소프트코퍼레이션"),
+    "TSLA": ("테슬라", "테슬라모터스", "tesla", "테슬라주식"),
+    "AVGO": ("브로드컴", "아바고", "broadcom", "브로드컴주식"),
+    "PLTR": ("팔란티어", "팔란티어테크놀로지스", "palantir", "팔란티어주식"),
+    "GOOGL": ("구글", "알파벳", "알파벳A", "알파벳 A", "알파벳a", "구글A", "구글a",
+              "google", "alphabet", "알파벳Inc", "구글클래스A"),
+    "AMZN": ("아마존", "아마존닷컴", "amazon", "아마존주식"),
+    "META": ("메타", "메타플랫폼", "메타플랫폼스", "페이스북", "인스타그램", "인스타",
+             "facebook", "meta", "메타주식"),
+    "AMD": ("에이엠디", "어드밴스드마이크로디바이시스", "amd", "에이엠디주식"),
     "TSM": ("티에스엠씨", "tsmc", "대만반도체", "타이완세미컨덕터"),
-    "MU": ("마이크론", "마이크론테크놀로지", "micron"),
-    "NFLX": ("넷플릭스", "netflix"),
-    "JPM": ("제이피모건", "jp모건", "제피모건", "jp모간", "jpmorgan", "jpmorganchase"),
+    "MU": ("마이크론", "마이크론테크놀로지", "micron", "마이크론주식"),
+    "NFLX": ("넷플릭스", "netflix", "넷플릭스주식"),
+    "JPM": ("제이피모건", "jp모건", "제피모건", "jp모간", "제이피모간체이스",
+            "jpmorgan", "jpmorganchase"),
+    "SPCX": ("스페이스X", "스페이스엑스", "스타링크", "spacex", "스페이스X주식"),
 }
 
 # 미국 종목 사업 요약(한국어). 공개 정보를 바탕으로 정리한 요약이며,
@@ -198,6 +208,9 @@ US_BIO_KO: Dict[str, str] = {
             "동력입니다.",
     "JPM": "미국 최대 은행 지주회사로 소매·투자은행·자산관리·카드 사업을 운영. 순이자이익과 투자은행 수수료, "
            "대손충당금이 실적을 좌우합니다(은행은 영업이익 항목을 공시하지 않아 —로 표시됩니다).",
+    "SPCX": "팰컨 9·스타십 로켓과 스타링크 위성 인터넷으로 민간·정부 우주 수송과 통신망을 제공하는 우주항공 기업. "
+            "2026년 나스닥에 상장해 상장 기간이 짧아, 200일선·1년 일봉처럼 긴 기간 지표는 봉이 쌓인 뒤에 계산됩니다"
+            "(계산할 수 없는 값은 비우고 화면에 한계를 표시합니다).",
 }
 
 # 주요 ETF 상세 수록 대상 — 보유종목·차트에서 일반 종목과 똑같이 4축 정밀 차트·지지/저항·피보나치·
@@ -238,22 +251,30 @@ ETFS: Sequence[Dict[str, Any]] = (
      "sector": "ETF · 금리(CD)", "asset_type": "ETF"},
     {"code": "SPY", "ticker": "SPY", "name": "SPDR S&P 500", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
-     "keywords": ["SPY", "SPDR", "S&P500", "스파이", "미국S&P500"]},
+     "keywords": ["SPY", "SPDR", "S&P500", "스파이", "에스피이", "미국S&P500"]},
     {"code": "QQQ", "ticker": "QQQ", "name": "Invesco QQQ", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
-     "keywords": ["QQQ", "Invesco", "나스닥100", "큐큐큐"]},
+     "keywords": ["QQQ", "Invesco", "나스닥100", "큐큐큐", "인베스코", "나스닥"]},
     {"code": "VOO", "ticker": "VOO", "name": "Vanguard S&P 500", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
-     "keywords": ["VOO", "Vanguard", "S&P500", "뱅가드"]},
+     "keywords": ["VOO", "Vanguard", "S&P500", "뱅가드", "브이오오"]},
     {"code": "SCHD", "ticker": "SCHD", "name": "Schwab US Dividend Equity", "market": "US",
      "sector": "ETF · 미국배당", "asset_type": "ETF",
-     "keywords": ["SCHD", "Schwab", "배당", "슈드"]},
+     "keywords": ["SCHD", "Schwab", "배당", "슈드", "슈왑", "미국배당"]},
     {"code": "TLT", "ticker": "TLT", "name": "iShares 20+ Year Treasury", "market": "US",
      "sector": "ETF · 미국채권", "asset_type": "ETF",
-     "keywords": ["TLT", "iShares", "미국채", "장기채"]},
+     "keywords": ["TLT", "iShares", "미국채", "장기채", "티엘티", "아이셰어즈"]},
     {"code": "SMH", "ticker": "SMH", "name": "VanEck Semiconductor", "market": "US",
      "sector": "ETF · 미국반도체", "asset_type": "ETF",
-     "keywords": ["SMH", "VanEck", "반도체", "필라델피아"]},
+     "keywords": ["SMH", "VanEck", "반도체", "필라델피아", "에스엠에이치", "밴에크"]},
+    {"code": "TQQQ", "ticker": "TQQQ", "name": "ProShares UltraPro QQQ", "market": "US",
+     "sector": "ETF · 미국레버리지", "asset_type": "ETF",
+     "keywords": ["TQQQ", "ProShares", "프로셰어즈", "나스닥3배", "나스닥레버리지", "레버리지",
+                  "티큐큐큐", "3배"]},
+    {"code": "SOXL", "ticker": "SOXL", "name": "Direxion Semiconductor Bull 3X", "market": "US",
+     "sector": "ETF · 미국레버리지", "asset_type": "ETF",
+     "keywords": ["SOXL", "Direxion", "다이렉션", "반도체3배", "속슬", "속스엘",
+                  "반도체레버리지", "필라델피아반도체3배"]},
 )
 
 # 상세 수록 대상 전체(주식 + ETF). ETF 는 asset_type 으로 구분한다.
@@ -296,6 +317,8 @@ USER_AGENT = (
 
 CANDLE_DAYS = 250          # 차트용 1년(약 250거래일) — MA200·장기 추세 계산용
 HISTORY_KEEP = 120         # 수급 이력 보관 일수
+NEWS_LIMIT = 3             # 종목별 최근 뉴스 최대 건수
+KST = dt.timezone(dt.timedelta(hours=9))
 
 VERBOSE = False
 WARNINGS: List[str] = []
@@ -909,7 +932,8 @@ def sec_financials(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # ---- Yahoo quoteSummary (목표주가·투자의견·기업개요·투자지표) ----
 
-US_QS_MODULES = "financialData,defaultKeyStatistics,recommendationTrend,assetProfile,price,summaryDetail"
+US_QS_MODULES = ("financialData,defaultKeyStatistics,recommendationTrend,assetProfile,price,summaryDetail,"
+                 "calendarEvents")
 US_OPINION_KO = {"strong_buy": "강력 매수", "buy": "매수", "hold": "중립", "sell": "축소",
                  "strong_sell": "매도", "underperform": "축소", "outperform": "매수", "none": "—"}
 
@@ -1015,9 +1039,10 @@ def us_profile(qs: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
 
 
 def collect_us_company(ticker: str) -> Dict[str, Any]:
-    """미국 종목 1개의 SEC 공시·XBRL 재무 + Yahoo 컨센서스·기업개요."""
+    """미국 종목 1개의 SEC 공시·XBRL 재무 + Yahoo 컨센서스·기업개요·실적/배당 일정."""
     out: Dict[str, Any] = {"ticker": ticker, "cik": None, "entity_name": None,
-                           "filings": [], "financials": None, "consensus": None, "profile": None}
+                           "filings": [], "financials": None, "consensus": None, "profile": None,
+                           "calendar": None}
     cik = sec_cik_map().get(ticker.upper())
     if cik:
         out["cik"] = cik
@@ -1035,7 +1060,113 @@ def collect_us_company(ticker: str) -> Dict[str, Any]:
         warn(f"Yahoo quoteSummary 수집 실패 {ticker} — 월가 목표주가·기업개요가 비게 됩니다.")
     out["consensus"] = us_consensus(qs)
     out["profile"] = us_profile(qs)
+    out["calendar"] = calendar_events(qs)
     return out
+
+
+# --------------------------------------------------------------------------------------
+# 종목별 최근 뉴스 · 실적/배당 일정
+# --------------------------------------------------------------------------------------
+
+def _clean_title(value: Any) -> str:
+    """뉴스 제목의 HTML 엔티티(&quot; 등)와 제로폭 문자를 정리한다."""
+    return html.unescape(str(value or "")).replace("\u200b", "").strip()
+
+
+def _news_row(title: Any, source: Any, date: Optional[str], url: Any) -> Optional[Dict[str, Any]]:
+    t = _clean_title(title)
+    u = str(url or "").strip()
+    if not t or not u.startswith("http"):
+        return None
+    return {"title": t, "source": str(source or "").strip() or "출처 미상",
+            "date": date or None, "url": u}
+
+
+def naver_stock_news(code: str, limit: int = NEWS_LIMIT) -> List[Dict[str, Any]]:
+    """NAVER 종목 뉴스(모바일 API) — 종목코드로 최신 기사 최대 limit 건(제목·언론사·날짜·URL)."""
+    d = naver_json(f"/news/stock/{code}")
+    if not isinstance(d, list):
+        return []
+    rows: List[Dict[str, Any]] = []
+    seen = set()
+    for block in d:
+        for it in ((block or {}).get("items") or []):
+            stamp = str(it.get("datetime") or "")
+            date = (f"{stamp[0:4]}-{stamp[4:6]}-{stamp[6:8]}" if len(stamp) >= 8 and stamp[0:8].isdigit()
+                    else None)
+            row = _news_row(it.get("title") or it.get("titleFull"), it.get("officeName"),
+                            date, it.get("mobileNewsUrl") or it.get("link"))
+            if row and row["url"] not in seen:
+                seen.add(row["url"])
+                rows.append(row)
+            if len(rows) >= limit:
+                return rows
+    return rows
+
+
+def yahoo_stock_news(symbol: str, limit: int = NEWS_LIMIT) -> List[Dict[str, Any]]:
+    """Yahoo Finance 검색 뉴스 — 관련 티커(relatedTickers)에 이 종목이 있는 기사를 우선한다."""
+    q = urllib.parse.quote(symbol)
+    d = get_json(f"https://query1.finance.yahoo.com/v1/finance/search"
+                 f"?q={q}&newsCount={limit * 3}&quotesCount=0", retries=2, timeout=20)
+    items = (d or {}).get("news") or []
+    up = symbol.upper()
+    hits: List[Dict[str, Any]] = []
+    others: List[Dict[str, Any]] = []
+    for it in items:
+        if (it.get("type") or "STORY") != "STORY":
+            continue
+        ts = it.get("providerPublishTime")
+        date = None
+        if isinstance(ts, (int, float)) and ts > 0:
+            date = dt.datetime.fromtimestamp(ts, dt.timezone.utc).astimezone(KST).date().isoformat()
+        row = _news_row(it.get("title"), it.get("publisher"), date, it.get("link"))
+        if not row:
+            continue
+        rel = [str(x).upper() for x in (it.get("relatedTickers") or [])]
+        (hits if up in rel else others).append(row)
+    out = hits[:limit]
+    if len(out) < limit:      # 관련 표기가 있는 기사가 모자랄 때만 나머지로 채운다.
+        out += others[:limit - len(out)]
+    return out
+
+
+def _fmt_date_node(node: Any) -> Optional[str]:
+    """Yahoo 일정 노드({raw, fmt} 또는 그 목록)에서 YYYY-MM-DD 만 꺼낸다."""
+    if isinstance(node, list):
+        node = node[0] if node else None
+    if not isinstance(node, dict):
+        return None
+    fmt = node.get("fmt")
+    if isinstance(fmt, str) and re.match(r"^\d{4}-\d{2}-\d{2}$", fmt):
+        return fmt
+    raw = node.get("raw")
+    if isinstance(raw, (int, float)) and raw > 0:
+        return dt.datetime.fromtimestamp(raw, dt.timezone.utc).astimezone(KST).date().isoformat()
+    return None
+
+
+def calendar_events(qs: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """실적 발표일·배당락일·배당 지급일 — Yahoo quoteSummary calendarEvents 값만 쓴다.
+
+    네 항목이 모두 비어 있으면 None 을 돌려주고, 화면은 '일정 미제공'으로 표시한다(추정 금지).
+    """
+    ce = (qs or {}).get("calendarEvents")
+    if not isinstance(ce, dict):
+        return None
+    earnings = ce.get("earnings") or {}
+    ev = {
+        "earnings_date": _fmt_date_node(earnings.get("earningsDate")),
+        "earnings_estimate": bool(earnings.get("isEarningsDateEstimate")),
+        "earnings_call_date": _fmt_date_node(earnings.get("earningsCallDate")),
+        "ex_dividend_date": _fmt_date_node(ce.get("exDividendDate")),
+        "dividend_date": _fmt_date_node(ce.get("dividendDate")),
+        "source": "Yahoo Finance quoteSummary(calendarEvents)",
+    }
+    if not any(ev[k] for k in ("earnings_date", "earnings_call_date",
+                               "ex_dividend_date", "dividend_date")):
+        return None
+    return ev
 
 
 # --------------------------------------------------------------------------------------
@@ -3476,6 +3607,8 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
 PRE: Dict[str, Dict[str, Any]] = {"charts": {}, "chart_alt": {}, "naver": {}, "finance": {},
                                  "disclosure": {}, "dart": {},
                                  "etf": {},           # etf: 국내 ETF 목록(code→행)
+                                 "news": {},          # news: 종목별 최근 뉴스 3건(code→목록)
+                                 "calendar": {},      # calendar: 실적·배당 일정(code→일정)
                                  "us_company": {}}    # us_company: 미국 종목 SEC 공시·재무·컨센서스
 
 
@@ -3514,6 +3647,12 @@ def prefetch_all() -> None:
         return spec["code"], (naver_disclosures(spec["code"], 5),
                               dart_biz_no(spec["name"] or "", spec["code"]))
 
+    def news_job(spec: Dict[str, Any]):
+        # 국내(주식·ETF)는 네이버 종목 뉴스, 미국(주식·ETF)은 Yahoo 검색 뉴스.
+        if spec["market"] == "KR":
+            return spec["code"], naver_stock_news(spec["code"])
+        return spec["code"], yahoo_stock_news(spec["ticker"])
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         for code, ch, alt in ex.map(chart_job, UNIVERSE):
             if ch:
@@ -3527,14 +3666,28 @@ def prefetch_all() -> None:
             PRE["finance"][code] = pair
         for code, pair in ex.map(misc_job, UNIVERSE):
             PRE["disclosure"][code], PRE["dart"][code] = pair
+        for code, items in ex.map(news_job, UNIVERSE):
+            PRE["news"][code] = items or []
     # 미국 기업분석은 Yahoo 호출 한도(429)를 피하려고 병렬 풀 밖에서 순차·간격을 두고 수집한다.
     for spec in (s for s in UNIVERSE if s["market"] == "US" and not is_etf(s)):
         uc = collect_us_company(spec["code"])
         if uc:
             PRE["us_company"][spec["code"]] = uc
+            if uc.get("calendar"):
+                PRE["calendar"][spec["code"]] = uc["calendar"]
         time.sleep(0.35)
+    # 국내 주식과 ETF 도 실적 발표일·배당락일 일정을 Yahoo calendarEvents 로 확인한다.
+    # (제공되는 종목만 싣고, 없으면 비워 두어 화면이 '일정 미제공'으로 표시한다)
+    for spec in (s for s in UNIVERSE if not (s["market"] == "US" and not is_etf(s))):
+        if spec["market"] == "KR" and is_etf(spec):
+            continue      # 국내 ETF 는 기업 실적 일정이 없다
+        cal = calendar_events(yahoo_quote_summary(spec["ticker"], "calendarEvents"))
+        if cal:
+            PRE["calendar"][spec["code"]] = cal
+        time.sleep(0.12)
     log(f"사전 병렬 수집 완료 — 일봉 {len(PRE['charts'])} · 국내시세 {len(PRE['naver'])} · "
         f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))} · "
+        f"뉴스 {sum(1 for v in PRE['news'].values() if v)} · 일정 {len(PRE['calendar'])} · "
         f"미국 기업 {sum(1 for v in PRE['us_company'].values() if v.get('financials'))}개사")
 
 
@@ -3608,6 +3761,14 @@ def collect_stocks() -> List[Dict[str, Any]]:
         }
         if spec.get("keywords"):
             row["keywords"] = list(spec["keywords"])
+        # 미국 종목은 한글 별칭(엔비디아·알파벳A 등)도 검색 키워드에 넣는다(보유종목·기업분석 검색 공통).
+        if spec["market"] == "US":
+            kws = list(row.get("keywords") or [])
+            for a in (US_ALIAS.get(spec["code"]) or []):
+                if a not in kws:
+                    kws.append(a)
+            if kws:
+                row["keywords"] = kws
 
         # 1) 가격·지표: Yahoo 일봉(사전 병렬 수집 결과)
         ch = PRE["charts"].get(spec["code"])
@@ -3752,7 +3913,14 @@ def collect_stocks() -> List[Dict[str, Any]]:
             row["aliases"] = list(US_ALIAS.get(spec["code"]) or [])
             row["sec_cik"] = uc.get("cik")
 
-        # 3) 스크리너 태그
+        # 3) 최근 뉴스 · 실적/배당 일정
+        row["news"] = list(PRE["news"].get(spec["code"]) or [])
+        row["news_source"] = "NAVER 종목 뉴스" if spec["market"] == "KR" else "Yahoo Finance 검색"
+        if not row["news"]:
+            warn(f"종목 뉴스 미수집 {spec['name']}({spec['code']})")
+        row["events"] = PRE["calendar"].get(spec["code"])
+
+        # 4) 스크리너 태그
         row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
         row["tags"] = screen_tags(row)
         out.append(row)
@@ -4021,6 +4189,9 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
                 rep["roe"] = rep["profile"]["roe"]
         # 실적 모니터링 보드용 요약(최근 분기/연간 + 전년 대비)
         rep["earnings"] = earnings_summary(rep.get("financials"))
+        rep["news"] = list(s.get("news") or [])
+        rep["news_source"] = s.get("news_source")
+        rep["events"] = s.get("events")
         rep["consensus"] = s.get("consensus") or (PRE["us_company"].get(code) or {}).get("consensus")
         rep["precision_verdict"] = (s.get("precision") or {}).get("verdict")
         if kr:
@@ -4051,6 +4222,8 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             {"name": "SEC EDGAR XBRL companyfacts API", "use": "미국 종목 연간·분기 매출·영업이익·순이익·자본·부채(공시 태그값)"},
             {"name": "Yahoo Finance quoteSummary", "use": "월가 목표주가·투자의견·애널리스트 수·기업개요·ROE·성장률"},
             {"name": "네이버 증권·DART·SEC EDGAR", "use": "원문 바로가기 링크"},
+            {"name": "NAVER 종목 뉴스·Yahoo 검색 뉴스", "use": "종목별 최근 뉴스 3건"},
+            {"name": "Yahoo Finance calendarEvents", "use": "실적 발표일·배당락일·배당 지급일"},
         ],
         "limits": [
             "상세 리포트는 코스피·코스닥 32개 + 미국 14개사만 수록하며, 나머지 상장사는 "
@@ -4065,6 +4238,10 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             "월가 목표주가·투자의견은 Yahoo Finance quoteSummary 값으로, 증권사별 산정 기준·갱신 시점이 달라 "
             "실제 컨센서스와 차이가 있을 수 있습니다. 투자의견은 5점 척도로 환산해 표시합니다.",
             "공시 목록은 KOSCOM 제공 네이버 증권 데이터와 SEC EDGAR 제출 목록 기준이며, 실시간 원문과 지연이 있을 수 있습니다.",
+            "종목 뉴스는 국내=네이버 종목 뉴스, 미국=Yahoo 검색 뉴스의 최신 기사 최대 3건입니다. "
+            "선정은 각 제공처의 최신순이라 시장 전반 기사가 섞일 수 있고, 제목·업론사·날짜·원문 URL 만 싣습니다.",
+            "실적 발표일·배당락일은 Yahoo Finance calendarEvents 값이며, 제공되지 않는 종목(일부 ETF·국내 종목)은 "
+            "비워 두고 추정하지 않습니다. '예상'으로 표시된 일정은 확정 전 추정치입니다.",
         ],
     }
 
@@ -4173,6 +4350,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표·주요 환율"},
                 {"name": "Yahoo Finance quote/v7 API", "use": "미국 종목 PER/PBR/배당수익률/시총"},
                 {"name": "Yahoo Finance quoteSummary/v10 API", "use": "미국 종목 월가 목표주가·투자의견·애널리스트 수·기업개요·성장률"},
+                {"name": "NAVER 종목 뉴스 API", "use": "국내 종목·ETF 최근 뉴스 3건(제목·언론사·날짜·원문 URL)"},
+                {"name": "Yahoo Finance 검색 뉴스", "use": "미국 종목·ETF 최근 뉴스 3건"},
+                {"name": "Yahoo Finance quoteSummary(calendarEvents)", "use": "실적 발표일·배당락일·배당 지급일(제공되는 종목만, 없으면 비움)"},
                 {"name": "SEC EDGAR 공개 API", "use": "미국 종목 10-K·10-Q·8-K·20-F·6-K 공시 목록·원문 URL·XBRL 재무(companyfacts)"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
                 {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
@@ -4204,6 +4384,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "stocks_kr": sum(1 for s in stocks if s.get("market") == "KR"),
                 "stocks_us": sum(1 for s in stocks if s.get("market") == "US"),
                 "stocks_etf": sum(1 for s in stocks if (s.get("asset_type") or "STOCK") == "ETF"),
+                "news_stocks": sum(1 for s in stocks if s.get("news")),
+                "news_items": sum(len(s.get("news") or []) for s in stocks),
+                "calendar_stocks": sum(1 for s in stocks if s.get("events")),
                 "etf_list": (etf_list.get("counts") or {}).get("total", 0),
                 "liquidity": len(liquidity["indicators"]),
                 "fx": len(fx["items"]),
@@ -4256,6 +4439,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
           f" 유동성 {len(liquidity['indicators'])} + {len(kr_liquidity['items'])} / 환율 {len(fx['items'])} / "
           f"국채금리 {len(bonds['items'])} / 기업리포트 {len(companies['reports'])} / "
           f"ETF목록 {(etf_list.get('counts') or {}).get('total', 0)} / "
+          f"뉴스 {sum(1 for s in stocks if s.get('news'))}종·{sum(len(s.get('news') or []) for s in stocks)}건 / "
+          f"일정 {sum(1 for s in stocks if s.get('events'))}종 / "
           f"상장법인 {krx.get('counts', {}).get('total', 0)} / "
           f"수급 기준일 {supply.get('bizdate')} (이력 {len(supply['history'])}일)")
     if WARNINGS:

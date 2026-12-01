@@ -1,5 +1,5 @@
 /* Stock Insight — app.js
-   data/market_data.json·company_reports.json 을 읽어 7개 탭을 렌더링한다. 외부 라이브러리는 차트(lightweight-charts)만 사용. */
+   data/market_data.json·company_reports.json 을 읽어 9개 탭을 렌더링한다. 외부 라이브러리는 차트(lightweight-charts)만 사용. */
 (function () {
   'use strict';
 
@@ -46,7 +46,9 @@
     etfLoading: false,
     etfIndex: {},            // ETF 목록 코드→행 색인(검색·평가용)
     strategy: 'balanced',    // 성향별 포트폴리오 전략(안정형·균형·공격)
-    paperTeam: 'A'           // 모의투자에서 보고 있는 팀
+    paperTeam: 'A',          // 모의투자에서 보고 있는 팀
+    rising: 'cond1',         // 매집 세력 포착 — 보고 있는 조건(cond1/cond2)
+    risingAsset: 'ALL'       // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
   };
 
   // 조건 검색 프리셋 — 화면의 모든 값은 수집된 실데이터(signal/지표)로만 판정한다.
@@ -324,7 +326,7 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'supply', 'liquidity', 'screener', 'chart', 'portfolio', 'company', 'paper'];
+  var TAB_LIST = ['indices', 'supply', 'liquidity', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'];
 
   function histObj() { return (typeof history !== 'undefined') ? history : null; }
 
@@ -441,7 +443,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#screenBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -476,10 +478,11 @@
     var prev = STATE.tab;
     STATE.tab = tab;
     $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-tab') === tab); });
-    ['indices', 'supply', 'liquidity', 'screener', 'chart', 'portfolio', 'company', 'paper'].forEach(function (t) {
+    ['indices', 'supply', 'liquidity', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'].forEach(function (t) {
       var p = $('#panel-' + t);
       if (p) p.hidden = (t !== tab);
     });
+    if (tab === 'rising' && STATE.data) renderRising();
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
@@ -521,6 +524,7 @@
     renderSupply();
     renderLiquidity();
     renderScreener();
+    renderRising();
     if (STATE.tab === 'chart') renderChartTab();
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
@@ -1903,6 +1907,19 @@
     renderCompany();
   }
 
+  /* 종목 발굴 화면 맨 위 — 매집 세력 포착 탭으로 바로 가는 연결 안내 */
+  function riseLinkHtml() {
+    var info = (STATE.data && STATE.data.volume_surge) || null;
+    if (!info) return '';
+    var c = info.counts || {};
+    return '<div class="rise-link">' +
+      '<span class="rl-emoji">🔥</span>' +
+      '<span class="rl-text"><b>매집 세력 포착</b> 거래량이 평소의 3배 이상 터졌는데 주가가 +3% 이하인 종목 ' +
+      '<b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
+      '<small>거래량 3배 이상 전체 ' + (c.cond1 || 0) + '개</small></span>' +
+      '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
+  }
+
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
@@ -2066,6 +2083,7 @@
     var applied = (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
 
     $('#screenBody').innerHTML =
+      riseLinkHtml() +
       assetHtml +
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
@@ -2141,6 +2159,12 @@
         toggleFav(b.getAttribute('data-fav'));
       });
     });
+    $$('[data-goto-rising]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        switchTab('rising');
+      });
+    });
     $$('[data-company-link]', box).forEach(function (b) {
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
@@ -2153,6 +2177,187 @@
         if (STATE.sort.key === k) STATE.sort.dir *= -1;
         else STATE.sort = { key: k, dir: (k === 'name' || k === 'ma_alignment') ? 1 : -1 };
         renderScreener();
+      });
+    });
+    bindTargetCards(box);
+  }
+
+  /* ---------------------------------------------------------------- 🔥 매집 세력 포착 탭
+     조건 1: 최근 20거래일 안에 하루 거래량이 직전 60거래일 평균의 3배 이상 터진 종목
+     조건 2: 조건 1을 충족하면서 같은 20거래일 주가 등락률이 +3% 이하(하락·보합 포함)인 종목
+     · 조건 충족 결과와 '2배 근접 참고' 목록은 화면에서 완전히 분리한다(섞지 않음).
+     · 거래량 배수 주 기준 = 최근 20거래일 일별 최대 거래량 ÷ 직전 60거래일 하루 평균. */
+  var RISE_TABS = [
+    { id: 'cond1', label: '조건 1 · 거래량 3배 폭증',
+      desc: '최근 한 달(20거래일) 안에 하루 거래량이 평소(직전 60거래일 하루 평균)의 3배 이상 터진 종목입니다. ' +
+            '주가가 같이 올랐어도 거래량 조건만 보면 여기에 들어갑니다.' },
+    { id: 'cond2', label: '조건 2 · 폭증인데 주가 ≤ +3%',
+      desc: '조건 1을 충족하면서 같은 한 달 주가 등락률이 +3% 이하인 종목입니다. ' +
+            '물량은 크게 늘었는데 가격이 눌려 있어 매집(조용한 매수) 의심 구간으로 봅니다.' }
+  ];
+
+  function riseInfo() {
+    return (STATE.data && STATE.data.volume_surge) || null;
+  }
+
+  function riseAll() {
+    return (STATE.data && STATE.data.stocks) || [];
+  }
+
+  // 조건 충족 종목만 — 거래량 배수(최근 20일 최대) 큰 순서
+  function riseList(cond) {
+    return riseAll().filter(function (s) {
+      var v = s && s.volume_surge;
+      return v && v.available && v[cond];
+    }).sort(function (a, b) {
+      var d = (b.volume_surge.max_vol_ratio || 0) - (a.volume_surge.max_vol_ratio || 0);
+      return d !== 0 ? d : String(a.code).localeCompare(String(b.code));
+    });
+  }
+
+  function riseEmptyHtml(n, cond) {
+    var what = cond === 'cond1' ? '거래량 3배 이상' : '조건 2(거래량 3배↑ · 주가 +3% 이하)';
+    return '<div class="rise-empty"><b>현재 유니버스(' + n + '종목) 중 ' + what + ' 충족 종목 0건</b>' +
+      '<p>오늘 확정 종가 기준으로는 해당 종목이 없습니다. 아래 참고 목록(2~3배 근접)에서 다음 후보를 봐 두세요.</p></div>';
+  }
+
+  function riseRowHtml(s, showCond2Flag) {
+    var v = s.volume_surge || {};
+    var kind = screenKind(s);
+    var score = chart10ScoreOf(s);
+    var p20 = v.price_change_20d_pct;
+    var cur = s.market === 'US' ? 'USD' : 'KRW';
+    var flag = (showCond2Flag && v.cond2)
+      ? '<span class="rise-flag" title="조건 2(주가 +3% 이하)도 충족">주가 ≤ +3%</span>' : '';
+    return '<tr class="rise-row' + (v.cond2 ? ' is-cond2' : '') + '" data-mkt="' + marketGroup(s) + '">' +
+      '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name + ' ' + marketBadge(s) + flag +
+      '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
+      (s.sector ? ' · ' + s.sector : '') + '</small></td>' +
+      '<td class="num">' + fmtPrice(s.close, cur) + '</td>' +
+      '<td class="num ' + cls(p20) + '">' + pct(p20) + '</td>' +
+      '<td class="num rise-mult"><b>' + fmt(v.max_vol_ratio, 1) + '배</b>' +
+      '<small>20일 평균 ' + fmt(v.avg_vol_ratio, 1) + '배</small></td>' +
+      '<td class="rise-day">' + (v.surge_date || '—') +
+      '<small class="' + cls(v.surge_day_change_pct) + '">당일 ' + pct(v.surge_day_change_pct) + '</small></td>' +
+      '<td class="num rise-score-cell" title="10대 기법 가중치 종합 점수">' +
+      (score === null ? '—' : fmt(score, 1) + '점') + ' ' + triPill(kind, null, 'sm') + '</td>' +
+      '<td class="scr-act"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
+      '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></td>' +
+      '</tr>';
+  }
+
+  function renderRising() {
+    var box = $('#risingBody');
+    if (!box) return;
+    var info = riseInfo();
+    var all = riseAll();
+    if (!info || !all.length) {
+      box.innerHTML = '<div class="skeleton">매집 세력 데이터를 불러오는 중 <span class="loading-dot"></span></div>';
+      return;
+    }
+    if (STATE.rising !== 'cond1' && STATE.rising !== 'cond2') STATE.rising = 'cond1';
+    if (!STATE.risingAsset) STATE.risingAsset = 'ALL';
+
+    var counts = info.counts || {};
+    var universe = counts.universe || all.length;
+    var c1 = counts.cond1 || 0;
+    var c2 = counts.cond2 || 0;
+    var nearN = counts.near || 0;
+    var asset = assetFilter(STATE.risingAsset);
+    var rows = riseList(STATE.rising).filter(asset.test);
+    var tab = RISE_TABS.filter(function (t) { return t.id === STATE.rising; })[0] || RISE_TABS[0];
+
+    // 1) 요약 — 유니버스 / 조건 1 / 조건 2
+    var sumHtml = '<div class="rise-sum">' +
+      '<div class="rise-kpi"><span>유니버스</span><b>' + universe + '</b><em>종목·ETF</em></div>' +
+      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>거래량 3배↑</em></div>' +
+      '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>3배↑ · 주가 ≤ +3%</em></div>' +
+      '<div class="rise-sum-asof">기준일 ' + (info.asof || '—') + ' 종가 · 유니버스 ' + universe + '종목 중</div>' +
+      '</div>';
+
+    // 2) 산출 공식 1줄(정확한 계산식) — 길게 풀어 쓴 기준은 접어 둔다.
+    var formula = info.formula ||
+      '최근 20거래일 일별 최대 거래량 ÷ 직전 60거래일 평균 ≥ 3.0배 · 최근 20거래일 주가 등락률 ≤ +3.0%';
+    var formulaHtml = '<p class="rise-formula">📐 ' + formula + '</p>';
+
+    // 3) 시장 필터
+    var segHtml = '<div class="mkt-seg" role="tablist" aria-label="매집 세력 시장 선택">' +
+      ASSET_FILTERS.map(function (a) {
+        var n = riseList(STATE.rising).filter(a.test).length;
+        var on = STATE.risingAsset === a.id;
+        return '<button class="mkt-seg-btn' + (on ? ' on' : '') + '" role="tab" aria-selected="' +
+          (on ? 'true' : 'false') + '" data-rise-asset="' + a.id + '" title="' + a.desc + '">' +
+          '<span class="ms-emoji">' + a.emoji + '</span>' +
+          '<span class="ms-text"><b>' + a.label + '</b><small>' + n + '종목</small></span></button>';
+      }).join('') + '</div>';
+
+    // 4) 조건 1 / 조건 2 전환(서로 섞지 않는다)
+    var subHtml = '<div class="rise-subtabs" role="tablist" aria-label="조건 선택">' +
+      RISE_TABS.map(function (t) {
+        var n = t.id === 'cond1' ? c1 : c2;
+        return '<button class="rise-sub' + (STATE.rising === t.id ? ' on' : '') + '" role="tab" aria-selected="' +
+          (STATE.rising === t.id ? 'true' : 'false') + '" data-rise-tab="' + t.id + '">' +
+          t.label + '<span class="cnt">' + n + '</span></button>';
+      }).join('') + '</div>' +
+      '<p class="rise-desc">' + tab.desc + '</p>';
+
+    // 5) 조건 충족 표
+    var head = '<th>종목</th><th>현재가</th><th>최근 20일 주가</th>' +
+      '<th>거래량 배수</th><th>폭증일</th><th>차트 점수</th><th>바로가기</th>';
+    var body = rows.map(function (s) { return riseRowHtml(s, STATE.rising === 'cond1'); }).join('');
+    var tableHtml = rows.length
+      ? '<div class="table-wrap"><table class="rise-table"><thead><tr>' + head + '</tr></thead><tbody>' +
+        body + '</tbody></table></div>'
+      : riseEmptyHtml(universe, STATE.rising);
+
+    // 6) 참고 — 조건 미충족(2.0배 이상 3.0배 미만) 상위 5종목, 구분선 아래에 따로
+    var near = info.near || [];
+    var nearRows = near.map(function (n) {
+      var s = riseAll().filter(function (x) { return String(x.code) === String(n.code); })[0];
+      var v = (s && s.volume_surge) || {};
+      return '<tr class="rise-near-row">' +
+        '<td class="name-cell" data-target="stock:' + n.code + '">' + (n.name || (s && s.name) || n.code) +
+        ' ' + (s ? marketBadge(s) : '') + '<small>' + n.code + '</small></td>' +
+        '<td class="num">' + fmt(n.multiple, 1) + '배</td>' +
+        '<td class="num ' + cls(v.price_change_20d_pct) + '">' + pct(v.price_change_20d_pct) + '</td>' +
+        '<td class="rise-day">' + (v.surge_date || '—') + '</td></tr>';
+    }).join('');
+    var nearHtml = '<div class="rise-ref">' +
+      '<div class="rise-ref-head"><b>참고 · 거래량 폭증 근접</b>' +
+      '<span>2.0배 이상 ~ 3.0배 미만 상위 5종목</span>' +
+      '<em>조건 충족 아님</em></div>' +
+      (nearRows
+        ? '<div class="table-wrap"><table class="rise-table rise-near"><thead><tr>' +
+          '<th>종목</th><th>최대 배수</th><th>최근 20일 주가</th><th>폭증일</th></tr></thead><tbody>' +
+          nearRows + '</tbody></table></div>'
+        : '<p class="hint">오늘은 2배 이상 근접 종목도 없습니다.</p>') +
+      '<p class="hint">2~3배 구간은 조건 1·2 충족이 아닙니다. 위 조건 결과와 섞지 않고 다음 갱신 때 3배를 넘으면 조건 1로 올라갑니다. ' +
+      '(현재 ' + nearN + '종목이 2~3배 구간)</p></div>';
+
+    box.innerHTML = sumHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
+      foldNote('산출 기준·한계',
+        '거래량 배수 = 최근 20거래일 동안의 <b>일별 최대 거래량</b> ÷ 직전 60거래일 <b>하루 평균 거래량</b>. ' +
+        '하루 폭증이 20일 평균에 희석되지 않도록 일별 최대값을 주 기준으로 쓰고, 20일 평균 배수를 함께 표시합니다. ' +
+        '조건 2의 주가 등락률은 20거래일 전 종가 대비 최신 확정 종가입니다. ' +
+        '거래량은 확정 일봉(국내 종목은 NAVER 종가·거래량 보정 반영) 기준이며, 장중 실시간이 아닙니다. ' +
+        '매집은 거래량과 가격만으로 추정한 신호로 세력의 실제 매수 여부를 확인한 값이 아닙니다.');
+
+    $$('[data-rise-tab]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.rising = b.getAttribute('data-rise-tab');
+        renderRising();
+      });
+    });
+    $$('[data-rise-asset]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.risingAsset = b.getAttribute('data-rise-asset');
+        renderRising();
+      });
+    });
+    $$('[data-company-link]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        openCompany(b.getAttribute('data-company-link'));
       });
     });
     bindTargetCards(box);

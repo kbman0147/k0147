@@ -1583,3 +1583,109 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   transition: transform .15s ease; color: var(--text-faint);
 }
 .dart-panel[open] .dart-sum-title::before { transform: rotate(90deg); }
+
+/* ================================================================
+   2026-12-02 · 🔥 매집 세력 포착 (거래량 3배 폭증 × 주가 눌림)
+   ================================================================ */
+.rise-sum {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--warn) 10%, var(--card)), var(--card));
+  padding: 12px 14px; margin-bottom: 8px;
+}
+.rise-kpi {
+  display: flex; flex-direction: column; min-width: 74px;
+  border-left: 1px solid var(--line); padding-left: 10px;
+}
+.rise-kpi:first-child { border-left: 0; padding-left: 0; }
+.rise-kpi span { font-size: 11px; font-weight: 700; color: var(--text-faint); }
+.rise-kpi b { font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.rise-kpi em { font-style: normal; font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
+.rise-kpi.c1 b { color: var(--warn); }
+.rise-kpi.c2 b { color: var(--accent); }
+.rise-sum-asof { margin-left: auto; font-size: 11.5px; color: var(--text-faint); }
+.rise-formula {
+  margin: 0 0 12px; font-size: 12px; color: var(--text-dim); line-height: 1.6;
+  border-left: 3px solid var(--warn); padding: 2px 0 2px 9px; word-break: keep-all;
+}
+.rise-subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 8px; }
+.rise-sub {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 13px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 700;
+  border: 1.5px solid var(--line); background: var(--card); color: var(--text-dim); transition: .15s;
+}
+.rise-sub:hover { border-color: var(--accent); color: var(--text); }
+.rise-sub.on { color: #fff; border-color: transparent; background: linear-gradient(135deg, var(--warn), #f0803a); box-shadow: 0 4px 14px rgba(255, 176, 32, .25); }
+.rise-sub .cnt {
+  font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 12%, transparent); color: inherit;
+}
+.rise-sub.on .cnt { background: rgba(0, 0, 0, .22); }
+.rise-desc { margin: 0 0 10px; font-size: 12px; color: var(--text-faint); line-height: 1.65; word-break: keep-all; }
+
+.rise-table { min-width: 760px; font-size: 12.5px; }
+.rise-table th, .rise-table td { padding: 8px 9px; }
+.rise-table .name-cell { min-width: 190px; }
+.rise-table .name-cell small { display: block; font-size: 10.5px; color: var(--text-faint); font-weight: 500; }
+.rise-table .rise-mult b { font-size: 14px; color: var(--warn); font-variant-numeric: tabular-nums; }
+.rise-table .rise-mult small { display: block; font-size: 10.5px; color: var(--text-faint); }
+.rise-table .rise-day { white-space: nowrap; font-size: 12px; }
+.rise-table .rise-day small { display: block; font-size: 10.5px; }
+.rise-table .rise-score-cell { white-space: nowrap; }
+.rise-table tr.is-cond2 td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.rise-flag {
+  display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 6px; font-size: 10px; font-weight: 700;
+  color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft); vertical-align: 1px; white-space: nowrap;
+}
+.rise-table td .tri.sm { margin-left: 4px; }
+
+.rise-empty {
+  border: 1px dashed var(--line); border-radius: var(--radius-sm); background: var(--bg-soft);
+  padding: 18px 14px; text-align: center; margin-bottom: 4px;
+}
+.rise-empty b { font-size: 13.5px; }
+.rise-empty p { margin: 6px 0 0; font-size: 12px; color: var(--text-faint); }
+
+.rise-ref {
+  margin-top: 22px; padding-top: 16px; border-top: 2px dashed var(--line);
+}
+.rise-ref-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.rise-ref-head b { font-size: 13.5px; color: var(--text-dim); }
+.rise-ref-head span { font-size: 11.5px; color: var(--text-faint); }
+.rise-ref-head em {
+  font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--text-faint);
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px;
+}
+.rise-ref .rise-table { min-width: 520px; opacity: .9; }
+.rise-ref .rise-table th { font-size: 11px; }
+.rise-ref .rise-near-row td { color: var(--text-dim); }
+.rise-ref .hint { margin: 8px 0 0; }
+
+/* 종목 발굴 상단 — 매집 세력 포착 연결 */
+.rise-link {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+  background: color-mix(in srgb, var(--warn) 8%, var(--card));
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 12px;
+}
+.rise-link .rl-emoji { font-size: 19px; line-height: 1; }
+.rise-link .rl-text { flex: 1 1 220px; min-width: 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.55; word-break: keep-all; }
+.rise-link .rl-text b { color: var(--text); }
+.rise-link .rl-num { color: var(--accent); font-variant-numeric: tabular-nums; }
+.rise-link .rl-text small { display: block; font-size: 11px; color: var(--text-faint); }
+.rise-link .rl-go { margin: 0; }
+
+@media (max-width: 720px) {
+  .rise-sum { padding: 10px 12px; gap: 8px; }
+  .rise-kpi b { font-size: 19px; }
+  .rise-sum-asof { margin-left: 0; width: 100%; }
+  .rise-sub { font-size: 12px; padding: 7px 11px; }
+  .rise-table { min-width: 640px; font-size: 12px; }
+  .rise-table th:nth-child(6), .rise-table td:nth-child(6) { display: none; }
+}
+@media (max-width: 480px) {
+  .rise-kpi { min-width: 64px; }
+  .rise-table { min-width: 520px; }
+  .rise-table th:nth-child(7), .rise-table td:nth-child(7) { display: none; }
+}

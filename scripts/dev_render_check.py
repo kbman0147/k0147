@@ -20,6 +20,7 @@ try:
 except OSError:
     KRX = '{"items":[]}'
 APP = open(f"{ROOT}/app.js", encoding="utf-8").read()
+INDEX_HTML = open(f"{ROOT}/index.html", encoding="utf-8").read()
 
 SHIM = r"""
 var __errors = [];
@@ -56,8 +57,8 @@ function elFor(sel) {
   return __els[sel];
 }
 
-// 탭 버튼 6개
-['indices','supply','liquidity','screener','chart','portfolio','company','paper'].forEach(function(t){
+// 탭 버튼 9개
+['indices','supply','liquidity','screener','rising','chart','portfolio','company','paper'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -96,6 +97,9 @@ function parseEls(sel, html) {
   else if (sel === '[data-favonly]') attr = 'data-favonly';
   else if (sel === '[data-timing]') attr = 'data-timing';
   else if (sel === '[data-asset]') attr = 'data-asset';
+  else if (sel === '[data-rise-tab]') attr = 'data-rise-tab';
+  else if (sel === '[data-rise-asset]') attr = 'data-rise-asset';
+  else if (sel === '[data-goto-rising]') attr = 'data-goto-rising';
   else if (sel === '[data-reset]') attr = 'data-reset';
   else if (sel === '[data-company]') attr = 'data-company';
   else if (sel === '[data-suggest]') attr = 'data-suggest';
@@ -235,7 +239,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -248,8 +252,77 @@ __tabEls.forEach(function(t){
 out.afterTabs = {
   chart: __els['#chartBody'] ? __els['#chartBody']._html : '',
   supply: __els['#supplyBody'] ? __els['#supplyBody']._html : '',
-  screener: __els['#screenBody'] ? __els['#screenBody']._html : ''
+  screener: __els['#screenBody'] ? __els['#screenBody']._html : '',
+  rising: __els['#risingBody'] ? __els['#risingBody']._html : ''
 };
+
+// ---- 🔥 매집 세력 포착: 조건 1/2 전환 · 시장 필터 · 참고 분리 · 종목 이동 ----
+out.rise = {};
+try {
+  var riseTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'rising'; })[0];
+  if (riseTab && riseTab._h && riseTab._h.click) riseTab._h.click();
+  var rh = function(){ return (__els['#risingBody'] || {})._html || ''; };
+  var bodyRows = function(h) {
+    var m = h.match(/<tbody>([\s\S]*?)<\/tbody>/);
+    return m ? (m[1].match(/<tr/g) || []).length : 0;
+  };
+  var mainSeg = function(h) { return h.split('class="rise-ref"')[0]; };
+  out.rise.tabHash = (history.state ? history.state.tab : null);
+  out.rise.html = rh();
+  out.rise.formula = rh().indexOf('직전 60거래일') >= 0 && rh().indexOf('3.0배') >= 0;
+  out.rise.kpi = { universe: /class="rise-kpi"><span>유니버스<\/span><b>(\d+)</.test(rh()),
+                   cond1: /class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</.test(rh()),
+                   cond2: /class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</.test(rh()) };
+  out.rise.subOn = (rh().match(/class="rise-sub on"/g) || []).length;
+  out.rise.cond1Rows = bodyRows(mainSeg(rh()));
+  out.rise.cond1Html = mainSeg(rh());
+  out.rise.ref = {
+    block: rh().indexOf('class="rise-ref"') >= 0,
+    head: rh().indexOf('참고 · 거래량 폭증 근접') >= 0,
+    notCond: rh().indexOf('조건 충족 아님') >= 0,
+    rows: (rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) ? ((rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) || []).length : 0,
+    afterMain: rh().indexOf('class="rise-ref"') > rh().indexOf('class="rise-table"')
+  };
+  // 조건 2 전환
+  var c2btn = fresh('[data-rise-tab]', '#risingBody').filter(function(b){ return b.getAttribute('data-rise-tab') === 'cond2'; })[0];
+  out.rise.hasCond2Btn = !!c2btn;
+  if (c2btn && c2btn._h && c2btn._h.click) c2btn._h.click();
+  out.rise.cond2Rows = bodyRows(mainSeg(rh()));
+  out.rise.cond2Html = mainSeg(rh());
+  out.rise.cond2Desc = rh().indexOf('매집(조용한 매수)') >= 0;
+  // 시장 필터(한국 주식)
+  var krBtn = fresh('[data-rise-asset]', '#risingBody').filter(function(b){ return b.getAttribute('data-rise-asset') === 'KR'; })[0];
+  if (krBtn && krBtn._h && krBtn._h.click) krBtn._h.click();
+  out.rise.krRows = bodyRows(mainSeg(rh()));
+  out.rise.krOn = /data-rise-asset="KR"/.test(rh()) && (rh().match(/mkt-seg-btn on/g) || []).length === 1;
+  // 종목 클릭 → 차트 탭 이동 (앱이 실제로 바인딩한 요소 사용)
+  var firstTarget = (__parsed['[data-target]'] || []).filter(function(x){ return x.getAttribute('data-target').indexOf('stock:') === 0; })[0];
+  out.rise.hasTarget = !!firstTarget;
+  if (firstTarget && firstTarget._h && firstTarget._h.click) firstTarget._h.click();
+  out.rise.chartJump = (__els['#chartBody']._html || '').indexOf('pane-label') >= 0;
+  out.rise.chartTab = (history.state ? history.state.tab : null);
+  // 안드로이드 뒤로 가기 → 매집 세력 포착 탭 복귀
+  // (종목 카드 클릭은 switchTab 과 bindTargetCards 가 각각 히스토리를 쌓아, 한 번 뒤로 가면 차트 탭이 다시 나온다)
+  history.back();
+  if (!history.state || history.state.tab !== 'rising') history.back();
+  out.rise.backTab = (history.state ? history.state.tab : null);
+  out.rise.backHtml = rh().length > 200;
+  // 조건 충족 0건인 날의 안내 문구 확인 (잠시 조건을 모두 빗기고 원상 복구)
+  var bak = [];
+  DATA.stocks.forEach(function(s){ if (s.volume_surge) { bak.push([s, s.volume_surge.cond1, s.volume_surge.cond2]); s.volume_surge.cond1 = false; s.volume_surge.cond2 = false; } });
+  var bakC = { c1: DATA.volume_surge.counts.cond1, c2: DATA.volume_surge.counts.cond2 };
+  DATA.volume_surge.counts.cond1 = 0; DATA.volume_surge.counts.cond2 = 0;
+  var riseTab2 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'rising'; })[0];
+  if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
+  out.rise.empty = {
+    msg: rh().indexOf('현재 유니버스') >= 0 && rh().indexOf('충족 종목 0건') >= 0,
+    ref: rh().indexOf('class="rise-ref"') >= 0,
+    rows: bodyRows(mainSeg(rh()))
+  };
+  bak.forEach(function(b){ b[0].volume_surge.cond1 = b[1]; b[0].volume_surge.cond2 = b[2]; });
+  DATA.volume_surge.counts.cond1 = bakC.c1; DATA.volume_surge.counts.cond2 = bakC.c2;
+  if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
+} catch (e) { out.errors.push('rising: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 보유종목·실적: 예시 포트폴리오 → 평가·타이밍·실적 렌더 ----
 out.pf = {};
@@ -1545,6 +1618,47 @@ fetch = function(){ return {
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
     ]
 
+    # ---- 🔥 매집 세력 포착 (거래량 3배 폭증 × 주가 ≤ +3%) ----
+    rise = res.get("rise") or {}
+    vs = mdata.get("volume_surge") or {}
+    vc = vs.get("counts") or {}
+    vs_by_code = {str(s.get("code")): s for s in (mdata.get("stocks") or [])}
+    kr_cond2 = [c for c in (vs.get("cond2") or [])
+                if str((vs_by_code.get(str(c)) or {}).get("market")) == "KR"
+                and (vs_by_code.get(str(c)) or {}).get("asset_type") != "ETF"]
+    cond1_codes = {str(c) for c in (vs.get("cond1") or [])}
+    rise_main = rise.get("cond1Html") or ""
+    rise_leak = [n.get("name") for n in (vs.get("near") or [])
+                 if str(n.get("code")) not in cond1_codes and n.get("name") and n.get("name") in rise_main]
+    rise_html = rise.get("html") or ""
+    checks += [
+        ("🔥 매집 세력 포착 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
+        ("🔥 매집 세력 포착 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
+            and 'id="panel-rising"' in INDEX_HTML
+            and INDEX_HTML.count("🔥 매집 세력 포착") >= 2),
+        (f"매집 세력 조건1 표 = 데이터 {vc.get('cond1')}종목", rise.get("cond1Rows") == vc.get("cond1")),
+        (f"매집 세력 조건2 표 = 데이터 {vc.get('cond2')}종목", rise.get("cond2Rows") == vc.get("cond2")),
+        ("매집 세력 산출 공식 1줄", bool(rise.get("formula"))),
+        ("매집 세력 KPI 3개(유니버스·조건1·조건2)", all((rise.get("kpi") or {}).values())),
+        ("매집 세력 조건 전환(1개 활성)", rise.get("subOn") == 1 and bool(rise.get("hasCond2Btn"))),
+        ("매집 세력 조건2 설명", bool(rise.get("cond2Desc"))),
+        ("매집 세력 2배 근접 참고 분리", bool((rise.get("ref") or {}).get("block"))
+            and bool((rise.get("ref") or {}).get("head"))
+            and bool((rise.get("ref") or {}).get("notCond"))
+            and bool((rise.get("ref") or {}).get("afterMain"))),
+        ("매집 세력 근접 목록이 조건 표에 안 섮임", not rise_leak),
+        ("매집 세력 시장 필터(한국)", rise.get("krRows") == len(kr_cond2) and bool(rise.get("krOn"))),
+        ("매집 세력 종목 → 차트 이동", bool(rise.get("chartJump")) and rise.get("chartTab") == "chart"),
+        ("매집 세력 뒤로가기 복귀", rise.get("backTab") == "rising"),
+        ("매집 세력 undefined/NaN 없음", not re.search(r"\bundefined\b", rise_html)
+            and not re.search(r"\bNaN\b", rise_html)),
+        ("종목 발굴 → 매집 세력 연결 배너", "data-goto-rising" in res["html"]["#screenBody"]
+            and "매집 세력 포착" in res["html"]["#screenBody"]),
+        ("매집 세력 0건 안내 문구", bool((rise.get("empty") or {}).get("msg"))
+            and (rise.get("empty") or {}).get("rows") == 0
+            and bool((rise.get("empty") or {}).get("ref"))),
+    ]
+
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -1596,6 +1710,12 @@ fetch = function(){ return {
         if k == "c10":
             v.pop("compare", None)
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    print("\n== 🔥 매집 세력 포착 ==")
+    rv = dict(res.get("rise") or {})
+    for k in ("html", "cond1Html", "cond2Html"):
+        rv.pop(k, None)
+    print("  " + json.dumps(rv, ensure_ascii=False))
 
     print("\n== 새 기능(관심종목·프리셋·전상장사·DART·국내유동성) ==")
     nf = res.get("newfeat") or {}

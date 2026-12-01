@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Stock Insight · 개인투자용 시장 분석</title>
-<meta name="description" content="지수·환율·수급·유동성·종목 발굴·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
@@ -38,6 +38,7 @@
   <button class="tab" role="tab" data-tab="supply">수급</button>
   <button class="tab" role="tab" data-tab="liquidity">유동성</button>
   <button class="tab" role="tab" data-tab="screener">종목 발굴</button>
+  <button class="tab" role="tab" data-tab="rising">🔥 매집 세력 포착</button>
   <button class="tab" role="tab" data-tab="chart">차트·시그널</button>
   <button class="tab" role="tab" data-tab="portfolio">보유종목·실적</button>
   <button class="tab" role="tab" data-tab="company">기업분석</button>
@@ -83,6 +84,15 @@
       <p class="hint">한국·미국·ETF를 따로 골라 투자 우선순위 1위부터 봅니다.</p>
     </div>
     <div id="screenBody"></div>
+  </section>
+
+  <!-- 매집 세력 포착 -->
+  <section class="panel" id="panel-rising" role="tabpanel" aria-labelledby="tab-rising" hidden>
+    <div class="panel-head">
+      <h2>🔥 매집 세력 포착</h2>
+      <p class="hint">거래량이 평소의 3배 이상 터졌는데 주가는 +3% 이하로 눌린 종목을 찾습니다. 카드를 누르면 차트로 이동합니다.</p>
+    </div>
+    <div id="risingBody"></div>
   </section>
 
   <!-- 차트 -->

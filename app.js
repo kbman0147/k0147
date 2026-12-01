@@ -1790,14 +1790,18 @@
   function pfSuggestList(q) {
     q = String(q || '').trim();
     if (!q) return [];
+    var ql = q.toLowerCase();
+    var hit = function (name, code) {
+      return String(name || '').toLowerCase().indexOf(ql) >= 0 || String(code || '').indexOf(q) >= 0;
+    };
     var out = [], seen = {};
     (STATE.data.stocks || []).forEach(function (s) {
       if (out.length >= 8) return;
-      if (s.name.indexOf(q) >= 0 || String(s.code).indexOf(q) >= 0) { out.push(s); seen[s.code] = 1; }
+      if (hit(s.name, s.code)) { out.push(s); seen[s.code] = 1; }
     });
     krxItems().forEach(function (k) {
       if (out.length >= 8 || seen[k.code]) return;
-      if (k.name.indexOf(q) >= 0 || String(k.code).indexOf(q) >= 0) {
+      if (hit(k.name, k.code)) {
         out.push({ code: k.code, name: k.name, market: 'KR', krx: k.market, krxOnly: true });
       }
     });

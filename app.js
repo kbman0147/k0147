@@ -551,9 +551,9 @@
 
     // ① 국내
     var sent1 = dom.length
-      ? (domAvg > 0.2 ? '코스피·코스닥이 ' + (dom.length > 1 ? '모두 ' : '') + '올랐어요(' + dom.map(nm).join(', ') + ').'
-        : domAvg < -0.2 ? '코스피·코스닥이 내렸어요(' + dom.map(nm).join(', ') + ').'
-          : '코스피·코스닥은 거의 제자리였어요(' + dom.map(nm).join(', ') + ').')
+      ? (domAvg > 0.2 ? '코스피·코스닥이 ' + (dom.length > 1 ? '모두 ' : '') + '올랐어요.'
+        : domAvg < -0.2 ? '코스피·코스닥이 함께 내렸어요.'
+          : '코스피·코스닥은 거의 제자리였어요.')
       : '';
 
     // ② 해외: 동반 상승 / 엇갈림
@@ -561,8 +561,8 @@
     if (us.length) {
       var same = (domAvg === null || usAvg === null) ? true : ((domAvg > 0 && usAvg > 0) || (domAvg < 0 && usAvg < 0));
       sent2 = same
-        ? '미국 증시도 ' + (usAvg > 0 ? '같이 올라 ' : '같이 내려 ') + '방향이 같아요(' + us.map(nm).join(', ') + ').'
-        : '미국 증시는 ' + (usAvg > 0 ? '올랐는데 ' : '내렸는데 ') + '우리 시장과 방향이 엇갈렸어요(' + us.map(nm).join(', ') + ') — 우리 시장만의 재료인지 살펴보세요.';
+        ? '미국 증시도 ' + (usAvg > 0 ? '같이 올라 ' : '같이 내려 ') + '방향이 같아요.'
+        : '미국 증시는 ' + (usAvg > 0 ? '올랐는데 ' : '내렸는데 ') + '우리 시장과 방향이 엇갈렸어요 — 우리 시장만의 재료가 있는지 살펴보세요.';
     }
 
     // ③ 환율·변동성
@@ -584,7 +584,7 @@
         : '환율과 변동성 모두 부담이 크지 않아요 — 위험자산을 보기 좋은 환경이에요.';
 
     var tip = kind === 'buy'
-      ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 하루 상승만 보고 추격 매수하기보다, 눌릴 때 나눠 담는 편이 안전해요.'
+      ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 추격 매수보다 눌릴 때 나눠 담는 편이 안전해요.'
       : kind === 'sell'
         ? '지수가 약하고 불안한 날이에요. 무리하게 사기보다 현금을 지키고, 갖고 있는 종목의 손절선을 다시 확인하세요.'
         : '방향이 엇갈리는 날이에요. 성급한 추격 매수보다 보유 종목을 점검하고, 다음 방향이 확인될 때 움직이세요.';
@@ -600,13 +600,13 @@
       '<ul class="so-checks">' +
       '<li><b>① 국내</b><span>' + (dom.length ? dom.map(function (x) {
         return x.name + ' ' + fmt(x.close, 2) + ' (' + pct(x.change_pct, 2) + ')';
-      }).join(' · ') : '—') + '</span></li>' +
+      }).join(' · ') : '—') + ' — 전체 ' + idx.length + '개 지수 중 ' + upCount + '개가 올랐어요.</span></li>' +
       '<li><b>② 해외</b><span>' + (us.length ? us.map(nm).join(' · ') : '') +
       (world.length ? '<br>' + world.map(nm).join(' · ') : '') + '</span></li>' +
       '<li><b>③ 환율·변동성</b><span>' +
       (fx ? '원/달러 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 2) + ')' : '') +
       (vixLevel !== null ? ' · VIX ' + fmt(vixLevel, 2) + ' (' + pct(vix.change_pct, 2) + ')' : '') +
-      ' · 오른 지수 ' + upCount + '개 / 내린 지수 ' + downCount + '개<br>' + fxTip + '</span></li>' +
+      '<br>' + fxTip + '</span></li>' +
       '</ul>' +
       '</div>';
   }

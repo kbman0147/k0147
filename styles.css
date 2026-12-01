@@ -964,7 +964,7 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   border-top: 1px dashed var(--line-soft); padding-top: 8px; word-break: keep-all;
 }
 .so-checks li:first-child { border-top: 0; padding-top: 0; }
-.so-checks b { flex: 0 0 74px; color: var(--text); font-size: 12px; }
+.so-checks b { flex: 0 0 auto; min-width: 74px; color: var(--text); font-size: 12px; white-space: nowrap; }
 .so-tip {
   margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-soft);
   border: 1px solid var(--line); font-size: 12.5px; color: var(--text-dim); line-height: 1.65; word-break: keep-all;

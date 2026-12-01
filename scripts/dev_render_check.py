@@ -269,7 +269,9 @@ try {
   var mainSeg = function(h) { return h.split('class="rise-ref"')[0]; };
   out.rise.tabHash = (history.state ? history.state.tab : null);
   out.rise.html = rh();
-  out.rise.formula = rh().indexOf('직전 60거래일') >= 0 && rh().indexOf('3.0배') >= 0;
+  out.rise.formula = rh().indexOf('직전 3개월') >= 0 && rh().indexOf('30영업일') >= 0
+    && rh().indexOf('3.0배') >= 0 && rh().indexOf('주가 등락률 < +3.0%') >= 0
+    && rh().indexOf('주가 ≤') < 0;
   out.rise.kpi = { universe: /class="rise-kpi"><span>유니버스<\/span><b>(\d+)</.test(rh()),
                    cond1: /class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</.test(rh()),
                    cond2: /class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</.test(rh()) };
@@ -1673,7 +1675,7 @@ fetch = function(){ return {
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
     ]
 
-    # ---- 🔥 매집 세력 포착 (거래량 3배 폭증 × 주가 ≤ +3%) ----
+    # ---- 🔥 매집 세력 포착 (최근 30영업일 거래량 3배 폭증 × 30영업일 주가 < +3%) ----
     rise = res.get("rise") or {}
     vs = mdata.get("volume_surge") or {}
     vc = vs.get("counts") or {}
@@ -1686,17 +1688,29 @@ fetch = function(){ return {
     rise_leak = [n.get("name") for n in (vs.get("near") or [])
                  if str(n.get("code")) not in cond1_codes and n.get("name") and n.get("name") in rise_main]
     rise_html = rise.get("html") or ""
+    vs_rule = vs.get("rule") or {}
+    # 데이터가 새 기준(30영업일 / 직전 3개월 60영업일 / 3% 미만)으로 계산됐는지 직접 검산한다.
+    vs_exp2 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
+                     if (s.get("volume_surge") or {}).get("cond1")
+                     and (s.get("volume_surge") or {}).get("price_change_recent_pct") is not None
+                     and s["volume_surge"]["price_change_recent_pct"] < 3.0)
+    vs_got2 = sorted(str(c) for c in (vs.get("cond2") or []))
     checks += [
-        ("🔥 매집 세력 포착 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
-        ("🔥 매집 세력 포착 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
+        ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
+        ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
             and 'id="panel-rising"' in INDEX_HTML
             and INDEX_HTML.count("🔥 매집 세력 포착") >= 2),
+        ("매집 세력 기준 30영업일·직전 3개월", vs_rule.get("recent_days") == 30 and vs_rule.get("base_days") == 60),
+        ("매집 세력 주가 조건 < +3%", all(
+            (s.get("volume_surge") or {}).get("price_change_recent_pct") < 3.0
+            for s in (mdata.get("stocks") or []) if (s.get("volume_surge") or {}).get("cond2"))),
+        ("매집 세력 조건2 = 조건1 ∩ 30일 등락률 < 3%", vs_exp2 == vs_got2),
+        ("매집 세력 산출 공식 30영업일·3개월·<3%", bool(rise.get("formula"))),
         (f"매집 세력 조건1 표 = 데이터 {vc.get('cond1')}종목", rise.get("cond1Rows") == vc.get("cond1")),
         (f"매집 세력 조건2 표 = 데이터 {vc.get('cond2')}종목", rise.get("cond2Rows") == vc.get("cond2")),
-        ("매집 세력 산출 공식 1줄", bool(rise.get("formula"))),
         ("매집 세력 KPI 3개(유니버스·조건1·조건2)", all((rise.get("kpi") or {}).values())),
         ("매집 세력 조건 전환(1개 활성)", rise.get("subOn") == 1 and bool(rise.get("hasCond2Btn"))),
-        ("매집 세력 조건2 설명", bool(rise.get("cond2Desc"))),
+        ("매집 세력 조건2 설명", bool(rise.get("cond2Desc")) and "30영업일" in rise_html),
         ("매집 세력 2배 근접 참고 분리", bool((rise.get("ref") or {}).get("block"))
             and bool((rise.get("ref") or {}).get("head"))
             and bool((rise.get("ref") or {}).get("notCond"))

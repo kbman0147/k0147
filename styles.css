@@ -287,9 +287,48 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .mini-table td:last-child { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .mini-table tr:last-child td { border-bottom: 0; }
 
-/* ---------- 지역 그룹(지수) ---------- */
-/* #indexGrid 는 지역 그룹을 세로로 쌓는 컨테이너이고, 카드 그리드는 각 그룹 안에서만 적용된다 */
+/* ---------- 주요 지수: 가로 컴팩트 그리드 ---------- */
+/* 예전에는 지역(7개)마다 블록을 세로로 쌓아 한 화면을 넘겼다. 지금은 국내·미국·아시아·유럽
+   3그룹 안에서 카드를 가로로 나열해 데스크톱 5열 · 모바일 2열로 한눈에 들어온다. */
 #indexGrid { display: block; }
+.idx-group { margin-bottom: 12px; }
+.idx-group:last-child { margin-bottom: 0; }
+.idx-group-head { display: flex; align-items: baseline; gap: 7px; margin: 0 0 6px; }
+.idx-group-head b { font-size: 12.5px; font-weight: 800; letter-spacing: -.01em; }
+.idx-group-head span { font-size: 11px; color: var(--text-faint); }
+.idx-grid { display: grid; gap: 8px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.idx-card {
+  min-width: 0; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; padding: 8px 10px 7px;
+  transition: border-color .15s, background .15s, transform .15s;
+}
+.idx-card.clickable { cursor: pointer; }
+.idx-card.clickable:hover { border-color: var(--accent); background: var(--card-hover); transform: translateY(-1px); }
+.idx-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.idx-name { font-size: 12.5px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idx-top .badge { flex: 0 0 auto; font-size: 9.5px; padding: 1px 6px; }
+.idx-price { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.idx-price b { font-size: 19px; font-weight: 700; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.idx-price .chg { font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.idx-spark { margin-top: 3px; }
+.idx-spark .spark { height: 20px; margin-top: 0; }
+.idx-meta {
+  display: flex; flex-wrap: wrap; gap: 1px 9px; margin-top: 4px;
+  font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.idx-meta em { font-style: normal; font-weight: 700; }
+.idx-meta b { font-weight: 600; color: var(--text-dim); }
+
+@media (max-width: 1180px) { .idx-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .idx-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .idx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .idx-card { padding: 8px 9px 7px; }
+  .idx-price b { font-size: 17px; }
+  .idx-price .chg { font-size: 11px; }
+  .idx-meta { gap: 1px 7px; font-size: 10px; }
+}
+
 .region-block { margin-bottom: 18px; }
 .region-block:last-child { margin-bottom: 0; }
 .region-head {

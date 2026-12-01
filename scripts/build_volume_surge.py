@@ -13,8 +13,8 @@
 
 계산 기준
 ---------
-* 조건 1: 최근 20거래일 일별 최대 거래량 ÷ 직전 60거래일 하루 평균 거래량 ≥ 3.0배
-* 조건 2: 조건 1이면서 최근 20거래일 주가 등락률 ≤ +3.0%
+* 조건 1: 최근 30영업일 일별 최대 거래량 ÷ 직전 3개월(60영업일) 하루 평균 거래량 ≥ 3.0배
+* 조건 2: 조건 1이면서 최근 30영업일 주가 등락률 < +3.0%
 * 참고   : 최대 배수가 2.0배 이상~3.0배 미만(조건 충족 아님)
 """
 
@@ -62,7 +62,7 @@ def main(argv=None) -> int:
         if v.get("cond1") or v.get("near"):
             flag = "조건2" if v.get("cond2") else ("조건1" if v.get("cond1") else "참고 ")
             print(f"  {flag} {s.get('name'):<20s} {s.get('code'):<8s} "
-                  f"최대 {v.get('max_vol_ratio')}배 · 20일 평균 {v.get('avg_vol_ratio')}배 · "
+                  f"최대 {v.get('max_vol_ratio')}배 · 30일 평균 {v.get('avg_vol_ratio')}배 · "
                   f"주가 {v.get('price_change_20d_pct')}% · 폭증일 {v.get('surge_date')} "
                   f"({v.get('surge_day_change_pct')}%)")
     return 0

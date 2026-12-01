@@ -1342,7 +1342,6 @@
     { key: 'div_yield', label: '배당%', type: 'num2' },
     { key: 'rsi14', label: 'RSI', type: 'num1' },
     { key: 'volume_ratio', label: '거래량배', type: 'num2' },
-    { key: 'ma_alignment', label: '이평배열', type: 'text' },
     { key: '__act', label: '바로가기', type: 'text' }
   ];
 
@@ -1526,7 +1525,6 @@
         '<td class="num">' + fmt(s.div_yield, 2) + '</td>' +
         '<td class="num">' + fmt(s.rsi14, 1) + '</td>' +
         '<td class="num ' + ((s.volume_ratio || 0) >= 1.5 ? 'up' : '') + '">' + fmt(s.volume_ratio, 2) + '</td>' +
-        '<td>' + (s.ma_alignment || '—') + '</td>' +
         '<td class="scr-act"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
         '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></td>' +
         '</tr>';
@@ -1558,7 +1556,7 @@
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
       '<span class="hint">행의 ☆는 관심종목 저장 · 종목명이나 [차트]를 누르면 차트로 이동합니다.</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
+      (rows || '<tr><td colspan="13" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
       '<div class="note">PER·PBR·배당수익률은 국내 종목은 NAVER(최근 결산 기준), 미국 종목은 Yahoo Finance 기준입니다. ' +
       '거래량배는 당일 거래량 ÷ 직전 20거래일 평균. 신호 배지는 4축 종합 점수(추세·모멘텀·변동성·수급) 기준이고, ' +

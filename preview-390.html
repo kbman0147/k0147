@@ -17,9 +17,10 @@
   function align() {
     try {
       var d = f.contentDocument, w = f.contentWindow;
-      var head = d.querySelector('#panel-indices .panel-head');
-      if (head) {
-        var top = Math.round(head.getBoundingClientRect().top + w.scrollY - 6);
+      var grid = d.getElementById('indexGrid');
+      if (grid) {
+        // 상단 고정 헤더·탭(약 165px) 아래에 카드 그리드가 통째로 들어오게 맞춘다.
+        var top = Math.round(grid.getBoundingClientRect().top + w.scrollY - 168);
         if (Math.abs(w.scrollY - top) > 2) w.scrollTo(0, top);
       }
     } catch (e) {}

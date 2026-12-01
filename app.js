@@ -515,15 +515,11 @@
   }
 
   /* 상단 헤더 — 좁은 화면에서는 로고 옆 설명을 짧게 줄여 잘리지 않게 한다. */
-  function isNarrowHeader() {
-    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
-    return w <= 640;
-  }
-
   function applyMetaLine() {
-    var el = $('#metaLine');
-    if (!el || !STATE.metaLine) return;
-    el.textContent = isNarrowHeader() ? STATE.metaLine.short : STATE.metaLine.full;
+    var el = $('#metaLine'), m = STATE.metaLine;
+    if (!el || !m) return;
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    el.textContent = w <= 340 ? m.tiny : (w <= 640 ? m.short : m.full);
   }
 
   function setMetaLine(meta, counts) {
@@ -532,7 +528,8 @@
         (counts.stocks_etf ? ' (ETF ' + counts.stocks_etf + '종 상세)' : '') +
         (counts.etf_list ? ' · ETF 목록 ' + fmt(counts.etf_list, 0) + '종' : '') +
         ' · 수집 ' + fmtDateTime(meta.generated_at),
-      short: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목'
+      short: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목',
+      tiny: '지수 ' + (counts.indices || 0) + ' · 종목 ' + (counts.stocks || 0)
     };
     applyMetaLine();
   }

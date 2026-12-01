@@ -14,10 +14,11 @@
   var q = new URLSearchParams(location.search);
   var w = parseInt(q.get('w') || '390', 10);
   var h = parseInt(q.get('h') || '900', 10);
+  try { localStorage.setItem('si-theme', q.get('theme') || 'dark'); } catch (e) {}
   var f = document.createElement('iframe');
   f.width = String(w);
   f.height = String(h);
-  f.src = 'index.html?w=' + w + '#indices';
+  f.src = 'index.html?w=' + w;
   document.body.appendChild(f);
   document.title = '레이아웃 점검 ' + w;
 </script>

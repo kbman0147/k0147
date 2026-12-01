@@ -321,6 +321,10 @@
   function boot() {
     initTheme();
     bindTabs();
+    syncTopbarHeight();
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('resize', function () { syncTopbarHeight(); applyMetaLine(); });
+    }
     STATE.favs = loadFavs();
     STATE.portfolio = loadPortfolio();
     STATE.strategy = loadStrategy();
@@ -484,7 +488,11 @@
   function switchTab(tab) {
     var prev = STATE.tab;
     STATE.tab = tab;
-    $$('.tab').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-tab') === tab); });
+    $$('.tab').forEach(function (b) {
+      var on = b.getAttribute('data-tab') === tab;
+      b.classList.toggle('is-active', on);
+      if (b.setAttribute) b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
     ['indices', 'supply', 'liquidity', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'].forEach(function (t) {
       var p = $('#panel-' + t);
       if (p) p.hidden = (t !== tab);
@@ -506,16 +514,43 @@
       '<div class="note-body">' + bodyHtml + '</div></details>';
   }
 
+  /* 상단 헤더 — 좁은 화면에서는 로고 옆 설명을 짧게 줄여 잘리지 않게 한다. */
+  function isNarrowHeader() {
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w <= 640;
+  }
+
+  function applyMetaLine() {
+    var el = $('#metaLine');
+    if (!el || !STATE.metaLine) return;
+    el.textContent = isNarrowHeader() ? STATE.metaLine.short : STATE.metaLine.full;
+  }
+
+  function setMetaLine(meta, counts) {
+    STATE.metaLine = {
+      full: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목' +
+        (counts.stocks_etf ? ' (ETF ' + counts.stocks_etf + '종 상세)' : '') +
+        (counts.etf_list ? ' · ETF 목록 ' + fmt(counts.etf_list, 0) + '종' : '') +
+        ' · 수집 ' + fmtDateTime(meta.generated_at),
+      short: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목'
+    };
+    applyMetaLine();
+  }
+
+  /* 탭 바가 헤더 바로 아래에 붙도록 실제 헤더 높이를 CSS 변수(--topbar-h)로 넘긴다. */
+  function syncTopbarHeight() {
+    var tb = document.querySelector('.topbar');
+    var root = document.documentElement;
+    if (!tb || typeof tb.offsetHeight !== 'number' || !tb.offsetHeight) return;
+    if (root && root.style && root.style.setProperty) root.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+  }
+
   function renderAll() {
     var d = STATE.data;
     if (!d) return;
     var meta = d.meta || {};
     var counts = meta.counts || {};
-    $('#metaLine').textContent =
-      (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목' +
-      (counts.stocks_etf ? ' (ETF ' + counts.stocks_etf + '종 상세)' : '') +
-      (counts.etf_list ? ' · ETF 목록 ' + fmt(counts.etf_list, 0) + '종' : '') +
-      ' · 수집 ' + fmtDateTime(meta.generated_at);
+    setMetaLine(meta, counts);
     $('#asofPill').textContent = '기준일 ' + fmtBizDate(meta.data_date);
     $('#disclaimer').textContent = '공개 시장 데이터를 기술적으로 계산한 참고 자료입니다. 투자 판단과 그 결과의 책임은 본인에게 있습니다.';
     $('#sources').innerHTML = '<details class="note-fold foot-src"><summary>ⓘ 데이터 출처</summary>' +

@@ -2237,16 +2237,30 @@ def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[
             if i >= 20 and a["vol"]:
                 vsum = sum(a["vol"][i - 19:i + 1])
                 ch = (a["i_obv"][i] - a["i_obv"][i - 20]) / vsum * 100 if vsum else 0.0
-            value = f"20일 OBV {ch:+.1f}% · {'상승' if ch > 0 else ('하락' if ch < 0 else '보합')}"
-            note = ("거래량이 사려는 쪽으로 쌓이고 있어요." if sc >= 55 else
-                    "거래량이 팔려는 쪽으로 쌓이고 있어요." if sc <= 45 else
-                    "거래량은 어느 쪽으로도 기울지 않았어요.")
+            vs20 = 0.0
+            if i >= 19:
+                om = sum(a["i_obv"][i - 19:i + 1]) / 20
+                vsum2 = sum(a["vol"][i - 19:i + 1]) / 20
+                vs20 = (a["i_obv"][i] - om) / (vsum2 * 3) * 100 if vsum2 else 0.0
+            value = (f"20일 OBV {ch:+.1f}% · 20일 평균 대비 "
+                     f"{'위' if vs20 > 0 else ('아래' if vs20 < 0 else '같음')}")
+            note = ("거래량이 20일 평균 흐름보다 매수 쪽으로 기울어 있어요." if sc >= 55 else
+                    "거래량이 20일 평균 흐름보다 매도 쪽으로 기울어 있어요." if sc <= 45 else
+                    "거래량은 20일 평균과 비슷한 수준이에요.")
         elif key == "adx":
             value = (f"ADX {a["i_adx"][i]:.1f} · +DI {a["i_pdi"][i]:.1f} / -DI {a["i_ndi"][i]:.1f}"
                      if a["i_adx"][i] is not None and a["i_pdi"][i] is not None else "—")
-            note = ("추세가 위쪽으로 힘을 받고 있어요." if sc >= 55 else
-                    "추세가 아래쪽으로 힘을 받고 있어요." if sc <= 45 else
-                    "추세 힘이 약해 방향이 흔들릴 수 있어요.")
+            _adx, _pdi, _ndi = a["i_adx"][i], a["i_pdi"][i], a["i_ndi"][i]
+            if _adx is None or _pdi is None or _ndi is None:
+                note = "추세 강도를 계산하지 못했어요."
+            elif _adx < 20:
+                note = f"아직 한 방향으로 힘이 모이지 않았어요(ADX {_adx:.0f})."
+            elif abs(_pdi - _ndi) < 4:
+                note = f"위·아래 힘이 거의 팽팽해요(ADX {_adx:.0f})."
+            elif _pdi > _ndi:
+                note = f"추세가 위쪽으로 힘을 받고 있어요(ADX {_adx:.0f})."
+            else:
+                note = f"추세가 아래쪽으로 힘을 받고 있어요(ADX {_adx:.0f})."
         elif key == "rsi":
             r = a["i_rsi"][i]
             value = f"RSI {r:.1f} · {'과매도' if r <= 30 else ('과매수' if r >= 70 else '중립')}" if r is not None else "—"
@@ -2263,14 +2277,33 @@ def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[
             bu_, bl_ = a["i_bb_u"][i], a["i_bb_l"][i]
             pb = ((close - bl_) / (bu_ - bl_) * 100) if (bu_ is not None and bl_ is not None and bu_ > bl_) else None
             value = f"%B {pb:.0f}%" if pb is not None else "—"
-            note = ("가격이 밴드 아래쪽에 있어 반등 여지가 있어요." if sc >= 55 else
-                    "가격이 밴드 위쪽에 붙어 있어요." if sc <= 45 else
-                    "가격이 밴드 가운데에서 움직여요.")
+            if pb is None:
+                note = "볼린저 밴드를 계산하지 못했어요."
+            elif pb >= 80:
+                note = "밴드 위쪽 끝에 붙어 있어요 — 과열이거나 곧 흔들릴 자리예요."
+            elif pb >= 60:
+                note = "밴드 위쪽 절반에서 움직이고 있어요."
+            elif pb <= 20:
+                note = "밴드 아래쪽 끝에 있어요 — 반등이 나올 수 있는 자리예요."
+            elif pb <= 40:
+                note = "밴드 아래쪽 절반에서 움직이고 있어요."
+            else:
+                note = "밴드 가운데에서 움직이고 있어요."
         elif key == "cci":
             value = f"CCI {a["i_cci"][i]:+.0f}" if a["i_cci"][i] is not None else "—"
-            note = ("CCI가 -100 근처로 과매도권이에요." if sc >= 55 else
-                    "CCI가 +100 근처로 과열권이에요." if sc <= 45 else
-                    "CCI는 중립 구간이에요.")
+            _cci = a["i_cci"][i]
+            if _cci is None:
+                note = "CCI를 계산하지 못했어요."
+            elif _cci >= 100:
+                note = "CCI가 +100을 넘어 과열 부담이 있는 구간이에요."
+            elif _cci >= 30:
+                note = "CCI가 플러스권이지만 과열까지는 아니에요."
+            elif _cci <= -100:
+                note = "CCI가 -100 아래로 많이 빠진 구간이에요."
+            elif _cci <= -30:
+                note = "CCI가 마이너스권이지만 침체까지는 아니에요."
+            else:
+                note = "CCI는 중립 구간이에요."
         elif key == "fib":
             lo_i, hi_i = max(0, i - 119), i
             hi, lo = max(a["high"][lo_i:hi_i + 1]), min(a["low"][lo_i:hi_i + 1])

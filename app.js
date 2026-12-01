@@ -2789,7 +2789,7 @@
       '</div>';
   }
 
-  /* ---- ⑥ 전문가용 숫자(접어 둠) ---- */
+  /* ---- ⑦ 전문가용 숫자(접어 둠) ---- */
   function patternsHtml(p) {
     if (!p || !(p.patterns || []).length) {
       return '<div class="hint">최근 3개월 동안 눈에 띄는 신호는 없었어요.</div>';
@@ -2835,7 +2835,7 @@
     }).join('');
 
     return '<details class="card expert-card">' +
-      '<summary><b>⑥ 전문가용 숫자 자세히 보기</b>' +
+      '<summary><b>⑦ 전문가용 숫자 자세히 보기</b>' +
       '<span class="hint" style="font-weight:400">ATR·ADX·OBV·볼린저 %B·피보나치·피봇 · 눌러서 펼치기</span></summary>' +
       '<div class="pi-grid">' + cells + '</div>' +
       '<div class="ladder-grid">' +
@@ -3429,14 +3429,25 @@
         for (var j = i - 19; j <= i; j++) vsum += a.vol[j] || 0;
         ch = vsum ? (d.obv[i] - d.obv[i - 20]) / vsum * 100 : 0;
       }
-      out.value = '20일 OBV ' + (ch >= 0 ? '+' : '') + fmt(ch, 1) + '% · ' + (ch > 0 ? '상승' : (ch < 0 ? '하락' : '보합'));
-      out.note = sc >= 55 ? '거래량이 사려는 쪽으로 쌓이고 있어요.'
-        : (sc <= 45 ? '거래량이 팔려는 쪽으로 쌓이고 있어요.' : '거래량은 어느 쪽으로도 기울지 않았어요.');
+      var vs20 = 0, om = 0, av = 0, oi;
+      if (i >= 19) {
+        for (oi = i - 19; oi <= i; oi++) om += d.obv[oi];
+        om = om / 20;
+        for (oi = i - 19; oi <= i; oi++) av += a.vol[oi] || 0;
+        av = av / 20;
+        if (av) vs20 = (d.obv[i] - om) / (av * 3) * 100;
+      }
+      out.value = '20일 OBV ' + (ch >= 0 ? '+' : '') + fmt(ch, 1) + '% · 20일 평균 대비 ' + (vs20 > 0 ? '위' : (vs20 < 0 ? '아래' : '같음'));
+      out.note = sc >= 55 ? '거래량이 20일 평균 흐름보다 매수 쪽으로 기울어 있어요.'
+        : (sc <= 45 ? '거래량이 20일 평균 흐름보다 매도 쪽으로 기울어 있어요.' : '거래량은 20일 평균과 비슷한 수준이에요.');
     } else if (key === 'adx') {
       out.value = (d.adx[i] === null || d.adx[i] === undefined) ? '—'
         : 'ADX ' + fmt(d.adx[i], 1) + ' · +DI ' + fmt(d.pdi[i], 1) + ' / -DI ' + fmt(d.ndi[i], 1);
-      out.note = sc >= 55 ? '추세가 위쪽으로 힘을 받고 있어요.'
-        : (sc <= 45 ? '추세가 아래쪽으로 힘을 받고 있어요.' : '추세 힘이 약해 방향이 흔들릴 수 있어요.');
+      if (d.adx[i] === null || d.adx[i] === undefined) out.note = '추세 강도를 계산하지 못했어요.';
+      else if (d.adx[i] < 20) out.note = '아직 한 방향으로 힘이 모이지 않았어요(ADX ' + fmt(d.adx[i], 0) + ').';
+      else if (Math.abs(d.pdi[i] - d.ndi[i]) < 4) out.note = '위·아래 힘이 거의 팽팽해요(ADX ' + fmt(d.adx[i], 0) + ').';
+      else if (d.pdi[i] > d.ndi[i]) out.note = '추세가 위쪽으로 힘을 받고 있어요(ADX ' + fmt(d.adx[i], 0) + ').';
+      else out.note = '추세가 아래쪽으로 힘을 받고 있어요(ADX ' + fmt(d.adx[i], 0) + ').';
     } else if (key === 'rsi') {
       var r = d.rsi[i];
       out.value = (r === null || r === undefined) ? '—' : 'RSI ' + fmt(r, 1) + ' · ' + (r <= 30 ? '과매도' : (r >= 70 ? '과매수' : '중립'));
@@ -3451,12 +3462,21 @@
       var bu = d.bbU[i], bl = d.bbL[i], pb = null;
       if (bu !== null && bl !== null && bu > bl) pb = (c - bl) / (bu - bl) * 100;
       out.value = pb === null ? '—' : '%B ' + fmt(pb, 0) + '%';
-      out.note = sc >= 55 ? '가격이 밴드 아래쪽에 있어 반등 여지가 있어요.'
-        : (sc <= 45 ? '가격이 밴드 위쪽에 붙어 있어요.' : '가격이 밴드 가운데에서 움직여요.');
+      if (pb === null) out.note = '볼린저 밴드를 계산하지 못했어요.';
+      else if (pb >= 80) out.note = '밴드 위쪽 끝에 붙어 있어요 — 과열이거나 곧 흔들릴 자리예요.';
+      else if (pb >= 60) out.note = '밴드 위쪽 절반에서 움직이고 있어요.';
+      else if (pb <= 20) out.note = '밴드 아래쪽 끝에 있어요 — 반등이 나올 수 있는 자리예요.';
+      else if (pb <= 40) out.note = '밴드 아래쪽 절반에서 움직이고 있어요.';
+      else out.note = '밴드 가운데에서 움직이고 있어요.';
     } else if (key === 'cci') {
       out.value = (d.cci[i] === null || d.cci[i] === undefined) ? '—' : 'CCI ' + ((d.cci[i] >= 0 ? '+' : '') + fmt(d.cci[i], 0));
-      out.note = sc >= 55 ? 'CCI가 -100 근처로 과매도권이에요.'
-        : (sc <= 45 ? 'CCI가 +100 근처로 과열권이에요.' : 'CCI는 중립 구간이에요.');
+      var cv = d.cci[i];
+      if (cv === null || cv === undefined) out.note = 'CCI를 계산하지 못했어요.';
+      else if (cv >= 100) out.note = 'CCI가 +100을 넘어 과열 부담이 있는 구간이에요.';
+      else if (cv >= 30) out.note = 'CCI가 플러스권이지만 과열까지는 아니에요.';
+      else if (cv <= -100) out.note = 'CCI가 -100 아래로 많이 빠진 구간이에요.';
+      else if (cv <= -30) out.note = 'CCI가 마이너스권이지만 침체까지는 아니에요.';
+      else out.note = 'CCI는 중립 구간이에요.';
     } else if (key === 'fib') {
       var lo2 = Math.max(0, i - 119), hiV = -Infinity, loV = Infinity;
       for (var q2 = lo2; q2 <= i; q2++) { if (a.high[q2] > hiV) hiV = a.high[q2]; if (a.low[q2] < loV) loV = a.low[q2]; }
@@ -4903,9 +4923,7 @@
         '<span class="strat-num">' + fmt(now, 1) + '% <small>/ 목표 ' + fmt(goal, 0) + '%</small></span>' + tag + '</div>';
     }).join('');
     var cashRow = '<div class="strat-row cash"><span class="strat-label">현금성</span>' +
-      '<span class="strat-track"><i class="now" style="width:0%"></i></span>' +
-      '<span class="strat-num">— <small>/ 목표 ' + st.alloc.CASH + '%</small></span>' +
-      '<em class="gap note">보유 입력에 현금이 없어 0%로 계산</em></div>';
+      '<span class="strat-cash-note">보유 입력에 현금 항목이 없어 0%로 계산 · 목표 ' + st.alloc.CASH + '%</span></div>';
 
     // 진단 문장
     var gaps = sleeves.map(function (k) {
@@ -4960,7 +4978,7 @@
      ================================================================ */
   function wonFmt(v) {
     if (v === null || v === undefined) return '—';
-    return capFmt(v) + '원';
+    return fmt(v, 0) + '원';
   }
 
   function paperTeamHtml(key, t, pt) {
@@ -4993,7 +5011,7 @@
         '</tr>';
     }).join('');
     var curve = (st.curve || []);
-    var spark = curve.length > 1
+    var spark = curve.length >= 5
       ? sparkline(curve, (st.return_pct || 0) >= 0 ? cssVar('--up') : cssVar('--down'), 46)
       : '';
     return '<div class="paper-team">' +
@@ -5009,7 +5027,8 @@
       '<div><span>평가 손익</span><b class="' + cls(st.unrealized) + '">' + signed(st.unrealized) + '원</b><em>보유 ' + (st.positions || 0) + '종목</em></div>' +
       '<div><span>최대 낙폭(MDD)</span><b class="down">' + pct(st.mdd, 2) + '</b><em>자산 곡선</em></div>' +
       '</div>' +
-      (spark ? '<div class="paper-curve">' + spark + '<span>일별 총 평가자산 흐름(원금 1억 → 오늘)</span></div>' : '') +
+      (spark ? '<div class="paper-curve">' + spark + '<span>일별 총 평가자산 흐름(원금 1억 → 오늘)</span></div>'
+        : '<div class="paper-curve-note">일별 자산 흐름은 거래일이 5일 이상 쌓이면 그래프로 보여 드립니다.</div>') +
       '<div class="paper-sec-h">현재 보유 포지션 <span class="hint">' + (st.positions || 0) + ' / 최대 ' + (t.max_pos || 0) + '종목</span></div>' +
       (posRows
         ? '<div class="table-wrap"><table class="paper-table"><thead><tr><th>종목</th><th>수량</th><th>평단가</th><th>현재가</th>' +
@@ -5046,7 +5065,7 @@
         '<td class="num"><span class="' + cls(s.realized) + '">' + signed(s.realized) + '원</span> / ' +
           '<span class="' + cls(s.unrealized) + '">' + signed(s.unrealized) + '원</span></td>' +
         '<td class="num">' + (s.win_rate === null || s.win_rate === undefined ? '—' : fmt(s.win_rate, 0) + '%') +
-          '<small>' + (s.wins || 0) + '승 ' + (s.losses || 0) + '패</small></td>' +
+          ' <small>' + (s.wins || 0) + '승 ' + (s.losses || 0) + '패</small></td>' +
         '<td class="num">' + (s.profit_factor === null || s.profit_factor === undefined ? '—' : fmt(s.profit_factor, 2)) + '</td>' +
         '<td class="num down">' + pct(s.mdd, 2) + '</td>' +
         '<td class="num ' + cls(s.excess_vs_kospi) + '">' + pct(s.excess_vs_kospi, 2) + '</td>' +

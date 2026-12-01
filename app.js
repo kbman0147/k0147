@@ -112,6 +112,7 @@
   }
   function savePortfolio() {
     try { localStorage.setItem('si-portfolio', JSON.stringify(STATE.portfolio)); } catch (e) {}
+    STATE.pfTransfer = { mode: '', msg: '' };   // 종목이 바뀌면 이전 복사·불러오기 안내는 지운다
   }
   function stockByCode(code) {
     var list = (STATE.data && STATE.data.stocks) || [];
@@ -3523,7 +3524,7 @@
       return '<div class="pf-sum-cell"><span>' + c[0] + '</span><b class="' + cl + '">' + c[1] + '</b></div>';
     }).join('') + '</div>' +
       (missing ? '<div class="hint">시세가 수집되지 않은 ' + missing + '종목은 합계에서 뺐습니다.</div>' : '') +
-      (hasUsd ? '<div class="hint">미국 종목은 수집된 달러/원 환율(' + fmt(usdKrw(), 2) + '원)로 원화 환산해 합산했습니다.</div>' : '');
+      (hasUsd ? '<div class="hint">미국 종목은 수집된 달러/원 환율 ' + fmt(usdKrw(), 2) + '원으로 원화 환산해 합산했습니다.</div>' : '');
   }
 
   function pfFormHtml() {
@@ -3970,7 +3971,7 @@
       '</div>' +
       mixBarsHtml('종목 비중 (상위 ' + stockMix.length + '종목)', stockMix, 40) +
       pfRebalanceHtml(rows, mix.total) +
-      '<div class="hint">미국 종목은 수집된 달러/원 환율(' + fmt(usdKrw(), 2) + '원)로 원화 환산해 계산합니다. ' +
+      '<div class="hint">미국 종목은 수집된 달러/원 환율 ' + fmt(usdKrw(), 2) + '원으로 원화 환산해 계산합니다. ' +
         '목표 비중은 이 브라우저(localStorage)에만 저장되며, 주문 수량은 현재가 기준 참고치입니다(매매 권유 아님).</div>' +
     '</div>';
   }
@@ -4015,7 +4016,7 @@
                  detail: '손절선 ' + fmtPrice(lv.stop.price, curTxt) + ' 아래' });
     } else if (lv.stop && cur !== null && cur <= lv.stop.price * 1.03) {
       out.push({ kind: 'stop-near', tone: 'warn', label: '손절선 임박',
-                 detail: '손절선까지 ' + pct((cur / lv.stop.price - 1) * 100, 1) });
+                 detail: '손절선보다 ' + pct((cur / lv.stop.price - 1) * 100, 1) + ' 위' });
     } else if (ret !== null && ret <= -(stopPct - 3) && ret > -stopPct) {
       out.push({ kind: 'stop-near', tone: 'warn', label: '손절 기준 임박',
                  detail: '내 손절 -' + fmt(stopPct, 0) + '%까지 ' + fmt(stopPct + ret, 1) + '%p' });
@@ -4200,7 +4201,7 @@
       (importOn
         ? '<div class="pf-transfer-body">' +
             '<div class="hint">다른 기기에서 복사한 JSON을 붙여넣고 [적용]을 누르세요. ' +
-              ' 덮어쓰기는 이 기기의 보유종목·관심종목을 바꿒고, 병합은 없는 종목만 더합니다.</div>' +
+              ' 덮어쓰기는 이 기기의 보유종목·관심종목을 바꾸고, 병합은 없는 종목만 더합니다.</div>' +
             '<textarea id="pfImportText" class="pf-transfer-text" rows="4" placeholder=\'{"app":"stock-insight-portfolio","portfolio":[…],"favs":[…]}\'></textarea>' +
             '<div class="pf-transfer-actions" style="margin-top:8px">' +
               '<button class="btn-primary" data-pfapply="replace">적용(덮어쓰기)</button>' +
@@ -5121,7 +5122,7 @@
     var hasKey = !!STATE.dartKey;
     return '<details class="card dart-panel" id="dartPanel"' + (STATE.dartOpen ? ' open' : '') + '>' +
       '<summary class="dart-summary">' +
-        '<span class="dart-sum-title">▸ 국내 전 종목 실시간 DART 공시 연동 설정 <small>(선택)</small></span>' +
+        '<span class="dart-sum-title">국내 전 종목 실시간 DART 공시 연동 설정 <small>(선택)</small></span>' +
         (hasKey ? '<span class="pill dart-on">DART 연동됨 · 끝 ' + STATE.dartKey.slice(-4) + '</span>'
                 : '<span class="hint">인증키를 넣으면 기업개황·공시를 바로 조회</span>') +
       '</summary>' +

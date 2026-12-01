@@ -609,7 +609,6 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   padding-bottom: 2px; -webkit-overflow-scrolling: touch;
 }
 .strip-row::-webkit-scrollbar { display: none; }
-}
 .strip-item {
   flex: 0 0 auto; min-width: 118px; padding: 8px 10px;
   border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft);
@@ -781,4 +780,211 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .pf-form-card > summary .block-title { white-space: nowrap; }
 @media (max-width: 560px) {
   .pf-form-card > summary .hint { display: none; }
+}
+
+/* ================================================================
+   2026-12-01 · 매수·중립·매도 직관화 (차트·시그널 / 시황 스트립 / 수급 의견)
+   ================================================================ */
+:root { --buy: #2ebd85; --sell: #ff4d6a; --neutral: #8b97ab; }
+html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; }
+
+/* ---- 매수/중립/매도 3단계 배지 ---- */
+.tri {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 800; line-height: 1; letter-spacing: .01em;
+  padding: 5px 10px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-dim);
+}
+.tri.sm { font-size: 10.5px; padding: 3px 8px; }
+.tri.lg { font-size: 14px; padding: 9px 15px; }
+.tri.buy { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 45%, transparent); background: color-mix(in srgb, var(--buy) 14%, transparent); }
+.tri.sell { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 45%, transparent); background: color-mix(in srgb, var(--sell) 14%, transparent); }
+.tri.neutral { color: var(--text-dim); border-color: var(--line); background: var(--bg-soft); }
+
+/* ---- 신호등 게이지 (왼쪽 매도 ↔ 가운데 중립 ↔ 오른쪽 매수) ---- */
+.tri-board { flex: 1 1 250px; min-width: 210px; max-width: 400px; }
+.tri-track { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; margin-top: 14px; }
+.tri-seg {
+  height: 36px; display: grid; place-items: center; font-size: 12px; font-weight: 800;
+  border-radius: 9px; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-faint);
+}
+.tri-seg.sell.on { color: var(--sell); border-color: var(--sell); background: color-mix(in srgb, var(--sell) 16%, transparent); }
+.tri-seg.neutral.on { color: var(--text); border-color: var(--neutral); background: color-mix(in srgb, var(--neutral) 22%, transparent); }
+.tri-seg.buy.on { color: var(--buy); border-color: var(--buy); background: color-mix(in srgb, var(--buy) 16%, transparent); }
+.tri-pointer {
+  position: absolute; top: -9px; width: 0; height: 0; transform: translateX(-50%);
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid var(--text);
+}
+.tri-scale { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-faint); margin-top: 6px; }
+.signal-card .tri-board { margin: 10px 0 4px; max-width: none; }
+
+/* ---- ① 5초 결론 카드 ---- */
+.verdict-hero { padding: 18px 18px 14px; margin-bottom: 12px; }
+.vh-top { display: flex; gap: 18px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.vh-left { min-width: 170px; }
+.vh-kicker { font-size: 11.5px; font-weight: 700; color: var(--text-dim); }
+.vh-kicker span { font-weight: 600; color: var(--text-faint); margin-left: 6px; }
+.vh-verdict { font-size: 46px; font-weight: 800; line-height: 1.02; letter-spacing: -.04em; margin: 4px 0 6px; }
+.verdict-hero.buy .vh-verdict { color: var(--buy); }
+.verdict-hero.sell .vh-verdict { color: var(--sell); }
+.vh-sub { font-size: 14px; font-weight: 600; color: var(--text-dim); }
+.vh-sub em { font-style: normal; color: var(--text-faint); font-weight: 500; }
+.vh-right { flex: 1 1 260px; max-width: 400px; }
+.vh-lines { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 7px; }
+.vh-lines li { display: flex; gap: 9px; font-size: 13.5px; line-height: 1.65; color: var(--text-dim); word-break: keep-all; }
+.vh-key { flex: 0 0 36px; font-size: 11.5px; font-weight: 800; color: var(--text-faint); padding-top: 3px; }
+.vh-val { flex: 1 1 auto; }
+.vh-counts {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-soft);
+}
+.vh-counts-title { font-size: 11.5px; color: var(--text-faint); }
+.cnt-chip.buy { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 40%, transparent); }
+.cnt-chip.sell { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 40%, transparent); }
+.cnt-chip.neutral { color: var(--text-dim); }
+.cnt-bar {
+  flex: 1 1 140px; display: flex; height: 8px; border-radius: 999px;
+  overflow: hidden; background: var(--line-soft); min-width: 110px;
+}
+.cnt-bar i { display: block; height: 100%; }
+.cnt-bar i.buy { background: var(--buy); }
+.cnt-bar i.neutral { background: var(--neutral); opacity: .5; }
+.cnt-bar i.sell { background: var(--sell); }
+.vh-more { margin-top: 12px; }
+.vh-more > summary, .sig-detail > summary, .ax-detail > summary {
+  cursor: pointer; font-size: 11.5px; color: var(--text-faint); list-style: none;
+}
+.vh-more > summary::-webkit-details-marker, .sig-detail > summary::-webkit-details-marker,
+.ax-detail > summary::-webkit-details-marker, .expert-card > summary::-webkit-details-marker,
+.strip-more > summary::-webkit-details-marker { display: none; }
+.vh-more > summary::before, .sig-detail > summary::before, .ax-detail > summary::before {
+  content: '▸ '; color: var(--text-faint);
+}
+.vh-more[open] > summary::before, .sig-detail[open] > summary::before,
+.ax-detail[open] > summary::before { content: '▾ '; }
+.vh-nums { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); margin: 8px 0 4px; }
+.vh-nums b { color: var(--text); font-variant-numeric: tabular-nums; }
+.vh-flag { list-style: none; margin: 6px 0; padding: 0; font-size: 12px; color: var(--text-dim); line-height: 1.65; }
+
+/* ---- ② 사고팔 가격 ---- */
+.plan-card { margin-bottom: 12px; }
+.plan-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.plan-col { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); padding: 10px 12px; }
+.plan-col.buy { border-color: color-mix(in srgb, var(--buy) 28%, var(--line)); }
+.plan-col.target { border-color: color-mix(in srgb, var(--sell) 24%, var(--line)); }
+.plan-col.stop { border-style: dashed; }
+.plan-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; margin-bottom: 4px; }
+.plan-row { padding: 8px 0; border-top: 1px dashed var(--line-soft); }
+.plan-col .plan-row:first-of-type { border-top: 0; padding-top: 2px; }
+.plan-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.plan-tag { font-size: 10.5px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; }
+.plan-price { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.plan-col.buy .plan-price { color: var(--buy); }
+.plan-col.target .plan-price { color: var(--sell); }
+.plan-dist { font-style: normal; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.plan-why { margin: 4px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.55; word-break: keep-all; }
+.plan-why .basis { color: var(--text-faint); font-size: 11px; }
+.rr-line {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 10px;
+  padding: 10px 12px; border-radius: 10px; background: var(--bg-soft);
+  border: 1px solid var(--line); font-size: 12.5px; color: var(--text-dim); word-break: keep-all;
+}
+.rr-k { font-size: 11px; color: var(--text-faint); }
+.rr-line b { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ---- ⑤ 4축 카드(쉬운 말) ---- */
+.ax-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.ax-item { padding: 7px 0; border-bottom: 1px dashed var(--line-soft); }
+.ax-item:last-child { border-bottom: 0; }
+.ax-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ax-easy { font-size: 12.5px; font-weight: 700; }
+.ax-why { margin: 3px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.55; word-break: keep-all; }
+.ax-detail { margin-top: 8px; border-top: 1px dotted var(--line-soft); padding-top: 6px; }
+.ax-detail .axis-items { margin-top: 6px; }
+.ax-detail .axis-items li { grid-template-columns: minmax(88px, auto) 1fr 44px; }
+.ax-detail .axis-items span { color: var(--text-faint); }
+.axis-head { flex-wrap: wrap; }
+.axis-summary { font-size: 12px; }
+.axis { display: flex; flex-direction: column; }
+.axis-summary { order: 0; }
+
+/* ---- ④ 5대 기법 표 ---- */
+.tech-table th:nth-child(3), .tech-table td:nth-child(3) { min-width: 200px; }
+.tech-table .tech-bias small { display: block; margin-top: 3px; font-size: 10.5px; color: var(--text-faint); }
+.tech-table .tech-why { font-size: 12px; color: var(--text-dim); text-align: left; white-space: normal; word-break: keep-all; }
+
+/* ---- ⑥ 패턴·전문가 숫자 ---- */
+.pattern-list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.pattern { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; font-size: 11.5px; border-left-width: 3px; }
+.pattern.buy { border-left-color: var(--buy); }
+.pattern.sell { border-left-color: var(--sell); }
+.pattern.neutral { border-left-color: var(--neutral); }
+.pattern-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pattern p { margin: 2px 0 0; font-size: 12px; color: var(--text-dim); line-height: 1.55; word-break: keep-all; }
+.pattern small { font-size: 10px; }
+.pi-cell span em { display: block; font-style: normal; font-size: 10px; color: var(--text-faint); margin-top: 1px; }
+.expert-card > summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.expert-card[open] > summary { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line-soft); }
+.expert-card > summary::before { content: '▸ '; color: var(--text-faint); }
+.expert-card[open] > summary::before { content: '▾ '; }
+
+/* ---- 섹션 제목 ---- */
+.sec-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 18px 0 10px; font-size: 14px; font-weight: 800; letter-spacing: -.01em; }
+.sec-title .hint { margin: 0; font-weight: 400; }
+
+/* ---- 오늘의 시황 스트립(핵심 6개 + 접힌 기타) ---- */
+.strip-row.strip-core {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 10px; overflow: visible; padding-bottom: 0;
+}
+.strip-row.strip-core .strip-item { min-width: 0; padding: 10px 12px; }
+.strip-row.strip-core .strip-item b { font-size: 16px; }
+.strip-more { margin-top: 10px; }
+.strip-more > summary {
+  cursor: pointer; font-size: 12px; color: var(--text-dim); padding: 8px 11px;
+  border: 1px dashed var(--line); border-radius: 10px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+}
+.strip-more > summary::before { content: '▸ '; }
+.strip-more[open] > summary::before { content: '▾ '; }
+.strip-more .strip-row { margin-top: 8px; }
+.strip-more .strip-row .strip-item { padding: 9px 11px; }
+
+/* ---- 수급 탭: 오늘의 수급 투자의견 ---- */
+.supply-opinion { margin-bottom: 12px; border-left: 3px solid var(--neutral); }
+.supply-opinion.buy { border-left-color: var(--buy); }
+.supply-opinion.sell { border-left-color: var(--sell); }
+.so-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.so-verdict { font-size: 30px; font-weight: 800; letter-spacing: -.02em; margin-top: 3px; }
+.supply-opinion.buy .so-verdict { color: var(--buy); }
+.supply-opinion.sell .so-verdict { color: var(--sell); }
+.so-summary { margin: 10px 0 12px; font-size: 13.5px; line-height: 1.75; color: var(--text-dim); word-break: keep-all; }
+.so-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.so-checks li {
+  display: flex; gap: 10px; font-size: 12.5px; line-height: 1.65; color: var(--text-dim);
+  border-top: 1px dashed var(--line-soft); padding-top: 8px; word-break: keep-all;
+}
+.so-checks li:first-child { border-top: 0; padding-top: 0; }
+.so-checks b { flex: 0 0 74px; color: var(--text); font-size: 12px; }
+.so-tip {
+  margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg-soft);
+  border: 1px solid var(--line); font-size: 12.5px; color: var(--text-dim); line-height: 1.65; word-break: keep-all;
+}
+.so-tip b { color: var(--text); }
+.so-trend { margin-top: 8px; }
+
+@media (max-width: 720px) {
+  .vh-verdict { font-size: 38px; }
+  .vh-right { max-width: none; }
+  .vh-lines li { font-size: 13px; }
+  .tri-lg { font-size: 13px; padding: 8px 12px; }
+  .so-verdict { font-size: 25px; }
+  .so-checks li { display: block; }
+  .so-checks b { display: block; margin-bottom: 2px; }
+  .plan-price { font-size: 16px; }
+}
+
+@media print {
+  .verdict-hero, .plan-card, .supply-opinion { break-inside: avoid; }
+  .expert-card > summary, .vh-more > summary, .ax-detail > summary { display: none; }
+  .strip-more[open] summary { display: none; }
 }

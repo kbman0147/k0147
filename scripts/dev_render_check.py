@@ -192,7 +192,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
-['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -539,6 +539,10 @@ fetch = function(){ return {
 
     print("\n  metaLine:", res["metaLine"])
 
+    # 시황 스트립: 첫 줄(핵심 6개)과 접힌 기타 환율을 구분해서 센다
+    _ms = res["html"]["#marketStrip"]
+    _ms_core = _ms.split('class="strip-row strip-core"')[-1].split("strip-more")[0]
+
     # 접힘 검증: 주요 이름이 실제로 HTML 에 있는지
     checks = [
         ("지수 카드 코스피", "코스피" in res["html"]["#indexGrid"]),
@@ -553,6 +557,21 @@ fetch = function(){ return {
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
         ("차트 안내문", "투자 자문이 아닙니다" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
+        ("시황 스트립 핵심 6개", _ms_core.count('class="strip-item') == 6),
+        ("시황 기타 환율 접힘", "strip-more" in res["html"]["#marketStrip"]),
+        ("수급 투자의견 요약", "supply-opinion" in res["html"]["#supplyBody"]
+            and "현물·선물 수급 투자의견" in res["html"]["#supplyBody"]),
+        ("수급 핵심 체크 3줄", res["html"]["#supplyBody"].count("① 현물") == 1
+            and "③ 프로그램" in res["html"]["#supplyBody"]),
+        ("유동성 투자의견 요약", "liquidity-opinion" in res["html"]["#liquidityBody"]
+            and "유동성 투자의견" in res["html"]["#liquidityBody"]),
+        ("유동성 핵심 체크 3줄", "① 글로벌" in res["html"]["#liquidityBody"]
+            and "③ 대응 포인트" in res["html"]["#liquidityBody"]),
+        ("차트 5초 결론 카드", "verdict-hero" in res["afterTabs"]["chart"]),
+        ("차트 신호등 게이지", "tri-board" in res["afterTabs"]["chart"] and "tri-pointer" in res["afterTabs"]["chart"]),
+        ("차트 사고팔 가격 카드", "plan-card" in res["afterTabs"]["chart"] and "plan-price" in res["afterTabs"]["chart"]),
+        ("차트 4축 쉬운 설명", "ax-why" in res["afterTabs"]["chart"] and "숫자로 보기" in res["afterTabs"]["chart"]),
+        ("차트 전문가 숫자 접힘", "expert-card" in res["afterTabs"]["chart"]),
     ]
     comp = (res.get("company") or {})
     by_name = comp.get("byName") or ""

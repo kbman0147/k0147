@@ -564,13 +564,19 @@
   function indexCard(ix) {
     var pos = ix.ma_position_pct || {};
     var dir = cls(ix.change_pct);
+    var sig = ix.signal || {};
+    var sigLabel = sig.label || '—';
+    var dot = sigLabel.indexOf('·');
+    var sigShort = dot > 0 ? sigLabel.slice(0, dot) : sigLabel;   // 카드가 좁아도 배지가 넘치지 않게
     var tip = ix.name + ' ' + (ix.symbol || '') +
       ' · ' + fmt(ix.close, 2) + ' · ' + arrow(ix.change_pct) + ' ' + fmt(Math.abs(ix.change || 0), 2) +
       ' (' + pct(ix.change_pct) + ')' +
+      ' · ' + sigLabel +
       (ix.trend ? ' · ' + ix.trend : '') +
       (ix.currency ? ' · ' + ix.currency : '');
     return '<article class="idx-card clickable" data-target="index:' + ix.key + '" tabindex="0" role="button" title="' + tip + '">' +
-      '<div class="idx-top"><span class="idx-name">' + ix.name + '</span>' + sigBadge(ix.signal) + '</div>' +
+      '<div class="idx-top"><span class="idx-name">' + ix.name + '</span>' +
+      '<span class="badge sig-' + (sig.grade || 3) + '">' + sigShort + '</span></div>' +
       '<div class="idx-price"><b>' + fmt(ix.close, 2) + '</b>' +
       '<span class="chg ' + dir + '">' + arrow(ix.change_pct) + ' ' + fmt(Math.abs(ix.change_pct || 0), 2) + '%</span></div>' +
       '<div class="idx-spark">' + sparkline(ix.spark, dir === 'up' ? cssVar('--up') : cssVar('--down'), 22) + '</div>' +

@@ -455,6 +455,37 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .disc-list li:last-child { border-bottom: 0; }
 .disc-list .d-date { color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11.5px; }
 .disc-list .d-title { color: var(--text); }
+.disc-list .d-title a { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--line); }
+.disc-list .d-title a:hover { color: var(--accent); }
+.sec-list { gap: 6px; }
+.sec-list li { align-items: baseline; }
+.sec-list .badge { flex: 0 0 auto; padding: 1px 7px; font-family: var(--mono); font-size: 10.5px; }
+.badge.form-10k { color: #0b2d22; background: #7ee0bd; border-color: #7ee0bd; }
+.badge.form-10q { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.badge.form-8k { color: var(--text-dim); }
+.badge.form-20f { color: #2b1f00; background: #ffd479; border-color: #ffd479; }
+.badge.form-6k { color: var(--text-dim); border-style: dashed; }
+.us-summary { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 5px; }
+.us-summary li { font-size: 12.8px; color: var(--text-dim); line-height: 1.55; }
+.us-summary b { color: var(--text); }
+.us-bio { font-size: 12.8px; line-height: 1.6; color: var(--text-dim); }
+.us-bio-en { margin-top: 8px; }
+.us-bio-en summary { cursor: pointer; font-size: 12px; color: var(--text-faint); }
+.us-bio-en .hint { margin-top: 6px; font-size: 11.5px; line-height: 1.55; }
+.cons-bar { display: flex; height: 9px; border-radius: 6px; overflow: hidden; margin-top: 10px; background: var(--line-soft); }
+.cons-seg.sc-sb { background: #2ebd85; }
+.cons-seg.sc-b { background: #7ee0bd; }
+.cons-seg.sc-h { background: #66748c; }
+.cons-seg.sc-s { background: #f3876a; }
+.cons-seg.sc-ss { background: #e0455f; }
+.cons-legend { margin-top: 5px; font-size: 11.5px; }
+.insight-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.insight-grid .block-title { font-size: 13px; margin-bottom: 6px; }
+.insight-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.insight-list li { font-size: 12.5px; line-height: 1.5; color: var(--text-dim); padding-left: 14px; position: relative; }
+.insight-list li::before { position: absolute; left: 0; top: 0; }
+.insight-list.good li::before { content: '▲'; color: var(--up); font-size: 9.5px; top: 3px; }
+.insight-list.risk li::before { content: '!'; color: var(--warn); font-weight: 700; }
 .report-verdict { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .report-verdict .hint { margin: 0; }
 .tech-brief {

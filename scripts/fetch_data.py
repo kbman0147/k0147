@@ -149,6 +149,57 @@ STOCKS: Sequence[Dict[str, str]] = (
     {"code": "JPM", "ticker": "JPM", "name": "JPMorgan Chase", "market": "US", "sector": "금융"},
 )
 
+# 미국 종목 검색용 한글 별칭(티커·영문명과 함께 검색된다).
+US_ALIAS: Dict[str, Sequence[str]] = {
+    "NVDA": ("엔비디아", "nvidia", "엔비디아코퍼레이션"),
+    "AAPL": ("애플", "apple", "애플컴퓨터"),
+    "MSFT": ("마이크로소프트", "마소", "ms", "microsoft"),
+    "TSLA": ("테슬라", "tesla", "테슬라모터스"),
+    "AVGO": ("브로드컴", "아바고", "broadcom"),
+    "PLTR": ("팔란티어", "palantir", "팔란티어테크놀로지스"),
+    "GOOGL": ("구글", "알파벳", "google", "alphabet"),
+    "AMZN": ("아마존", "amazon", "아마존닷컴"),
+    "META": ("메타", "메타플랫폼", "페이스북", "인스타그램", "facebook", "meta"),
+    "AMD": ("에이엠디", "amd", "어드밴스드마이크로디바이시스"),
+    "TSM": ("티에스엠씨", "tsmc", "대만반도체", "타이완세미컨덕터"),
+    "MU": ("마이크론", "마이크론테크놀로지", "micron"),
+    "NFLX": ("넷플릭스", "netflix"),
+    "JPM": ("제이피모건", "jp모건", "제피모건", "jp모간", "jpmorgan", "jpmorganchase"),
+}
+
+# 미국 종목 사업 요약(한국어). 공개 정보를 바탕으로 정리한 요약이며,
+# 영문 원문(Yahoo Finance longBusinessSummary)은 report.profile.summary_en 에 함께 싣는다.
+US_BIO_KO: Dict[str, str] = {
+    "NVDA": "AI 데이터센터용 GPU와 네트워킹 장비·CUDA 소프트웨어를 함께 파는 AI 인프라 기업. 게임용 GPU에서 출발해 "
+            "지금은 데이터센터 매출이 대부분을 차지합니다.",
+    "AAPL": "아이폰·맥·아이패드 등 하드웨어와 앱스토어·구독 등 서비스 매출을 함께 내는 소비자 전자 기업. 자체 실리콘과 "
+            "iOS 생태계, 대규모 자사주 매입이 특징입니다.",
+    "MSFT": "윈도·오피스·애저(Azure) 클라우드 등 기업용 소프트웨어를 파는 기업. 코파일럿 등 생성형 AI 기능을 오피스와 "
+            "클라우드에 붙여 매출을 늘리고 있습니다.",
+    "TSLA": "전기차(모델 3·Y·사이버트럭)와 에너지 저장장치(ESS), 충전망을 운영하는 기업. 자율주행(FSD)·로보택시와 "
+            "휴머노이드 로봇이 주가의 주요 변수입니다.",
+    "AVGO": "네트워크·무선·광통신용 반도체와 인프라 소프트웨어(VMware)를 함께 파는 기업. AI 데이터센터용 맞춤형 "
+            "ASIC·네트워킹 칩 매출이 빠르게 늘고 있습니다.",
+    "PLTR": "정부·기업용 데이터 분석 플랫폼(고담·파운드리·AIP)을 구독으로 제공하는 소프트웨어 기업. 미국 정부·국방 "
+            "계약과 상업 부문 확장이 실적을 이끕니다.",
+    "GOOGL": "검색·유튜브 광고와 구글 클라우드, 안드로이드·플레이스토어를 운영하는 알파벳의 핵심 사업. 자체 AI 모델"
+             "(제미나이)과 TPU 인프라가 투자 포인트입니다.",
+    "AMZN": "북미·글로벌 이커머스와 AWS 클라우드, 광고 사업을 함께 운영하는 기업. 영업이익의 대부분은 AWS와 광고에서 "
+            "나옵니다.",
+    "META": "페이스북·인스타그램·왓츠앱의 광고 수익이 중심인 소셜 플랫폼 기업. AI 추천·광고 최적화와 메타 AI, "
+            "스마트글래스가 투자 포인트입니다.",
+    "AMD": "CPU(라이젠)·GPU(라데온)·데이터센터 가속기(인스팅트)를 설계하는 팹리스 반도체 기업. 데이터센터 AI 가속기 "
+           "경쟁력이 주가의 핵심 변수입니다.",
+    "TSM": "애플·엔비디아 등 팹리스 기업의 칩을 위탁 생산하는 세계 최대 파운드리. 3나노·2나노 선단 공정과 첨단 "
+           "패키징(CoWoS)이 실적을 이끕니다.",
+    "MU": "DRAM·NAND 메모리를 만드는 미국의 메모리 반도체 기업. HBM(고대역폭메모리) 공급 확대가 AI 사이클의 핵심 "
+          "변수입니다.",
+    "NFLX": "전 세계 구독형 동영상 스트리밍 서비스. 광고 요금제와 계정 공유 유료화, 라이브 스포츠·게임 확장이 성장 "
+            "동력입니다.",
+    "JPM": "미국 최대 은행 지주회사로 소매·투자은행·자산관리·카드 사업을 운영. 순이자이익과 투자은행 수수료, "
+           "대손충당금이 실적을 좌우합니다(은행은 영업이익 항목을 공시하지 않아 —로 표시됩니다).",
+}
+
 # 주요 ETF 상세 수록 대상 — 보유종목·차트에서 일반 종목과 똑같이 4축 정밀 차트·지지/저항·피보나치·
 # 매수/매도 타이밍까지 계산한다. ETF 는 기업 실적이 없으므로 PER/PBR/매출/영업이익 등 밸류에이션
 # 항목은 수집·추정하지 않고 비워 둔다(asset_type = 'ETF').
@@ -405,23 +456,585 @@ def yahoo_chart(symbol: str, rng: str = "1y", interval: str = "1d") -> Optional[
 
 def yahoo_quotes(symbols: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     """v7 quote(배치). 미국 종목 밸류에이션 지표용. 실패 시 빈 dict."""
-    crumb = yahoo_crumb()
-    if not crumb:
-        return {}
+    global _YAHOO_CRUMB
     out: Dict[str, Dict[str, Any]] = {}
-    # 한 번에 너무 많이 넣지 않도록 10개씩 나눠 호출
-    for i in range(0, len(symbols), 10):
-        chunk = symbols[i:i + 10]
-        url = (
-            "https://query1.finance.yahoo.com/v7/finance/quote?symbols="
-            + urllib.parse.quote(",".join(chunk))
-            + "&crumb=" + urllib.parse.quote(crumb)
-        )
-        data = get_json(url, retries=2)
-        if not data:
+    for attempt in range(2):
+        crumb = yahoo_crumb()
+        if not crumb:
+            _YAHOO_CRUMB = None
+            time.sleep(1.5 * (attempt + 1))
             continue
-        for q in (data.get("quoteResponse") or {}).get("result") or []:
-            out[q.get("symbol")] = q
+        # 한 번에 너무 많이 넣지 않도록 10개씩 나눠 호출
+        for i in range(0, len(symbols), 10):
+            chunk = symbols[i:i + 10]
+            url = (
+                "https://query1.finance.yahoo.com/v7/finance/quote?symbols="
+                + urllib.parse.quote(",".join(chunk))
+                + "&crumb=" + urllib.parse.quote(crumb)
+            )
+            data = get_json(url, retries=1)
+            if not data:
+                continue
+            for q in (data.get("quoteResponse") or {}).get("result") or []:
+                out[q.get("symbol")] = q
+            time.sleep(0.25)
+        if out:
+            return out
+        # crumb 만료·요청 한도(401·429)일 수 있으니 새 crumb 로 한 번 더 시도한다.
+        _YAHOO_CRUMB = None
+        time.sleep(1.5 * (attempt + 1))
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# 미국 기업분석 — SEC EDGAR 공시·XBRL 재무 + Yahoo quoteSummary(월가 목표주가·기업개요)
+#
+#   · SEC EDGAR 는 공식 공개 API(company_tickers·submissions·companyfacts)만 쓴다.
+#     SEC 이용 규칙에 따라 User-Agent 에 연락처를 넣고 요청 간 0.15초 이상 띄운다.
+#   · 재무 수치는 XBRL companyfacts 의 실제 공시값만 쓰고, 없는 항목은 None 으로 둔다(추정 금지).
+#   · 월가 목표주가·투자의견은 Yahoo Finance quoteSummary(financialData·recommendationTrend) 값이다.
+# --------------------------------------------------------------------------------------
+
+SEC_USER_AGENT = "StockInsight/1.0 (semin0147@gmail.com)"   # SEC 요청 규칙: 연락처 포함 UA
+SEC_REQUEST_INTERVAL = 0.15     # 초당 10회 이하 유지
+SEC_FORMS = ("10-K", "10-K/A", "10-Q", "8-K", "20-F", "20-F/A", "6-K")
+SEC_FORM_LABEL = {
+    "10-K": "연차보고서", "10-K/A": "연차보고서(정정)", "10-Q": "분기보고서",
+    "8-K": "수시공시", "20-F": "외국기업 연차보고서", "20-F/A": "외국기업 연차보고서(정정)",
+    "6-K": "외국기업 수시공시",
+}
+# 8-K 항목(item) 코드 → 쉬운 한국어 설명
+SEC_8K_ITEMS = {
+    "1.01": "중요 계약 체결", "1.02": "계약 종료", "2.01": "자산 취득·처분", "2.02": "실적 발표",
+    "2.03": "직접 재무채무 발생", "2.04": "채무 불이행", "2.05": "구조조정 비용", "3.01": "상장 요건 통지",
+    "3.02": "미등록 주식 발행", "3.03": "주주권 변경", "4.01": "회계법인 변경", "4.02": "회계 오류 정정",
+    "5.01": "지배권 변경", "5.02": "경영진·이사 변동", "5.03": "정관·회계연도 변경", "5.07": "주주총회 표결",
+    "7.01": "공정공시", "8.01": "기타 중요 사항", "9.01": "재무제표·첨부",
+}
+# XBRL 태그 후보(우선순위 순). 실제 값이 가장 최근까지 보고된 태그를 채택한다.
+SEC_REVENUE_TAGS = (
+    ("us-gaap", "RevenueFromContractWithCustomerExcludingAssessedTax"),
+    ("us-gaap", "Revenues"),
+    ("us-gaap", "RevenueFromContractWithCustomerIncludingAssessedTax"),
+    ("us-gaap", "SalesRevenueNet"),
+    ("ifrs-full", "Revenue"),
+    ("ifrs-full", "RevenueFromContractsWithCustomers"),
+)
+SEC_OP_TAGS = (("us-gaap", "OperatingIncomeLoss"), ("ifrs-full", "ProfitLossFromOperatingActivities"))
+SEC_NET_TAGS = (("us-gaap", "NetIncomeLoss"), ("ifrs-full", "ProfitLoss"),
+                ("ifrs-full", "ProfitLossAttributableToOwnersOfParent"))
+SEC_EQUITY_TAGS = (("us-gaap", "StockholdersEquity"),
+                   ("us-gaap", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"),
+                   ("ifrs-full", "Equity"), ("ifrs-full", "EquityAttributableToOwnersOfParent"))
+SEC_ASSET_TAGS = (("us-gaap", "Assets"), ("ifrs-full", "Assets"))
+SEC_LIAB_TAGS = (("us-gaap", "Liabilities"), ("ifrs-full", "Liabilities"))
+SEC_FACT_CURRENCIES = ("USD", "EUR", "JPY", "CNY", "HKD", "TWD", "GBP")
+
+_SEC_LOCK = threading.Lock()
+_SEC_LAST = 0.0
+_SEC_CIK: Dict[str, int] = {}
+_SEC_CIK_LOCK = threading.Lock()
+
+
+def sec_get(url: str, *, timeout: int = 45, retries: int = 3) -> Optional[bytes]:
+    """SEC 요청. 연락처가 담긴 User-Agent 를 쓰고 요청 간 최소 간격을 지킨다."""
+    global _SEC_LAST
+    last_err: Optional[BaseException] = None
+    for attempt in range(retries):
+        with _SEC_LOCK:
+            gap = SEC_REQUEST_INTERVAL - (time.monotonic() - _SEC_LAST)
+            if gap > 0:
+                time.sleep(gap)
+            try:
+                req = urllib.request.Request(url, headers={
+                    "User-Agent": SEC_USER_AGENT,
+                    "Accept": "application/json",
+                    "Accept-Encoding": "identity",
+                })
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = resp.read()
+                _SEC_LAST = time.monotonic()
+                return data
+            except urllib.error.HTTPError as e:
+                last_err = e
+                _SEC_LAST = time.monotonic()
+                if e.code not in (429, 500, 502, 503, 504):
+                    break
+            except (urllib.error.URLError, TimeoutError, OSError) as e:  # noqa: PERF203
+                last_err = e
+                _SEC_LAST = time.monotonic()
+        time.sleep(0.6 * (attempt + 1))
+    warn(f"SEC 요청 실패 {url} :: {last_err}")
+    return None
+
+
+def sec_json(url: str, **kw) -> Optional[Any]:
+    raw = sec_get(url, **kw)
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError as e:
+        log(f"SEC JSON 파싱 실패 {url} :: {e}")
+        return None
+
+
+def sec_cik_map() -> Dict[str, int]:
+    """티커 → CIK(중앙 10자리) 매핑. SEC company_tickers.json 1회 조회 후 재사용."""
+    global _SEC_CIK
+    with _SEC_CIK_LOCK:
+        if _SEC_CIK:
+            return _SEC_CIK
+        d = sec_json("https://www.sec.gov/files/company_tickers.json")
+        out: Dict[str, int] = {}
+        if isinstance(d, dict):
+            for v in d.values():
+                if isinstance(v, dict) and v.get("ticker") and v.get("cik_str") is not None:
+                    try:
+                        out[str(v["ticker"]).upper()] = int(v["cik_str"])
+                    except (TypeError, ValueError):
+                        continue
+        if not out:
+            warn("SEC 티커→CIK 매핑(company_tickers.json) 수집 실패 — 미국 기업 공시·재무가 비게 됩니다.")
+        _SEC_CIK = out
+        return out
+
+
+def _sec_filing_title(form: str, items: str, desc: str) -> str:
+    """공시 제목: 폼 유형 + (8-K 항목 설명) 또는 SEC 설명."""
+    base = form + " " + SEC_FORM_LABEL.get(form, "공시")
+    labels: List[str] = []
+    for code in re.split(r"[,\s]+", str(items or "")):
+        code = code.strip()
+        if code in SEC_8K_ITEMS and SEC_8K_ITEMS[code] not in labels:
+            labels.append(SEC_8K_ITEMS[code])
+    if labels:
+        return base + " · " + "·".join(labels[:2])
+    d = str(desc or "").strip()
+    if d and d not in SEC_FORM_LABEL and d.upper() != form.upper():
+        return base + " · " + d[:60]
+    return base
+
+
+def sec_recent_filings(cik: int, limit: int = 8) -> List[Dict[str, Any]]:
+    """최근 10-K/10-Q/8-K/20-F/6-K 공시(최신순). SEC 원문 URL 포함."""
+    d = sec_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
+    rec = ((d or {}).get("filings") or {}).get("recent") or {}
+    forms = rec.get("form") or []
+    accs = rec.get("accessionNumber") or []
+    dates = rec.get("filingDate") or []
+    reports = rec.get("reportDate") or []
+    docs = rec.get("primaryDocument") or []
+    descs = rec.get("primaryDocDescription") or []
+    items = rec.get("items") or []
+    out: List[Dict[str, Any]] = []
+    for i, form in enumerate(forms):
+        if form not in SEC_FORMS:
+            continue
+        acc = str(accs[i] if i < len(accs) else "")
+        if not acc:
+            continue
+        acc_nodash = acc.replace("-", "")
+        doc = str(docs[i]) if i < len(docs) and docs[i] else ""
+        url = (f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc_nodash}/{doc}" if doc
+               else f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc_nodash}/")
+        item = str(items[i]) if i < len(items) and items[i] else ""
+        desc = str(descs[i]) if i < len(descs) and descs[i] else ""
+        out.append({
+            "form": form,
+            "form_label": SEC_FORM_LABEL.get(form, "공시"),
+            "title": _sec_filing_title(form, item, desc),
+            "filed": str(dates[i] if i < len(dates) else ""),
+            "report_date": str(reports[i] if i < len(reports) else ""),
+            "items": item,
+            "accession": acc,
+            "url": url,
+        })
+    # 8-K 수시공시가 밀려 정기보고서(10-K·10-Q·20-F)가 목록에서 사라지지 않도록 폼별 상한을 둔다.
+    quota = {"10-K": 1, "10-K/A": 1, "10-Q": 3, "20-F": 1, "20-F/A": 1, "6-K": 2, "8-K": 3}
+    picked: List[Dict[str, Any]] = []
+    counts: Dict[str, int] = {}
+    for e in out:
+        k = e["form"]
+        if counts.get(k, 0) >= quota.get(k, 1):
+            continue
+        counts[k] = counts.get(k, 0) + 1
+        picked.append(e)
+    picked.sort(key=lambda x: x.get("filed") or "", reverse=True)
+    if len(picked) < limit:      # 상한에 걸리지 않은 나머지(8-K 등)로 빈자리를 채운다.
+        chosen = {e["accession"] for e in picked}
+        for e in out:
+            if len(picked) >= limit:
+                break
+            if e["accession"] not in chosen:
+                picked.append(e)
+        picked.sort(key=lambda x: x.get("filed") or "", reverse=True)
+    return picked[:limit]
+
+
+def _sec_days(entry: Dict[str, Any]) -> Optional[int]:
+    try:
+        s = dt.date.fromisoformat(str(entry.get("start")))
+        e = dt.date.fromisoformat(str(entry.get("end")))
+    except (TypeError, ValueError):
+        return None
+    return (e - s).days
+
+
+def _sec_unit(units: Dict[str, Any], prefer: Optional[str] = None) -> Optional[str]:
+    for u in ((prefer,) if prefer else ()) + SEC_FACT_CURRENCIES:
+        if u and units.get(u):
+            return u
+    for u, arr in units.items():
+        if arr and "/" not in u:
+            return u
+    return None
+
+
+def _sec_series(facts: Dict[str, Any], tags: Sequence[Tuple[str, str]], period: str,
+                prefer_unit: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """태그 후보 중 '가장 최근까지 보고된' 시계열 하나를 고른다(없으면 None).
+
+    period='annual' 은 10-K/20-F 의 1년(330~400일) 구간, 'quarter' 는 10-Q/6-K 의 분기(60~110일) 구간.
+    """
+    best: Optional[Dict[str, Any]] = None
+    for tax, tag in tags:
+        node = (facts.get(tax) or {}).get(tag)
+        if not isinstance(node, dict):
+            continue
+        units = node.get("units") or {}
+        unit = _sec_unit(units, prefer_unit)
+        if not unit:
+            continue
+        points: Dict[str, Dict[str, Any]] = {}
+        for e in units.get(unit) or []:
+            if not isinstance(e, dict) or not e.get("end"):
+                continue
+            days = _sec_days(e)
+            form = str(e.get("form") or "")
+            if period == "annual":
+                if days is None or not (330 <= days <= 400) or not form.startswith(("10-K", "20-F")):
+                    continue
+            else:
+                if days is None or not (60 <= days <= 110) or not form.startswith(("10-Q", "6-K")):
+                    continue
+            end = str(e["end"])
+            prev = points.get(end)
+            if prev is None or str(e.get("filed") or "") > str(prev.get("filed") or ""):
+                points[end] = {"val": e.get("val"), "filed": e.get("filed"), "form": form}
+        if not points:
+            continue
+        latest = max(points)
+        if best is None or latest > best["latest"]:
+            best = {"unit": unit, "points": points, "latest": latest, "tag": tag, "taxonomy": tax}
+    return best
+
+
+def _sec_instant(facts: Dict[str, Any], tags: Sequence[Tuple[str, str]],
+                 prefer_unit: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """잔액 항목(자본·자산·부채)의 기말 시점 값 시계열."""
+    best: Optional[Dict[str, Any]] = None
+    for tax, tag in tags:
+        node = (facts.get(tax) or {}).get(tag)
+        if not isinstance(node, dict):
+            continue
+        units = node.get("units") or {}
+        unit = _sec_unit(units, prefer_unit)
+        if not unit:
+            continue
+        points: Dict[str, Dict[str, Any]] = {}
+        for e in units.get(unit) or []:
+            if not isinstance(e, dict) or e.get("start") or not e.get("end"):
+                continue
+            end = str(e["end"])
+            prev = points.get(end)
+            if prev is None or str(e.get("filed") or "") > str(prev.get("filed") or ""):
+                points[end] = {"val": e.get("val"), "filed": e.get("filed")}
+        if not points:
+            continue
+        latest = max(points)
+        if best is None or latest > best["latest"]:
+            best = {"unit": unit, "points": points, "latest": latest, "tag": tag, "taxonomy": tax}
+    return best
+
+
+def _sec_value(series: Optional[Dict[str, Any]], end: str, tol_days: int = 25) -> Optional[float]:
+    """같은 기말의 값. 정확히 없으면 tol 일 이내 가장 가까운 기간 값을 쓴다."""
+    if not series:
+        return None
+    pts = series["points"]
+    if end in pts and pts[end].get("val") is not None:
+        return float(pts[end]["val"])
+    try:
+        d0 = dt.date.fromisoformat(end)
+    except ValueError:
+        return None
+    best: Optional[Tuple[int, float]] = None
+    for k, v in pts.items():
+        if v.get("val") is None:
+            continue
+        try:
+            gap = abs((dt.date.fromisoformat(k) - d0).days)
+        except ValueError:
+            continue
+        if gap <= tol_days and (best is None or gap < best[0]):
+            best = (gap, float(v["val"]))
+    return best[1] if best else None
+
+
+def _sec_shift_year(end: str, years: int = 1) -> str:
+    try:
+        d = dt.date.fromisoformat(end)
+        return d.replace(year=d.year - years).isoformat()
+    except ValueError:
+        return ""
+
+
+def sec_financials(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """SEC XBRL companyfacts → 연간(최대 4기)·분기(최대 4기) 매출·영업이익·순이익·이익률·ROE·부채비율."""
+    rev_a = _sec_series(facts, SEC_REVENUE_TAGS, "annual")
+    if not rev_a:
+        return None
+    unit = rev_a.get("unit") or "USD"
+    op_a = _sec_series(facts, SEC_OP_TAGS, "annual", unit)
+    net_a = _sec_series(facts, SEC_NET_TAGS, "annual", unit)
+    eq = _sec_instant(facts, SEC_EQUITY_TAGS, unit)
+    li = _sec_instant(facts, SEC_LIAB_TAGS, unit)
+    rev_q = _sec_series(facts, SEC_REVENUE_TAGS, "quarter", unit)
+    op_q = _sec_series(facts, SEC_OP_TAGS, "quarter", unit)
+    net_q = _sec_series(facts, SEC_NET_TAGS, "quarter", unit)
+
+    def alt_points(tags: Sequence[Tuple[str, str]], period: str, u: str) -> Dict[str, Dict[str, Any]]:
+        """같은 기간을 다른 매출 태그로만 공시한 해가 있으면 그 값을 보탠다(기간이 겹치지 않을 때만)."""
+        out: Dict[str, Dict[str, Any]] = {}
+        for tax, tag in tags:
+            node = (facts.get(tax) or {}).get(tag)
+            if not isinstance(node, dict):
+                continue
+            for e in (node.get("units") or {}).get(u) or []:
+                if not isinstance(e, dict) or not e.get("end"):
+                    continue
+                days = _sec_days(e)
+                if days is None:
+                    continue
+                form = str(e.get("form") or "")
+                if period == "annual":
+                    if not (330 <= days <= 400) or not form.startswith(("10-K", "20-F")):
+                        continue
+                elif not (60 <= days <= 110) or not form.startswith(("10-Q", "6-K")):
+                    continue
+                end = str(e["end"])
+                prev = out.get(end)
+                if prev is None or str(e.get("filed") or "") > str(prev.get("filed") or ""):
+                    out[end] = {"val": e.get("val"), "filed": e.get("filed"), "form": form}
+        return out
+
+    def with_alt(series: Optional[Dict[str, Any]], period: str) -> Optional[Dict[str, Any]]:
+        if not series:
+            return series
+        pts = alt_points(SEC_REVENUE_TAGS, period, series["unit"])
+        pts.update(series["points"])      # 주 태그 값이 우선
+        return dict(series, points=pts)
+
+    rev_a = with_alt(rev_a, "annual") or rev_a
+    rev_q = with_alt(rev_q, "quarter")
+
+    def periods(rev: Optional[Dict[str, Any]], op: Optional[Dict[str, Any]],
+                net: Optional[Dict[str, Any]], n: int, with_yoy: bool,
+                max_age_days: int) -> List[Dict[str, Any]]:
+        if not rev:
+            return []
+        today = dt.date.today()
+        rows: List[Dict[str, Any]] = []
+        ends: List[str] = []
+        for end in sorted(rev["points"]):
+            try:
+                # 오래된 공시만 남은 경우(예: 분기 태그가 수년 전에서 끊긴 기업)는 최근 실적으로 쓰지 않는다.
+                if (today - dt.date.fromisoformat(end)).days > max_age_days:
+                    continue
+            except ValueError:
+                continue
+            ends.append(end)
+        for end in ends[-n:]:
+            revenue = _sec_value(rev, end)
+            if revenue is None:
+                continue
+            op_income = _sec_value(op, end)
+            net_income = _sec_value(net, end)
+            equity = _sec_value(eq, end, 40)
+            liab = _sec_value(li, end, 40)
+            row: Dict[str, Any] = {
+                "label": end[:7].replace("-", "."),
+                "key": end,
+                "consensus": False,
+                "revenue": revenue,
+                "op_income": op_income,
+                "net_income": net_income,
+                "op_margin": rnd(op_income / revenue * 100, 2) if (op_income is not None and revenue) else None,
+                "net_margin": rnd(net_income / revenue * 100, 2) if (net_income is not None and revenue) else None,
+                "roe": rnd(net_income / equity * 100, 2) if (net_income is not None and equity) else None,
+                "debt_ratio": rnd(liab / equity * 100, 2) if (liab is not None and equity) else None,
+            }
+            if with_yoy:
+                prev_end = _sec_shift_year(end)
+                ref_rev = _sec_value(rev, prev_end, 45) if prev_end else None
+                ref_op = _sec_value(op, prev_end, 45) if prev_end else None
+                row["revenue_yoy"] = pct(revenue, ref_rev) if ref_rev else None
+                row["op_income_yoy"] = pct(op_income, ref_op) if (op_income is not None and ref_op) else None
+            rows.append(row)
+        return rows
+
+    annual = periods(rev_a, op_a, net_a, 4, with_yoy=True, max_age_days=3000)
+    quarter = periods(rev_q, op_q, net_q, 4, with_yoy=True, max_age_days=450)
+    if not annual and not quarter:
+        return None
+    notes: List[str] = []
+    if not quarter:
+        notes.append("분기 재무는 이 기업의 최근 10-Q·6-K XBRL에 잡히지 않아 비어 있습니다.")
+    if annual and all(p.get("op_income") is None for p in annual):
+        notes.append("이 기업은 손익계산서에 영업이익(OperatingIncomeLoss)을 따로 공시하지 않아 "
+                     "영업이익·영업이익률을 비웁니다(은행 등).")
+    if quarter and len(quarter) < 4:
+        notes.append("최근 10-Q 공시분만 보였습니다. 10-K에 포함된 4분기는 별도 분기 공시가 없어 표에 없습니다.")
+    return {
+        "annual": annual,
+        "quarter": quarter,
+        "unit": unit,
+        "currency": unit,
+        "basis": "SEC XBRL companyfacts(10-K·10-Q·20-F 원문 태그)",
+        "fiscal_note": "라벨은 회계연도 기말(YYYY.MM)이며, 미국 기업은 12월 결산이 아닌 경우가 있습니다.",
+        "notes": notes,
+    }
+
+
+# ---- Yahoo quoteSummary (목표주가·투자의견·기업개요·투자지표) ----
+
+US_QS_MODULES = "financialData,defaultKeyStatistics,recommendationTrend,assetProfile,price,summaryDetail"
+US_OPINION_KO = {"strong_buy": "강력 매수", "buy": "매수", "hold": "중립", "sell": "축소",
+                 "strong_sell": "매도", "underperform": "축소", "outperform": "매수", "none": "—"}
+
+
+def yahoo_quote_summary(symbol: str, modules: str = US_QS_MODULES, attempts: int = 3) -> Optional[Dict[str, Any]]:
+    """Yahoo quoteSummary(v10) — crumb 세션 재사용. 한도 응답이면 crumb 을 새로 받아 재시도한다."""
+    global _YAHOO_CRUMB
+    for attempt in range(attempts):
+        crumb = yahoo_crumb()
+        if not crumb:
+            _YAHOO_CRUMB = None
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        url = (f"https://query1.finance.yahoo.com/v10/finance/quoteSummary/{urllib.parse.quote(symbol)}"
+              f"?modules={modules}&crumb={urllib.parse.quote(crumb)}")
+        d = get_json(url, retries=1, timeout=25)
+        res = ((d or {}).get("quoteSummary") or {}).get("result") or []
+        if res:
+            return res[0]
+        _YAHOO_CRUMB = None
+        time.sleep(1.2 * (attempt + 1))
+    return None
+
+
+def _yraw(node: Any, key: str) -> Optional[float]:
+    """Yahoo 응답의 {"raw": 값} 형태에서 숫자만 꺼낸다."""
+    if not isinstance(node, dict):
+        return None
+    v = node.get(key)
+    if isinstance(v, dict):
+        v = v.get("raw")
+    if isinstance(v, (int, float)):
+        return float(v)
+    return None
+
+
+def us_consensus(qs: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """월가 애널리스트 컨센서스 — 평균·최고·최저 목표주가, 투자의견, 애널리스트 수, 의견 분포."""
+    if not qs:
+        return None
+    fd = qs.get("financialData") or {}
+    target = _yraw(fd, "targetMeanPrice")
+    if target is None:
+        return None
+    mean = _yraw(fd, "recommendationMean")      # Yahoo: 1(강력매수)~5(매도)
+    key = fd.get("recommendationKey")
+    trend = ((qs.get("recommendationTrend") or {}).get("trend") or [])
+    cur = next((t for t in trend if t.get("period") == "0m"), trend[0] if trend else {}) or {}
+    counts = {k: cur.get(k) for k in ("strongBuy", "buy", "hold", "sell", "strongSell")}
+    return {
+        "target": rnd(target, 2),
+        "target_high": rnd(_yraw(fd, "targetHighPrice"), 2),
+        "target_low": rnd(_yraw(fd, "targetLowPrice"), 2),
+        "target_median": rnd(_yraw(fd, "targetMedianPrice"), 2),
+        "opinion": rnd(6 - mean, 2) if mean else None,       # 국내 표기(5점)로 환산
+        "opinion_mean_raw": rnd(mean, 2),                    # Yahoo 원값(1이 가장 좋음)
+        "opinion_key": key,
+        "opinion_label": US_OPINION_KO.get(str(key or "none"), None),
+        "analysts": int(_yraw(fd, "numberOfAnalystOpinions") or 0) or None,
+        "counts": counts,
+        "source": "Yahoo Finance quoteSummary(financialData·recommendationTrend)",
+    }
+
+
+def us_profile(qs: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """기업 개요·투자지표 — 업종, 사업 요약(영문 원문), ROE·성장률·부채·베타 등."""
+    if not qs:
+        return None
+    ap = qs.get("assetProfile") or {}
+    fd = qs.get("financialData") or {}
+    sd = qs.get("summaryDetail") or {}
+    ks = qs.get("defaultKeyStatistics") or {}
+    pr = qs.get("price") or {}
+    roe = _yraw(fd, "returnOnEquity")
+    rev_g = _yraw(fd, "revenueGrowth")
+    eq_g = _yraw(fd, "earningsGrowth")
+    margin = _yraw(fd, "profitMargins")
+    cur = pr.get("currency") or sd.get("currency")
+    # 현금·차입금은 Yahoo 가 해당 기업의 보고통화로 준다. 달러(USD) 표시 기업이 아니면
+    # 다른 통화 금액을 달러처럼 비교하지 않도록 비워 둔다(예: TSM 은 TWD 로 응답).
+    usd_ok = str(cur or "").upper() == "USD"
+    return {
+        "sector": ap.get("sector"),
+        "industry": ap.get("industry"),
+        "country": ap.get("country"),
+        "city": ap.get("city"),
+        "website": ap.get("website"),
+        "employees": ap.get("fullTimeEmployees"),
+        "summary_en": (ap.get("longBusinessSummary") or "")[:1400] or None,
+        "currency": cur,
+        "roe": rnd(roe * 100, 2) if roe is not None else None,
+        "revenue_growth": rnd(rev_g * 100, 2) if rev_g is not None else None,
+        "earnings_growth": rnd(eq_g * 100, 2) if eq_g is not None else None,
+        "profit_margin": rnd(margin * 100, 2) if margin is not None else None,
+        "total_cash": _yraw(fd, "totalCash") if usd_ok else None,
+        "total_debt": _yraw(fd, "totalDebt") if usd_ok else None,
+        "debt_to_equity": rnd(_yraw(fd, "debtToEquity"), 2) if usd_ok else None,
+        "beta": rnd(_yraw(sd, "beta") if _yraw(sd, "beta") is not None else _yraw(ks, "beta"), 2),
+        "forward_pe": rnd(_yraw(ks, "forwardPE"), 2),
+        "price_to_book": rnd(_yraw(ks, "priceToBook"), 2),
+        "source": "Yahoo Finance quoteSummary(assetProfile·financialData·defaultKeyStatistics)",
+    }
+
+
+def collect_us_company(ticker: str) -> Dict[str, Any]:
+    """미국 종목 1개의 SEC 공시·XBRL 재무 + Yahoo 컨센서스·기업개요."""
+    out: Dict[str, Any] = {"ticker": ticker, "cik": None, "entity_name": None,
+                           "filings": [], "financials": None, "consensus": None, "profile": None}
+    cik = sec_cik_map().get(ticker.upper())
+    if cik:
+        out["cik"] = cik
+        out["filings"] = sec_recent_filings(cik, 8)
+        facts = sec_json(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json", timeout=90)
+        if facts:
+            out["entity_name"] = facts.get("entityName")
+            out["financials"] = sec_financials(facts.get("facts") or {})
+        else:
+            warn(f"SEC XBRL companyfacts 수집 실패 {ticker}(CIK {cik})")
+    else:
+        warn(f"SEC CIK 를 찾지 못했습니다 {ticker} — 공시·재무 미수집")
+    qs = yahoo_quote_summary(ticker)
+    if not qs:
+        warn(f"Yahoo quoteSummary 수집 실패 {ticker} — 월가 목표주가·기업개요가 비게 됩니다.")
+    out["consensus"] = us_consensus(qs)
+    out["profile"] = us_profile(qs)
     return out
 
 
@@ -1686,17 +2299,25 @@ def earnings_summary(fin: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
             return None
         return round((cur_v / ref_v - 1) * 100, 2)
 
-    revenue_yoy = yoy(latest.get("revenue"), (ref or {}).get("revenue"))
-    op_yoy = yoy(latest.get("op_income"), (ref or {}).get("op_income"))
-    if not ref:
+    revenue_yoy = latest.get("revenue_yoy")
+    if revenue_yoy is None:
+        revenue_yoy = yoy(latest.get("revenue"), (ref or {}).get("revenue"))
+    op_yoy = latest.get("op_income_yoy")
+    if op_yoy is None:
+        op_yoy = yoy(latest.get("op_income"), (ref or {}).get("op_income"))
+    if not ref and revenue_yoy is None and op_yoy is None:
         basis = "전년 동기 자료 없음" if quarter else "비교 불가"
 
     # 분기 전년동기 값이 없을 때 참고할 수 있는 연간 YoY(다른 기간끼리 섞어 비교하지 않고 따로 둔다).
     annual_yoy = None
     if len(annual) >= 2:
         annual_yoy = {"label": str(annual[-1].get("label")),
-                      "revenue_yoy": yoy(annual[-1].get("revenue"), annual[-2].get("revenue")),
-                      "op_income_yoy": yoy(annual[-1].get("op_income"), annual[-2].get("op_income"))}
+                      "revenue_yoy": (annual[-1].get("revenue_yoy")
+                                      if annual[-1].get("revenue_yoy") is not None
+                                      else yoy(annual[-1].get("revenue"), annual[-2].get("revenue"))),
+                      "op_income_yoy": (annual[-1].get("op_income_yoy")
+                                        if annual[-1].get("op_income_yoy") is not None
+                                        else yoy(annual[-1].get("op_income"), annual[-2].get("op_income")))}
 
     return {
         "label": ("최근 분기 " + str(latest.get("label"))) if quarter else ("최근 연간 " + str(latest.get("label"))),
@@ -1704,7 +2325,7 @@ def earnings_summary(fin: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         "revenue": latest.get("revenue"), "op_income": latest.get("op_income"),
         "net_income": latest.get("net_income"), "op_margin": latest.get("op_margin"),
         "revenue_yoy": revenue_yoy, "op_income_yoy": op_yoy,
-        "yoy_basis": basis, "yoy_available": bool(ref),
+        "yoy_basis": basis, "yoy_available": bool(ref) or revenue_yoy is not None or op_yoy is not None,
         "annual_yoy": annual_yoy,
         "unit": fin.get("unit") or "억원",
     }
@@ -2854,7 +3475,8 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 PRE: Dict[str, Dict[str, Any]] = {"charts": {}, "chart_alt": {}, "naver": {}, "finance": {},
                                  "disclosure": {}, "dart": {},
-                                 "etf": {}}   # etf: 국내 ETF 목록(code→행)
+                                 "etf": {},           # etf: 국내 ETF 목록(code→행)
+                                 "us_company": {}}    # us_company: 미국 종목 SEC 공시·재무·컨센서스
 
 
 def prefetch_all() -> None:
@@ -2905,8 +3527,15 @@ def prefetch_all() -> None:
             PRE["finance"][code] = pair
         for code, pair in ex.map(misc_job, UNIVERSE):
             PRE["disclosure"][code], PRE["dart"][code] = pair
+    # 미국 기업분석은 Yahoo 호출 한도(429)를 피하려고 병렬 풀 밖에서 순차·간격을 두고 수집한다.
+    for spec in (s for s in UNIVERSE if s["market"] == "US" and not is_etf(s)):
+        uc = collect_us_company(spec["code"])
+        if uc:
+            PRE["us_company"][spec["code"]] = uc
+        time.sleep(0.35)
     log(f"사전 병렬 수집 완료 — 일봉 {len(PRE['charts'])} · 국내시세 {len(PRE['naver'])} · "
-        f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))}")
+        f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))} · "
+        f"미국 기업 {sum(1 for v in PRE['us_company'].values() if v.get('financials'))}개사")
 
 
 def _apply_etf_quote(row: Dict[str, Any], spec: Dict[str, Any],
@@ -3088,6 +3717,40 @@ def collect_stocks() -> List[Dict[str, Any]]:
                     row["close_source_note"] = (
                         f"Yahoo quote {q['regularMarketPrice']} / chart {row['close']} — 원천 간 차이"
                     )
+            # 미국 종목 기업분석 기반 값: 월가 목표주가·투자의견·실적 요약을 종목 행에도 채운다.
+            # (보유종목·실적 보드와 종목 발굴의 '목표가 여력' 필터가 같은 값을 쓰게 한다)
+            uc = PRE["us_company"].get(spec["code"]) or {}
+            cons = uc.get("consensus")
+            if cons:
+                con = {k: cons.get(k) for k in ("target", "target_high", "target_low", "target_median",
+                                                "opinion", "opinion_mean_raw", "opinion_key",
+                                                "opinion_label", "analysts", "counts", "source")}
+                row["consensus"] = con
+                row["target_price"] = con.get("target")
+                row["opinion"] = con.get("opinion")
+                row["opinion_label"] = con.get("opinion_label")
+                row["analyst_count"] = con.get("analysts")
+                if con.get("target") and row.get("close"):
+                    row["upside_pct"] = rnd((con["target"] / row["close"] - 1) * 100, 2)
+            ear = earnings_summary(uc.get("financials"))
+            if ear:
+                row["recent_revenue"] = ear.get("revenue")
+                row["recent_op_income"] = ear.get("op_income")
+                row["op_margin"] = ear.get("op_margin")
+                row["yoy_revenue"] = ear.get("revenue_yoy")
+                row["yoy_op_income"] = ear.get("op_income_yoy")
+                row["earnings_label"] = ear.get("label")
+                row["earnings_unit"] = ear.get("unit") or "USD"
+                row["financials_basis"] = "SEC XBRL"
+            prof = uc.get("profile") or {}
+            if prof:
+                row["roe"] = prof.get("roe")
+                row["revenue_growth"] = prof.get("revenue_growth")
+                row["profit_margin"] = prof.get("profit_margin")
+                row["debt_to_equity"] = prof.get("debt_to_equity")
+                row["beta"] = prof.get("beta")
+            row["aliases"] = list(US_ALIAS.get(spec["code"]) or [])
+            row["sec_cik"] = uc.get("cik")
 
         # 3) 스크리너 태그
         row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
@@ -3322,25 +3985,48 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
                     rep["biz_no_note"] = "DART OpenAPI 기업개황 기준 (" + prof["사업자등록번호"] + ")"
                 log(f"DART OpenAPI {rep['name']} 프로필 {'O' if prof else 'X'} / 공시 {len(discs)}건")
         fin_annual, fin_quarter = PRE["finance"].get(code, (None, None))
-        if fin_annual:
-            act = [p for p in fin_annual["periods"] if not p["consensus"]]
-            rep["financials"] = {"annual": act[-3:], "quarter": (fin_quarter or {}).get("periods", [])[-2:],
-                                 "unit": "억원", "currency": "KRW"}
-            roe_vals = [p.get("roe") for p in act if p.get("roe") is not None]
-            if roe_vals:
-                rep["roe"] = roe_vals[-1]
-        else:
-            rep["financials"] = None
-            if kr:
+        if kr:
+            if fin_annual:
+                act = [p for p in fin_annual["periods"] if not p["consensus"]]
+                rep["financials"] = {"annual": act[-3:], "quarter": (fin_quarter or {}).get("periods", [])[-2:],
+                                     "unit": "억원", "currency": "KRW"}
+                roe_vals = [p.get("roe") for p in act if p.get("roe") is not None]
+                if roe_vals:
+                    rep["roe"] = roe_vals[-1]
+            else:
+                rep["financials"] = None
                 warn(f"기업실적 수집 실패 {s.get('name')}({code})")
+        else:
+            # 미국 종목: SEC EDGAR 공시·XBRL 재무 + Yahoo 월가 목표주가·기업개요
+            uc = PRE["us_company"].get(code) or {}
+            rep["financials"] = uc.get("financials")
+            rep["cik"] = uc.get("cik")
+            rep["sec_entity_name"] = uc.get("entity_name")
+            rep["profile"] = uc.get("profile")
+            rep["aliases"] = list(US_ALIAS.get(code) or [])
+            rep["bio_ko"] = US_BIO_KO.get(code)
+            if uc.get("cik"):
+                rep["links"]["sec"] = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK="
+                                         f"{int(uc['cik']):010d}&type=10-K")
+                rep["links"]["sec_all"] = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK="
+                                            f"{int(uc['cik']):010d}&type=&dateb=&owner=include&count=40")
+            if not rep["financials"]:
+                warn(f"미국 기업 재무(SEC XBRL) 미수집 {s.get('name')}({code})")
+            if isinstance(rep["financials"], dict):
+                act = rep["financials"].get("annual") or rep["financials"].get("quarter") or []
+                roe_vals = [p.get("roe") for p in act if p.get("roe") is not None]
+                if roe_vals:
+                    rep["roe"] = roe_vals[-1]
+            if (rep.get("profile") or {}).get("roe") is not None and rep.get("roe") is None:
+                rep["roe"] = rep["profile"]["roe"]
         # 실적 모니터링 보드용 요약(최근 분기/연간 + 전년 대비)
         rep["earnings"] = earnings_summary(rep.get("financials"))
-        rep["consensus"] = s.get("consensus")
+        rep["consensus"] = s.get("consensus") or (PRE["us_company"].get(code) or {}).get("consensus")
         rep["precision_verdict"] = (s.get("precision") or {}).get("verdict")
         if kr:
             rep["disclosures"] = PRE["disclosure"].get(code, [])
         else:
-            rep["disclosures"] = []
+            rep["disclosures"] = (PRE["us_company"].get(code) or {}).get("filings") or []
         rep["tech"] = {
             "verdict": (s.get("advice") or {}).get("verdict"),
             "score": (s.get("advice") or {}).get("score"),
@@ -3357,11 +4043,14 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         "count": len(reports),
         "reports": reports,
         "sources": [
-            {"name": "네이버 증권 기업실적(annual/quarter)", "use": "매출·영업이익·순이익·ROE(억원)"},
-            {"name": "네이버 증권 공시 목록", "use": "최근 공시 5건"},
+            {"name": "네이버 증권 기업실적(annual/quarter)", "use": "국내 종목 매출·영업이익·순이익·ROE(억원)"},
+            {"name": "네이버 증권 공시 목록", "use": "국내 종목 최근 공시 5건"},
             {"name": "금융감독원 DART 공개 페이지", "use": "기업개황의 사업자등록번호·DART 고유번호"},
             {"name": "DART OpenAPI(인증키 입력 시)", "use": "기업개황·최근 공시 원문(선택)"},
-            {"name": "네이버 증권·DART 전자공시", "use": "원문 바로가기 링크"},
+            {"name": "SEC EDGAR submissions API", "use": "미국 종목 10-K·10-Q·8-K·20-F·6-K 공시 목록과 원문 URL"},
+            {"name": "SEC EDGAR XBRL companyfacts API", "use": "미국 종목 연간·분기 매출·영업이익·순이익·자본·부채(공시 태그값)"},
+            {"name": "Yahoo Finance quoteSummary", "use": "월가 목표주가·투자의견·애널리스트 수·기업개요·ROE·성장률"},
+            {"name": "네이버 증권·DART·SEC EDGAR", "use": "원문 바로가기 링크"},
         ],
         "limits": [
             "상세 리포트는 코스피·코스닥 32개 + 미국 14개사만 수록하며, 나머지 상장사는 "
@@ -3369,9 +4058,13 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             "사업자등록번호는 DART 기업개황 팝업에서 종목코드가 일치하는 기업만 채택하고, 확인되지 않으면 비웁니다.",
             "DART OpenAPI(기업개황·공시 원문)는 사용자가 인증키를 넣었을 때만 수집합니다(키가 없으면 미수집).",
             "사업자번호로 검색할 때는 DART 공시통합검색(사업자등록번호 검색) 링크를 안내합니다.",
-            "재무제표는 네이버 증권이 제공하는 최근 확정 연간·분기 값이며, 추정(컨센서스) 기간은 제외했습니다.",
-            "미국 기업의 재무제표는 네이버 해외주식 페이지에 동일 항목이 없을 수 있어 비어 있을 수 있습니다.",
-            "공시 목록은 KOSCOM 제공 네이버 증권 데이터로, 실시간 DART 원문과 지연이 있을 수 있습니다.",
+            "국내 재무제표는 네이버 증권이 제공하는 최근 확정 연간·분기 값이며, 추정(컨센서스) 기간은 제외했습니다.",
+            "미국 종목 재무는 SEC XBRL(10-K·10-Q·20-F)에 공시된 태그값만 씁니다. 은행(JPM)처럼 영업이익을 "
+            "공시하지 않는 기업과 외국기업(TSM)의 분기 실적은 비어 있을 수 있습니다(추정하지 않음).",
+            "미국 종목의 회계연도는 12월 결산이 아닐 수 있어 실적 표의 라벨은 회계연도 기말(YYYY.MM)입니다.",
+            "월가 목표주가·투자의견은 Yahoo Finance quoteSummary 값으로, 증권사별 산정 기준·갱신 시점이 달라 "
+            "실제 컨센서스와 차이가 있을 수 있습니다. 투자의견은 5점 척도로 환산해 표시합니다.",
+            "공시 목록은 KOSCOM 제공 네이버 증권 데이터와 SEC EDGAR 제출 목록 기준이며, 실시간 원문과 지연이 있을 수 있습니다.",
         ],
     }
 
@@ -3479,6 +4172,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "sources": [
                 {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표·주요 환율"},
                 {"name": "Yahoo Finance quote/v7 API", "use": "미국 종목 PER/PBR/배당수익률/시총"},
+                {"name": "Yahoo Finance quoteSummary/v10 API", "use": "미국 종목 월가 목표주가·투자의견·애널리스트 수·기업개요·성장률"},
+                {"name": "SEC EDGAR 공개 API", "use": "미국 종목 10-K·10-Q·8-K·20-F·6-K 공시 목록·원문 URL·XBRL 재무(companyfacts)"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
                 {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
                 {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},

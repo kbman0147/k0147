@@ -490,6 +490,83 @@ out.newfeat.candles = {};
   out.newfeat.candles[ix.key] = (h >= o && h >= cl && l <= o && l <= cl && h > l) ? 'ok' : 'flat';
 });
 
+// ---- 미국 종목 기업분석(SEC 공시·목표주가·실적) · 실적 보드 ----
+out.us = {};
+try {
+  function runCompanySearch(v) {
+    var q = __els['#companyQuery'], b = __els['#companySearchBtn'];
+    if (q) q.value = v;
+    if (b && b._h && b._h.click) b._h.click();
+    return (__els['#companyBody'] || {})._html || '';
+  }
+  var nv = runCompanySearch('NVDA');
+  out.us.nvda = {
+    len: nv.length,
+    summary: nv.indexOf('한눈에 보는 기업분석 요약') >= 0,
+    consensus: nv.indexOf('월가 애널리스트 컨센서스') >= 0,
+    fin: nv.indexOf('연간·분기 실적') >= 0,
+    sec: nv.indexOf('SEC EDGAR 공식 공시') >= 0,
+    secLink: nv.indexOf('sec.gov/Archives/edgar') >= 0,
+    points: nv.indexOf('투자 포인트') >= 0 && nv.indexOf('리스크') >= 0,
+    target: nv.indexOf('평균 목표주가') >= 0,
+    upside: nv.indexOf('상승여력') >= 0,
+    usd: nv.indexOf('$') >= 0,
+    bad: nv.indexOf('undefined') >= 0 || nv.indexOf('NaN') >= 0
+  };
+  var alias = runCompanySearch('엔비디아');
+  out.us.alias = { nvda: alias.indexOf('NVIDIA') >= 0, summary: alias.indexOf('한눈에 보는 기업분석 요약') >= 0 };
+  var tsla = runCompanySearch('테슬라');
+  out.us.tsla = { name: tsla.indexOf('Tesla') >= 0, sec: tsla.indexOf('SEC EDGAR 공식 공시') >= 0 };
+  var qi = __els['#companyQuery'];
+  if (qi && qi._h && qi._h.input) { qi.value = '엔비'; qi._h.input(); }
+  var sug = (__els['#companySuggest'] || {})._html || '';
+  out.us.suggest = { hasNvda: sug.indexOf('data-suggest="NVDA"') >= 0, html: sug.slice(0, 160) };
+} catch (e) { out.errors.push('us company: ' + (e && e.stack ? e.stack : e)); }
+
+// 실적 모니터링 보드에 미국 종목(★NVDA)을 넣어 SEC 재무·목표주가가 보이는지 확인
+try {
+  var pfTab4 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTab4 && pfTab4._h && pfTab4._h.click) pfTab4._h.click();
+  var star = parseEls('[data-fav]', __els['#screenBody']._html).filter(function (b) {
+    return b.getAttribute('data-fav') === 'NVDA';
+  })[0];
+  if (star && star._h && star._h.click) star._h.click();
+  if (pfTab4 && pfTab4._h && pfTab4._h.click) pfTab4._h.click();
+  var ph = (__els['#portfolioBody'] || {})._html || '';
+  var rowMatch = ph.match(/<tr><td class="name-cell" data-earn="NVDA"[\s\S]*?<\/tr>/);
+  var row = rowMatch ? rowMatch[0] : '';
+  out.us.board = {
+    row: !!row, usd: row.indexOf('USD') >= 0, dollar: row.indexOf('$') >= 0,
+    noEok: row.indexOf('억') < 0, targetCell: row.indexOf('$') >= 0,
+    snippet: row.slice(0, 420)
+  };
+  var back = star && parseEls('[data-fav]', __els['#screenBody']._html).filter(function (b) {
+    return b.getAttribute('data-fav') === 'NVDA';
+  })[0];
+  if (back && back._h && back._h.click) back._h.click();
+} catch (e) { out.errors.push('us board: ' + (e && e.stack ? e.stack : e)); }
+
+// 종목 발굴 '목표가 여력 15%+' 필터에 미국 종목이 포함되는지
+try {
+  var scTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (scTab && scTab._h && scTab._h.click) scTab._h.click();
+  var upChip = parseEls('[data-tag]', __els['#screenBody']._html).filter(function (c) {
+    return c.getAttribute('data-tag') === 'upside';
+  })[0];
+  if (upChip && upChip._h && upChip._h.click) upChip._h.click();
+  var sh = __els['#screenBody']._html || '';
+  out.us.screen = {
+    on: sh.indexOf('class="chip on" data-tag="upside"') >= 0,
+    rows: (sh.match(/<tr[ >]/g) || []).length,
+    hasNVDA: sh.indexOf('NVDA') >= 0,
+    usNames: ['NVDA', 'AVGO', 'GOOGL', 'META', 'AMD', 'TSM', 'MU', 'NFLX'].filter(function (n) { return sh.indexOf(n) >= 0; })
+  };
+  var upChip2 = parseEls('[data-tag]', sh).filter(function (c) {
+    return c.getAttribute('data-tag') === 'upside';
+  })[0];
+  if (upChip2 && upChip2._h && upChip2._h.click) upChip2._h.click();
+} catch (e) { out.errors.push('us screen: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 """
@@ -588,6 +665,52 @@ fetch = function(){ return {
     comp = (res.get("company") or {})
     by_name = comp.get("byName") or ""
     by_biz = comp.get("byBizUnknown") or ""
+    # ---- 미국 종목 기업분석(SEC 공시·XBRL 재무·월가 목표주가) 데이터 검증 ----
+    mdata = json.loads(DATA)
+    comps = json.loads(COMPANIES)
+    us_stocks = [s for s in (mdata.get("stocks") or [])
+                 if s.get("market") == "US" and (s.get("asset_type") or "STOCK") == "STOCK"]
+    us_reports = [c for c in (comps.get("reports") or []) if c.get("market") == "US"]
+    need_fields = ["target_price", "upside_pct", "opinion", "op_margin", "yoy_revenue",
+                   "recent_revenue", "recent_op_income"]
+    field_miss = {}
+    us_rep_by_code = {c.get("code"): c for c in us_reports}
+    for s in us_stocks:
+        need = list(need_fields)
+        ann = (((us_rep_by_code.get(s.get("code")) or {}).get("financials") or {}).get("annual") or [])
+        # 은행처럼 영업이익을 공시하지 않는 기업(연간 영업이익이 전부 —)은 영업이익 항목을 제외한다.
+        if ann and all(p.get("op_income") is None for p in ann):
+            need = [k for k in need if k not in ("op_margin", "recent_op_income")]
+        miss = [k for k in need if s.get(k) is None]
+        if miss:
+            field_miss[s.get("code")] = miss
+    us_js = (res.get("us") or {})
+    nvda_js = us_js.get("nvda") or {}
+    board_js = us_js.get("board") or {}
+    checks += [
+        ("미국 주식 14종목 수록", len(us_stocks) == 14),
+        ("미국 종목 목표가·실적 필드", not field_miss),
+        ("미국 기업리포트 14개사", len(us_reports) == 14),
+        ("미국 기업리포트 SEC 재무 3기 이상", all(
+            len(((c.get("financials") or {}).get("annual") or [])) >= 3 for c in us_reports)),
+        ("미국 기업리포트 목표주가·SEC 공시 5건 이상", all(
+            bool((c.get("consensus") or {}).get("target")) and len(c.get("disclosures") or []) >= 5
+            for c in us_reports)),
+        ("미국 기업분석 5개 섹션(요약·컨센서스·실적·공시·포인트)", all(
+            nvda_js.get(k) for k in ("summary", "consensus", "fin", "sec", "points"))),
+        ("월가 목표주가·상승여력 표시", bool(nvda_js.get("target")) and bool(nvda_js.get("upside"))),
+        ("SEC 공시 원문 링크", bool(nvda_js.get("secLink"))),
+        ("미국 종목 한글 별칭 검색(엔비디아)", bool((us_js.get("alias") or {}).get("nvda"))
+            and bool((us_js.get("alias") or {}).get("summary"))),
+        ("미국 종목 검색 추천(NVDA)", bool((us_js.get("suggest") or {}).get("hasNvda"))),
+        ("미국 종목 실적 보드 달러 표기", bool(board_js.get("row")) and bool(board_js.get("dollar"))
+            and bool(board_js.get("usd")) and bool(board_js.get("noEok"))),
+        ("미국 리포트 undefined/NaN 없음", not nvda_js.get("bad")),
+        ("미국 종목 목표가 여력 필터", bool((us_js.get("screen") or {}).get("hasNVDA"))
+            and (us_js.get("screen") or {}).get("rows", 0) > 0),
+    ]
+    if field_miss:
+        print("  !! 미국 종목 필드 누락:", field_miss)
     checks += [
         ("차트 분석 핵심 5가지", res["afterTabs"]["chart"].count('class="tech-card ') == 5),
         ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
@@ -719,6 +842,8 @@ fetch = function(){ return {
     # 샘플 HTML 일부 출력
     print("\n== 기업분석 렌더 ==")
     print("  리포트 길이:", len(by_name), "바이트 · 미수록 안내 길이:", len(by_biz), "바이트")
+    print("  미국 NVDA 리포트:", json.dumps(nvda_js, ensure_ascii=False))
+    print("  미국 NVDA 실적 보드:", json.dumps({k: v for k, v in board_js.items() if k != "snippet"}, ensure_ascii=False))
 
     print("\n== 샘플 (지수 카드 1개) ==")
     m = re.search(r"<article.*?</article>", res["html"]["#indexGrid"], re.S)

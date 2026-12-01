@@ -3304,9 +3304,14 @@
       var per = (s && s.per !== undefined) ? s.per : (c ? c.per : null);
       var pbr = (s && s.pbr !== undefined) ? s.pbr : (c ? c.pbr : null);
       var con = (s && s.consensus) || (c && c.consensus) || null;
-      var cur = (s && s.market === 'US') ? 'USD' : 'KRW';
+      var usRow = (s && s.market === 'US') || (c && c.market === 'US');
+      var cur = usRow ? 'USD' : 'KRW';
       var cell = function (v, digits, suffix) {
         return v === null || v === undefined ? '—' : fmt(v, digits === undefined ? 0 : digits) + (suffix || '');
+      };
+      var moneyCell = function (v) {
+        if (v === null || v === undefined) return '—';
+        return usRow ? usdBig(v) : fmt(v, 0) + '억';
       };
       var yoyCell = function (v, fallback) {
         if (v !== null && v !== undefined) return pct(v, 1);
@@ -3321,10 +3326,10 @@
       }
       return '<tr>' +
         '<td class="name-cell" data-earn="' + code + '">' + name + '<small>' + code +
-          (s ? '' : ' · 시세 미수록') + '</small></td>' +
+          (usRow ? ' · USD' : '') + (s ? '' : ' · 시세 미수록') + '</small></td>' +
         '<td class="perf-cell">' + perfCell + '</td>' +
-        '<td class="num">' + (e ? cell(e.revenue, 0, '억') : '—') + '</td>' +
-        '<td class="num">' + (e ? cell(e.op_income, 0, '억') : '—') + '</td>' +
+        '<td class="num">' + (e ? moneyCell(e.revenue) : '—') + '</td>' +
+        '<td class="num">' + (e ? moneyCell(e.op_income) : '—') + '</td>' +
         '<td class="num">' + (e ? cell(e.op_margin, 1, '%') : '—') + '</td>' +
         '<td class="num ' + (e ? cls(e.revenue_yoy) : '') + '">' + (e ? yoyCell(e.revenue_yoy, ay ? ay.revenue_yoy : null) : '—') + '</td>' +
         '<td class="num ' + (e ? cls(e.op_income_yoy) : '') + '">' + (e ? yoyCell(e.op_income_yoy, ay ? ay.op_income_yoy : null) : '—') + '</td>' +
@@ -3339,8 +3344,9 @@
       '<div class="table-wrap"><table class="pf-table earnings"><thead><tr>' +
         '<th>종목</th><th>최근 실적</th><th>매출액</th><th>영업이익</th><th>영업이익률</th><th>매출 YoY</th><th>영업이익 YoY</th><th>PER</th><th>PBR</th><th>목표주가</th><th>투자의견</th><th></th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      '<div class="hint">재무는 네이버 증권 기업실적(확정 연간·분기) 기준입니다. 전년 동기 값이 없으면 전년 연간 기준(YoY에 표기)으로 비교하고, ' +
-        '값이 없는 항목은 추정하지 않고 —로 둡니다. 미국 종목은 재무·목표주가가 제공되지 않아 —로 표시됩니다. ' +
+      '<div class="hint">국내 재무는 네이버 증권 기업실적(확정 연간·분기), 미국 재무는 SEC XBRL 공시값 기준입니다. ' +
+        '전년 동기 값이 없으면 전년 연간 기준(YoY에 표기)으로 비교하고, 값이 없는 항목은 추정하지 않고 —로 둡니다. ' +
+        '미국 종목은 월가 목표주가(Yahoo 컨센서스)를 함께 표시하며, 은행처럼 영업이익을 공시하지 않는 기업은 영업이익이 —입니다. ' +
         'ETF는 기업 실적이 없어 실적 칸에 <b>ETF (실적 해당 없음)</b>으로 표시합니다.</div></div>';
   }
 
@@ -3569,7 +3575,40 @@
     }
     var exact = list.filter(function (c) { return c.name === s; })[0];
     if (exact) return exact;
+    var up = s.toUpperCase();
+    var byAlias = list.filter(function (c) {
+      return (c.aliases || []).some(function (a) {
+        return String(a).toUpperCase().replace(/\s+/g, '').indexOf(up.replace(/\s+/g, '')) >= 0;
+      });
+    })[0];
+    if (byAlias) return byAlias;
     return list.filter(function (c) { return String(c.name).toLowerCase().indexOf(s.toLowerCase()) >= 0; })[0] || null;
+  }
+
+  /* 기업 검색 추천: 상세 리포트 종목(한글 별칭 포함) + 전 상장사 색인을 함께 찾는다. */
+  function searchSuggest(q) {
+    var s = String(q || '').trim();
+    if (!s) return [];
+    var up = s.toUpperCase().replace(/\s+/g, '');
+    var out = [], seen = {};
+    companyList().forEach(function (c) {
+      if (out.length >= 4) return;
+      var hit = String(c.code).toUpperCase().indexOf(up) === 0 ||
+        String(c.name).toUpperCase().replace(/\s+/g, '').indexOf(up) === 0 ||
+        (c.aliases || []).some(function (a) { return String(a).toUpperCase().replace(/\s+/g, '').indexOf(up) >= 0; });
+      if (hit) {
+        out.push({ code: c.code, name: c.name, market: c.market === 'US' ? '미국' : (c.krx || '국내'), us: c.market === 'US' });
+        seen[c.code] = 1;
+      }
+    });
+    krxItems().forEach(function (c) {
+      if (out.length >= 8 || seen[c.code]) return;
+      if (c.name.indexOf(s) === 0 || String(c.code).indexOf(s) === 0 || c.name.indexOf(s) >= 0) {
+        out.push({ code: c.code, name: c.name, market: c.market });
+        seen[c.code] = 1;
+      }
+    });
+    return out;
   }
 
   function finTable(rows) {
@@ -3603,7 +3642,306 @@
       '</div></div>';
   }
 
+  /* ---------------------------------------------------------------- 미국 기업분석(SEC·목표주가) */
+  function usdBig(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    var s = v < 0 ? '-' : '', a = Math.abs(v);
+    if (a >= 1e12) return s + '$' + (a / 1e12).toFixed(2) + 'T';
+    if (a >= 1e9) return s + '$' + (a / 1e9).toFixed(1) + 'B';
+    if (a >= 1e6) return s + '$' + (a / 1e6).toFixed(0) + 'M';
+    return s + '$' + fmt(a, 0);
+  }
+  function usdPrice(v) { return v === null || v === undefined ? '—' : '$' + fmt(v, v >= 1000 ? 0 : 2); }
+  function usBadge(tone, text) { return '<span class="badge sig-' + tone + '">' + text + '</span>'; }
+
+  function usFinTable(rows) {
+    if (!rows || !rows.length) return '<div class="hint">재무제표 데이터가 없습니다(SEC XBRL 미수집).</div>';
+    var head = '<tr><th>구분</th>' + rows.map(function (p) { return '<th>' + p.label + '</th>'; }).join('') + '</tr>';
+    function row(label, key, fn) {
+      return '<tr><td>' + label + '</td>' + rows.map(function (p) {
+        var v = p[key];
+        return '<td class="num">' + (v === null || v === undefined ? '—' : fn(v)) + '</td>';
+      }).join('') + '</tr>';
+    }
+    return '<div class="table-wrap"><table class="fin-table"><thead>' + head + '</thead><tbody>' +
+      row('매출액', 'revenue', usdBig) + row('영업이익', 'op_income', usdBig) +
+      row('순이익', 'net_income', usdBig) +
+      row('영업이익률', 'op_margin', function (v) { return fmt(v, 1) + '%'; }) +
+      row('매출 YoY', 'revenue_yoy', function (v) { return pct(v, 1); }) +
+      '</tbody></table></div>' +
+      '<div class="hint">단위: 미국 달러(USD) · B=10억 달러·M=100만 달러 · 라벨은 회계연도 기말(YYYY.MM)</div>';
+  }
+
+  function usConsensusHtml(c, price, upside) {
+    var con = c.consensus || {};
+    var cnt = con.counts || {};
+    var total = 0;
+    ['strongBuy', 'buy', 'hold', 'sell', 'strongSell'].forEach(function (k) { total += (cnt[k] || 0); });
+    var segs = [
+      ['strongBuy', '강력매수', 'sc-sb'], ['buy', '매수', 'sc-b'], ['hold', '중립', 'sc-h'],
+      ['sell', '축소', 'sc-s'], ['strongSell', '매도', 'sc-ss']
+    ].filter(function (s) { return (cnt[s[0]] || 0) > 0; });
+    var bar = (total && segs.length) ? '<div class="cons-bar" title="최근 1개월 애널리스트 투자의견 분포">' +
+      segs.map(function (s) {
+        var n = cnt[s[0]] || 0, w = (n / total * 100);
+        return '<span class="cons-seg ' + s[2] + '" style="width:' + w.toFixed(2) + '%" title="' + s[1] + ' ' + n + '명"></span>';
+      }).join('') + '</div><div class="cons-legend hint">' +
+      segs.map(function (s) { return s[1] + ' ' + (cnt[s[0]] || 0); }).join(' · ') + '</div>' : '';
+
+    if (!con.target) {
+      return '<div class="hint">월가 목표주가·투자의견을 수집하지 못했습니다(Yahoo Finance 응답 없음).</div>';
+    }
+    return '<div class="kv-grid">' +
+        '<div><span>평균 목표주가</span><b>' + usdPrice(con.target) + '</b></div>' +
+        '<div><span>최고 목표주가</span><b>' + usdPrice(con.target_high) + '</b></div>' +
+        '<div><span>최저 목표주가</span><b>' + usdPrice(con.target_low) + '</b></div>' +
+        '<div><span>상승여력</span><b class="' + cls(upside) + '">' + pct(upside, 1) + '</b></div>' +
+        '<div><span>투자의견</span><b>' + (con.opinion_label || '—') +
+          (con.opinion ? ' <small class="hint">' + fmt(con.opinion, 2) + '/5</small>' : '') + '</b></div>' +
+        '<div><span>애널리스트</span><b>' + (con.analysts ? con.analysts + '명' : '—') + '</b></div>' +
+      '</div>' + bar +
+      '<div class="hint" style="margin-top:8px">현재가 ' + usdPrice(price) + ' 대비 평균 목표주가 기준입니다. ' +
+        'Yahoo Finance가 제공하는 증권사 컨센서스로, 의견은 5점 척도(5에 가까울수록 매수)로 환산했습니다.</div>';
+  }
+
+  function usFilingsHtml(c) {
+    var list = c.disclosures || [];
+    if (!list.length) {
+      return '<div class="hint">SEC 공시 목록을 수집하지 못했습니다. 아래 SEC EDGAR 링크에서 직접 확인하세요.</div>';
+    }
+    return '<ul class="disc-list sec-list">' + list.map(function (d) {
+      var form = String(d.form || '');
+      var cls2 = 'form-' + form.toLowerCase().replace(/[^a-z0-9]/g, '');
+      return '<li><span class="badge ' + cls2 + '">' + form + '</span>' +
+        '<span class="d-date">' + String(d.filed || '').slice(0, 10) + '</span>' +
+        '<span class="d-title"><a href="' + (d.url || '#') + '" target="_blank" rel="noopener">' +
+        (d.title || d.form_label || form) + '</a>' +
+        (d.report_date ? ' <small class="hint">기준일 ' + d.report_date + '</small>' : '') + '</span></li>';
+    }).join('') + '</ul>' +
+      '<div class="hint">SEC EDGAR 원문으로 바로 연결됩니다. 8-K는 수시공시(실적 발표·경영진 변동 등), ' +
+      '20-F·6-K는 외국기업(TSM 등)이 제출하는 공시입니다.</div>';
+  }
+
+  function usInsights(c, price, upside) {
+    var con = c.consensus || {}, prof = c.profile || {}, e = c.earnings || {};
+    var pts = [], risks = [];
+    if (con.analysts && con.counts) {
+      var buy = (con.counts.strongBuy || 0) + (con.counts.buy || 0);
+      var pctBuy = con.analysts ? buy / con.analysts * 100 : null;
+      if (pctBuy !== null && pctBuy >= 60) {
+        pts.push('애널리스트 ' + con.analysts + '명 중 ' + buy + '명(' + fmt(pctBuy, 0) + '%)이 매수 의견입니다.');
+      } else if (pctBuy !== null && pctBuy < 40) {
+        risks.push('매수 의견이 ' + fmt(pctBuy, 0) + '%로 낮아 월가 시각이 갈리는 구간입니다.');
+      }
+      var hold = (con.counts.hold || 0);
+      if (hold >= 5 && con.analysts && hold / con.analysts >= 0.3) {
+        risks.push('중립 의견이 ' + hold + '명(' + fmt(hold / con.analysts * 100, 0) + '%)으로, 단기 재료 소화 국면일 수 있습니다.');
+      }
+    }
+    if (upside !== null && upside !== undefined) {
+      if (upside >= 15) pts.push('평균 목표주가까지 ' + pct(upside, 1) + ' 여력이 있습니다.');
+      else if (upside < 5) risks.push('현재가가 평균 목표주가에 근접(' + pct(upside, 1) + ')해 추가 상승 여력이 크지 않습니다.');
+    }
+    if (e.revenue_yoy !== null && e.revenue_yoy !== undefined) {
+      if (e.revenue_yoy >= 10) pts.push('최근 실적 매출이 전년 동기 대비 ' + pct(e.revenue_yoy, 1) + ' 늘었습니다.');
+      else if (e.revenue_yoy < 0) risks.push('최근 실적 매출이 전년 동기 대비 ' + pct(e.revenue_yoy, 1) + ' 줄었습니다.');
+    }
+    if (e.op_margin !== null && e.op_margin !== undefined) {
+      if (e.op_margin >= 20) pts.push('영업이익률 ' + fmt(e.op_margin, 1) + '%로 수익성이 높은 편입니다.');
+      else if (e.op_margin < 5) risks.push('영업이익률이 ' + fmt(e.op_margin, 1) + '%로 낮아 이익 여력이 얇습니다.');
+    }
+    if (c.roe !== null && c.roe !== undefined) {
+      if (c.roe >= 15) pts.push('ROE ' + fmt(c.roe, 1) + '%로 자본을 효율적으로 쓰고 있습니다.');
+      else if (c.roe < 0) risks.push('ROE가 ' + fmt(c.roe, 1) + '%로 자본을 잠식하고 있습니다.');
+    }
+    if (prof.total_cash !== null && prof.total_cash !== undefined &&
+        prof.total_debt !== null && prof.total_debt !== undefined &&
+        prof.sector !== 'Financial Services') {
+      if (prof.total_cash > prof.total_debt) {
+        pts.push('현금성 자산(' + usdBig(prof.total_cash) + ')이 총차입금(' + usdBig(prof.total_debt) + ')보다 많습니다.');
+      } else if (prof.total_debt > prof.total_cash * 2) {
+        risks.push('총차입금(' + usdBig(prof.total_debt) + ')이 현금성 자산의 2배를 넘습니다.');
+      }
+    }
+    if (c.per !== null && c.per !== undefined) {
+      if (c.per >= 40) risks.push('PER ' + fmt(c.per, 1) + '배로 이익 대비 주가 부담이 큽니다(성장 기대가 반영된 값).');
+      else if (c.per > 0 && c.per <= 10) pts.push('PER ' + fmt(c.per, 1) + '배로 이익 대비 주가가 낮은 편입니다.');
+    }
+    if (c.from_high52_pct !== null && c.from_high52_pct !== undefined) {
+      if (c.from_high52_pct <= -30) risks.push('52주 고점 대비 ' + pct(c.from_high52_pct, 1) + '로 하락 추세가 길어졌습니다.');
+    } else if (c.high52 && price) {
+      var fh = (price / c.high52 - 1) * 100;
+      if (fh <= -30) risks.push('52주 고점 대비 ' + pct(fh, 1) + '로 하락 추세가 길어졌습니다.');
+    }
+    if (prof.beta !== null && prof.beta !== undefined && prof.beta >= 1.6) {
+      risks.push('베타 ' + fmt(prof.beta, 2) + '로 시장보다 변동성이 큰 종목입니다.');
+    }
+    if (!pts.length) pts.push('수집된 수치에서 두드러진 강점 신호가 잡히지 않았습니다. 실적·가이던스 발표를 확인하세요.');
+    if (!risks.length) risks.push('수집된 수치에서 두드러진 위험 신호는 없습니다. 다만 지수·금리·환율 변화는 함께 봐야 합니다.');
+    function li(arr, cls3) {
+      return '<ul class="' + cls3 + '">' + arr.slice(0, 5).map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>';
+    }
+    return '<div class="insight-grid"><div><div class="block-title">투자 포인트</div>' + li(pts, 'insight-list good') + '</div>' +
+      '<div><div class="block-title">리스크</div>' + li(risks, 'insight-list risk') + '</div></div>' +
+      '<div class="hint" style="margin-top:8px">위 항목은 수집된 수치(목표주가·실적·재무비율·주가 위치)를 규칙으로 정리한 참고 요약이며, ' +
+      '투자 권유가 아닙니다.</div>';
+  }
+
+  function usSummaryHtml(c, price, upside) {
+    var con = c.consensus || {}, prof = c.profile || {}, fin = c.financials || {}, e = c.earnings || {};
+    var lines = [], badges = [];
+    var l1 = [];
+    if (con.target) l1.push('월가 평균 목표주가 ' + usdPrice(con.target) + '(현재가 대비 ' + pct(upside, 1) + ')');
+    if (con.opinion_label) l1.push('투자의견 ' + con.opinion_label + (con.analysts ? '·애널리스트 ' + con.analysts + '명' : ''));
+    if (c.per) l1.push('PER ' + fmt(c.per, 1) + '배');
+    if (l1.length) lines.push('<b>밸류에이션</b> — ' + l1.join(', ') + '.');
+    var l2 = [];
+    if (e.revenue !== null && e.revenue !== undefined) {
+      l2.push((e.period === 'quarter' ? '최근 분기' : '최근 연간') + ' 매출 ' + usdBig(e.revenue) +
+        (e.revenue_yoy !== null && e.revenue_yoy !== undefined ? '(전년 대비 ' + pct(e.revenue_yoy, 1) + ')' : ''));
+    }
+    if (e.op_income !== null && e.op_income !== undefined) l2.push('영업이익 ' + usdBig(e.op_income));
+    if (e.op_margin !== null && e.op_margin !== undefined) l2.push('영업이익률 ' + fmt(e.op_margin, 1) + '%');
+    if (l2.length) lines.push('<b>성장·수익성</b> — ' + l2.join(', ') + '.');
+    var l3 = [];
+    if (c.roe !== null && c.roe !== undefined) l3.push('ROE ' + fmt(c.roe, 1) + '%');
+    if (fin.annual && fin.annual.length) {
+      var last = fin.annual[fin.annual.length - 1];
+      if (last.debt_ratio !== null && last.debt_ratio !== undefined) {
+        l3.push((prof.sector === 'Financial Services' ? '총부채/자본(예수금 포함) ' : '부채비율 ') +
+          fmt(last.debt_ratio, 1) + '%');
+      }
+    }
+    if (c.high52) l3.push('52주 고점 대비 ' + pct((price / c.high52 - 1) * 100, 1));
+    if (l3.length) lines.push('<b>재무 상태</b> — ' + l3.join(', ') + '.');
+
+    if (con.opinion_label) {
+      var tone = (con.opinion && con.opinion >= 3.5) ? 4 : (con.opinion && con.opinion < 2.5 ? 2 : 3);
+      badges.push(usBadge(tone, '월가 ' + con.opinion_label));
+    }
+    if (upside !== null && upside !== undefined) badges.push(usBadge(upside >= 15 ? 4 : (upside < 0 ? 2 : 3), '목표가 여력 ' + pct(upside, 0)));
+    if (e.revenue_yoy !== null && e.revenue_yoy !== undefined) badges.push(usBadge(e.revenue_yoy >= 10 ? 4 : (e.revenue_yoy < 0 ? 2 : 3), '매출 YoY ' + pct(e.revenue_yoy, 0)));
+    if (e.op_margin !== null && e.op_margin !== undefined) badges.push(usBadge(e.op_margin >= 20 ? 4 : 3, '영업이익률 ' + fmt(e.op_margin, 0) + '%'));
+    if (c.roe !== null && c.roe !== undefined) badges.push(usBadge(c.roe >= 15 ? 4 : 3, 'ROE ' + fmt(c.roe, 0) + '%'));
+    return '<div class="report-sec"><div class="block-title">한눈에 보는 기업분석 요약</div>' +
+      '<ul class="us-summary">' + lines.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' +
+      '<div class="badges">' + badges.join('') + '</div></div>';
+  }
+
+  function techSectionHtml(c, no) {
+    var tech = c.tech || {};
+    var tq = tech.techniques || {};
+    var lv = tech.levels || {};
+    var counts = tech.counts || {};
+    var cur = c.currency;
+    var rows = TECH_ORDER.map(function (k) {
+      var t = tq[k];
+      if (!t) return '';
+      return '<li>' + biasBadge(t.bias) + ' <b>' + (t.name || TECH_LABEL[k]) + '</b> ' + (t.state || '') + '</li>';
+    }).join('');
+    var boxes = [
+      ['entry1', '1차 매수(지지)', lv.entry1],
+      ['target1', '목표·차익 1차', lv.target1],
+      ['stop', '손절·리스크선', lv.stop]
+    ].filter(function (b) { return b[2]; }).map(function (b) {
+      return '<div class="level-box ' + b[0] + '"><span>' + b[1] + '</span><b>' +
+        fmtLevel(b[2].price, cur, false) + '</b><small>' + (b[2].label || '') + '</small></div>';
+    }).join('');
+    return '<div class="report-sec"><div class="block-title">' + no + ' 차트 5대 기법 기술적 요약</div>' +
+        '<div class="report-verdict"><span class="badge sig-' + (tech.verdict ? (counts.buy >= counts.sell ? 4 : 2) : 3) + '">' +
+          (tech.verdict || '—') + '</span>' +
+          '<span class="hint">매수 ' + (counts.buy || 0) + ' · 중립 ' + (counts.neutral || 0) + ' · 매도 ' + (counts.sell || 0) + '</span></div>' +
+        '<ul class="tech-brief">' + rows + '</ul>' +
+        '<div class="levels-grid">' + boxes + '</div>' +
+        '<div class="hint">지지·목표·손절 가격대는 일봉의 이동평균·볼린저밴드·일목균형표·스윙 고저점·ATR로 계산한 참고치입니다.</div>' +
+      '</div>';
+  }
+
+  function usCountryKo(name) {
+    var m = { 'United States': '미국', 'Taiwan': '대만', 'China': '중국', 'Japan': '일본', 'Korea': '한국',
+              'South Korea': '한국', 'Ireland': '아일랜드', 'Netherlands': '네덜란드', 'United Kingdom': '영국',
+              'Germany': '독일', 'Israel': '이스라엘', 'Singapore': '싱가포르', 'Canada': '캐나다' };
+    return m[name] || name || '—';
+  }
+
+  function usReportHtml(c) {
+    var prof = c.profile || {}, con = c.consensus || {}, fin = c.financials || {};
+    var tech = c.tech || {};
+    var links = c.links || {};
+    var live = null;
+    (STATE.data.stocks || []).forEach(function (s) { if (s.code === c.code) live = s; });
+    var price = (live && live.close !== null && live.close !== undefined) ? live.close : c.price;
+    var chgPct = (live && live.change_pct !== undefined) ? live.change_pct : c.change_pct;
+    var priceAsof = (live && live.asof) ? live.asof : c.asof;
+    var upside = (con.target && price) ? (con.target / price - 1) * 100 : null;
+    var liveNote = (live && c.price !== null && c.price !== undefined && price !== c.price)
+      ? ' · 리포트 수록 시세 ' + usdPrice(c.price) + ' (시세는 최신 수집값 우선)' : '';
+    var profRows = [
+      ['SEC CIK', c.cik || '—'],
+      ['업종', (c.sector || '—') + (prof.industry ? ' · ' + prof.industry : '')],
+      ['본사', ((prof.city ? prof.city + ', ' : '') + usCountryKo(prof.country))],
+      ['홈페이지', prof.website || '—'],
+      ['직원 수', prof.employees ? fmt(prof.employees, 0) + '명' : '—'],
+      ['시가총액', usdBig(c.market_cap)],
+      ['PER / PBR', fmt(c.per, 1) + '배 / ' + fmt(c.pbr, 1) + '배'],
+      ['배당수익률', c.div_yield !== null && c.div_yield !== undefined ? fmt(c.div_yield, 2) + '%' : '—']
+    ];
+    var kv = profRows.map(function (r) {
+      var v = String(r[1]);
+      if (r[0] === '홈페이지' && v !== '—') {
+        v = '<a href="' + v + '" target="_blank" rel="noopener">' + v.replace(/^https?:\/\//, '') + '</a>';
+      }
+      return '<div><span>' + r[0] + '</span><b>' + v + '</b></div>';
+    }).join('');
+    var notes = (fin.notes || []).map(function (n) { return '<div class="hint">· ' + n + '</div>'; }).join('');
+    return '<div class="report-card" id="reportCard">' +
+      '<div class="report-head">' +
+        '<div><h3>' + c.name + ' <small>' + c.code + '</small>' + starBtn(c.code, 'star-lg') + '</h3>' +
+        '<p class="hint">미국 상장 · ' + (c.sector || '업종 미분류') + ' · 기준 ' + fmtDateTime(priceAsof) + liveNote + '</p></div>' +
+        '<div class="report-price"><b>' + usdPrice(price) + '</b>' +
+        '<span class="chg ' + cls(chgPct) + '">' + pct(chgPct) + '</span></div>' +
+      '</div>' +
+
+      usSummaryHtml(c, price, upside) +
+
+      '<div class="report-sec"><div class="block-title">1. 기업 개요</div>' +
+        '<div class="hint us-bio">' + (c.bio_ko || '') + '</div>' +
+        '<div class="kv-grid" style="margin-top:8px">' + kv + '</div>' +
+        (prof.summary_en ? '<details class="us-bio-en"><summary>영문 사업 개요 원문(Yahoo Finance)</summary>' +
+          '<div class="hint">' + prof.summary_en + '</div></details>' : '') +
+        '<div class="hint">' + (c.biz_no_note || '') + ' · SEC 제출 법인명: ' + (c.sec_entity_name || '—') + '</div></div>' +
+
+      '<div class="report-sec"><div class="block-title">2. 월가 애널리스트 컨센서스</div>' +
+        usConsensusHtml(c, price, upside) + '</div>' +
+
+      '<div class="report-sec"><div class="block-title">3. 연간·분기 실적 (SEC 공시 기준)</div>' +
+        '<div class="block-title" style="margin-top:4px;font-size:13px">연간</div>' + usFinTable(fin.annual) +
+        '<div class="block-title" style="margin-top:12px;font-size:13px">분기</div>' +
+        (fin.quarter && fin.quarter.length ? usFinTable(fin.quarter)
+          : '<div class="hint">분기 실적은 SEC XBRL에서 확인되지 않아 비어 있습니다(10-Q·6-K 미수집).</div>') +
+        notes + '</div>' +
+
+      '<div class="report-sec"><div class="block-title">4. SEC EDGAR 공식 공시</div>' + usFilingsHtml(c) +
+        (links.sec_all ? '<div class="company-links small"><a href="' + links.sec_all + '" target="_blank" rel="noopener">SEC EDGAR에서 전체 공시 보기</a></div>' : '') +
+      '</div>' +
+
+      '<div class="report-sec"><div class="block-title">5. 투자 포인트 &amp; 리스크</div>' + usInsights(c, price, upside) + '</div>' +
+
+      techSectionHtml(c, '6.') +
+
+      '<div class="report-tools">' +
+        '<button id="printReport" class="btn-primary">인쇄 / PDF 저장</button>' +
+        (links.naver ? '<a href="' + links.naver + '" target="_blank" rel="noopener">네이버 해외주식</a>' : '') +
+        (links.sec ? '<a href="' + links.sec + '" target="_blank" rel="noopener">SEC EDGAR</a>' : '') +
+        (c.cik ? '<a href="https://data.sec.gov/submissions/CIK' + String(c.cik).padStart(10, '0') + '.json" target="_blank" rel="noopener">SEC 제출 이력(JSON)</a>' : '') +
+      '</div>' +
+      '<div class="advice-note">SEC 공시·재무와 Yahoo Finance 컨센서스, 수집 시세를 정리한 참고 자료입니다. ' +
+        '투자 자문·권유가 아니며 최종 투자 판단과 그 결과의 책임은 투자자 본인에게 있습니다.</div>' +
+      '</div>';
+  }
+
   function reportHtml(c) {
+    if (c.market === 'US') return usReportHtml(c);
     var isKR = c.market === 'KR';
     var f = c.financials || {};
     var tech = c.tech || {};
@@ -3681,14 +4019,7 @@
         dartLiveHtml(c) +
       '</div>' +
 
-      '<div class="report-sec"><div class="block-title">4. 차트 5대 기법 기술적 요약</div>' +
-        '<div class="report-verdict"><span class="badge sig-' + (tech.verdict ? (counts.buy >= counts.sell ? 4 : 2) : 3) + '">' +
-          (tech.verdict || '—') + '</span>' +
-          '<span class="hint">매수 ' + (counts.buy || 0) + ' · 중립 ' + (counts.neutral || 0) + ' · 매도 ' + (counts.sell || 0) + '</span></div>' +
-        '<ul class="tech-brief">' + techRows + '</ul>' +
-        '<div class="levels-grid">' + levelBoxes + '</div>' +
-        '<div class="hint">지지·목표·손절 가격대는 일봉의 이동평균·볼린저밴드·일목균형표·스윙 고저점·ATR로 계산한 참고치입니다.</div>' +
-      '</div>' +
+      techSectionHtml(c, '4.') +
 
       '<div class="report-tools">' +
         '<button id="printReport" class="btn-primary">인쇄 / PDF 저장</button>' +
@@ -3870,16 +4201,20 @@
     var box = $('#companyBody');
     if (!box) return;
     var list = companyList();
-    var quick = ['삼성전자', 'SK하이닉스', '현대차', 'NAVER', '셀트리온', '에코프로비엠', 'NVIDIA'];
-    var quickChips = quick.filter(function (n) {
-      return list.some(function (c) { return c.name === n; });
-    }).map(function (n) {
-      return '<button class="chip" data-company="' + n + '">' + n + '</button>';
+    var quick = [
+      ['삼성전자', '삼성전자'], ['SK하이닉스', 'SK하이닉스'], ['NAVER', 'NAVER'],
+      ['NVDA', '엔비디아'], ['TSLA', '테슬라'], ['AAPL', '애플'], ['MSFT', '마이크로소프트']
+    ];
+    var quickChips = quick.filter(function (q) {
+      return list.some(function (c) { return c.code === q[0] || c.name === q[0]; });
+    }).map(function (q) {
+      return '<button class="chip" data-company="' + q[0] + '">' + q[1] +
+        (q[0] !== q[1] ? ' <small>' + q[0] + '</small>' : '') + '</button>';
     }).join('');
 
     var krxCount = krxItems().length;
     var html = '<div class="company-search">' +
-      '<input id="companyQuery" type="search" aria-label="기업 검색" autocomplete="off" placeholder="종목명 · 종목코드 · 사업자등록번호(000-00-00000)" value="' +
+      '<input id="companyQuery" type="search" aria-label="기업 검색" autocomplete="off" placeholder="종목명 · 티커(NVDA) · 한글 별칭(엔비디아) · 사업자등록번호" value="' +
       (STATE.companyQuery || '') + '" />' +
       '<button id="companySearchBtn" class="btn-primary">리포트 발행</button></div>' +
       '<div class="chips quick-chips">' + quickChips +
@@ -3928,9 +4263,10 @@
       input.addEventListener('input', function () {
         var box2 = $('#companySuggest');
         if (!box2) return;
-        var sug = krxSuggest(input.value);
+        var sug = searchSuggest(input.value);
         box2.innerHTML = sug.length ? sug.map(function (c) {
           return '<button class="chip" data-suggest="' + c.code + '">' + c.name +
+            (c.us ? ' <span class="badge ccy">US</span>' : '') +
             ' <small>' + c.code + ' · ' + c.market + '</small></button>';
         }).join('') : '';
         $$('[data-suggest]', box2).forEach(function (b) {

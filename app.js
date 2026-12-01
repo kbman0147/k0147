@@ -719,10 +719,12 @@
     if (spotF === null) {
       sent1 = '현물 수급 자료는 오늘 확정치가 아직 없어요.';
     } else {
-      var sizeWord = Math.abs(spotF) >= 10000 ? '크게 ' : (Math.abs(spotF) >= 3000 ? '' : '조금 ');
-      sent1 = '외국인이 국내 주식을 ' + (spotF !== 0 ? sizeWord + won(Math.abs(spotF)) + '어치 ' + dir(spotF) : '사고팔지 않았어요') +
-        (spotI === null ? '.' : ' 같은 날 기관은 ' + won(spotI) + ' ' + (spotI > 0 ? '사들였고' : (spotI < 0 ? '팔았고' : '움직이지 않았고')) +
-          ' 개인은 ' + won(spotP) + ' ' + (spotP > 0 ? '샀어요.' : '팔았어요.'));
+      var amt = function (v) { return fmt(Math.abs(v), 0) + '억 원'; };
+      sent1 = '외국인이 국내 주식을 ' + (spotF !== 0 ? amt(spotF) + '어치 ' + dir(spotF) : '사고팔지 않았어요') + '.';
+      if (spotI !== null) {
+        sent1 += ' 같은 날 기관은 ' + amt(spotI) + '어치 ' + (spotI > 0 ? '사들였고' : (spotI < 0 ? '팔았고' : '움직이지 않았고')) +
+          ', 개인은 ' + (spotP === null ? '자료 없음' : amt(spotP) + '어치 ' + (spotP > 0 ? '샀어요' : '팔았어요')) + '.';
+      }
     }
 
     // 2) 선물

@@ -1074,3 +1074,8 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .chip-group .chip { font-size: 11.5px; padding: 5px 9px; }
   .preset-bar .preset { font-size: 12px; padding: 6px 9px; }
 }
+
+/* 스크리너 표: 14열이 1240px 안에 들어오도록 여백 축소 */
+.screen-table th, .screen-table td { padding: 8px 8px; }
+.screen-table .scr-reason { min-width: 150px; }
+.screen-table { font-size: 12.5px; }

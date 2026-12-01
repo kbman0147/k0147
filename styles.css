@@ -761,3 +761,9 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .yoy-alt { font-size: 9px; color: var(--text-faint); margin-left: 2px; }
 #ohlcNow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 .pane-label span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42%; }
+.pf-form-card > summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; list-style: none; }
+.pf-form-card > summary::-webkit-details-marker { display: none; }
+.pf-form-card > summary::before { content: '▸'; color: var(--text-faint); font-size: 11px; }
+.pf-form-card[open] > summary::before { content: '▾'; }
+.pf-form-card[open] > summary { margin-bottom: 10px; }
+.pf-form-card > summary .block-title { white-space: nowrap; }

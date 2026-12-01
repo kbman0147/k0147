@@ -1825,9 +1825,10 @@
       return '<button class="chip" data-pfcode="' + s.code + '">' + s.name + ' <small>' + s.code +
         (s.krxOnly ? ' · 시세 미수록' : '') + '</small></button>';
     }).join('') + '</div>' : '';
-    return '<div class="card pf-form-card">' +
-      '<div class="block-title">' + (STATE.pfEdit ? '보유종목 수정' : '보유종목 추가') +
-        '<span class="hint" style="font-weight:400"> 브라우저에만 저장됩니다(localStorage)</span></div>' +
+    var openAttr = (!STATE.portfolio.length || STATE.pfEdit) ? ' open' : '';
+    return '<details class="card pf-form-card"' + openAttr + '>' +
+      '<summary><span class="block-title" style="margin:0">' + (STATE.pfEdit ? '보유종목 수정' : '보유종목 추가') + '</span>' +
+        '<span class="hint" style="font-weight:400;margin:0">브라우저에만 저장됩니다(localStorage)</span></summary>' +
       '<div class="pf-form">' +
         '<div class="pf-field pf-search"><label>종목</label>' +
           '<input id="pfQuery" type="search" autocomplete="off" placeholder="종목명·종목코드 검색" value="' +
@@ -1847,9 +1848,9 @@
           (STATE.pfEdit ? '<button class="chip ghost" data-pfcancel="1">취소</button>' : '') +
         '</div>' +
       '</div>' +
-      (STATE.pfMsg ? '<div class="hint pf-msg">' + STATE.pfMsg + '</div>' : '') +
       sugHtml +
-    '</div>';
+    '</details>' +
+    (STATE.pfMsg ? '<div class="hint pf-msg">' + STATE.pfMsg + '</div>' : '');
   }
 
   function holdingsTableHtml(rows) {

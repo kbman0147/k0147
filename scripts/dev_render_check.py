@@ -57,7 +57,7 @@ function elFor(sel) {
 }
 
 // 탭 버튼 6개
-['indices','supply','liquidity','screener','chart','company'].forEach(function(t){
+['indices','supply','liquidity','screener','chart','portfolio','company'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -98,6 +98,12 @@ function parseEls(sel, html) {
   else if (sel === '#chartBody [data-fav]') attr = 'data-fav';
   else if (sel === '#chartBody [data-chartfav]') attr = 'data-chartfav';
   else if (sel === '#companyBody [data-fav]') attr = 'data-fav';
+  else if (sel === '[data-pfsample]') attr = 'data-pfsample';
+  else if (sel === '[data-pfdel]') attr = 'data-pfdel';
+  else if (sel === '[data-pfedit]') attr = 'data-pfedit';
+  else if (sel === '[data-pfcode]') attr = 'data-pfcode';
+  else if (sel === '[data-earn]') attr = 'data-earn';
+  else if (sel === '[data-earnchart]') attr = 'data-earnchart';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
     while ((m = re.exec(html))) { e = makeEl(sel + ':' + m[1]); e.setAttribute(attr, m[1]); out.push(e); }
@@ -111,6 +117,7 @@ var window = {
   matchMedia: function(){ return { matches: false }; },
   scrollTo: function(){},
   addEventListener: function(){},
+  confirm: function(){ return true; },
   ResizeObserver: undefined
 };
 var location = { protocol: 'https:', href: 'https://example.invalid/' };
@@ -182,7 +189,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}};
-['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#indexGrid','#supplyBody','#liquidityBody','#screenBody','#chartBody','#portfolioBody','#disclaimer','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -197,6 +204,32 @@ out.afterTabs = {
   supply: __els['#supplyBody'] ? __els['#supplyBody']._html : '',
   screener: __els['#screenBody'] ? __els['#screenBody']._html : ''
 };
+
+// ---- 보유종목·실적: 예시 포트폴리오 → 평가·타이밍·실적 렌더 ----
+out.pf = {};
+try {
+  var pfTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTab && pfTab._h && pfTab._h.click) pfTab._h.click();
+  var pfHtml = (__els['#portfolioBody'] || {})._html || '';
+  out.pf.empty = pfHtml.indexOf('아직 보유종목이 없습니다') >= 0;
+  var sampleBtn = (__parsed['[data-pfsample]'] || [])[0];
+  if (sampleBtn && sampleBtn._h && sampleBtn._h.click) sampleBtn._h.click();
+  pfHtml = (__els['#portfolioBody'] || {})._html || '';
+  out.pf.rows = (pfHtml.match(/<tr>/g) || []).length - 1;
+  out.pf.saved = localStorage.getItem('si-portfolio');
+  out.pf.summary = pfHtml.indexOf('총 매입금액') >= 0;
+  out.pf.timing = (pfHtml.match(/pf-timing tone-/g) || []).length;
+  out.pf.earnings = pfHtml.indexOf('실적 모니터링') >= 0;
+  out.pf.badge = pfHtml.indexOf('sample-badge') >= 0;
+  var delBtn = (__parsed['[data-pfdel]'] || [])[0];
+  if (delBtn && delBtn._h && delBtn._h.click) delBtn._h.click();
+  pfHtml = (__els['#portfolioBody'] || {})._html || '';
+  out.pf.afterDelete = (pfHtml.match(/<tr>/g) || []).length - 1;
+  var earnBtn = (__parsed['[data-earnchart]'] || [])[0];
+  if (earnBtn && earnBtn._h && earnBtn._h.click) {
+    out.pf.chartJump = (__els['#chartBody']._html || '').indexOf('pane-label') >= 0;
+  }
+} catch (e) { out.errors.push('portfolio: ' + (e && e.stack ? e.stack : e)); }
 
 // 스크리너 상호작용: 필터 칩 클릭 → 행 수, 정렬 클릭 → 첫 행
 function rowCount(html) { var m = html.match(/<tr[ >]/g) || []; return Math.max(0, m.length - 1); }
@@ -452,6 +485,12 @@ fetch = function(){ return {
         ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),
         ("기업분석 검색 리포트", "기업 개요" in by_name and "사업자등록번호" in by_name),
         ("기업분석 미수록 안내", "DART" in by_biz and "찾지 못했습니다" in by_biz),
+        ("보유종목 예시 체험", (res.get("pf") or {}).get("rows", 0) >= 3),
+        ("보유종목 평가 요약", bool((res.get("pf") or {}).get("summary"))),
+        ("보유종목 타이밍 카드", (res.get("pf") or {}).get("timing", 0) >= 1),
+        ("실적 모니터링 보드", bool((res.get("pf") or {}).get("earnings"))),
+        ("보유종목 삭제", (res.get("pf") or {}).get("afterDelete", 9) < (res.get("pf") or {}).get("rows", 0)),
+        ("보유종목→차트 이동", bool((res.get("pf") or {}).get("chartJump"))),
     ]
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):

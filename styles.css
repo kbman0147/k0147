@@ -263,6 +263,7 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 #priceChart { width: 100%; height: 380px; }
 #rsiChart { width: 100%; height: 108px; }
 #macdChart { width: 100%; height: 128px; }
+#stochChart { width: 100%; height: 118px; }
 .pane-label { font-size: 11px; color: var(--text-faint); padding: 2px 8px 0; display: flex; justify-content: space-between; }
 
 .signal-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px; }
@@ -591,3 +592,166 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   .footer { padding: 0 13px 32px; }
   .meta { max-width: 40vw; }
 }
+
+/* ---------- 오늘의 시황 스트립 ---------- */
+.market-strip {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 14px; margin: 0 0 16px; box-shadow: var(--shadow);
+}
+.strip-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.strip-title b { font-size: 13px; letter-spacing: .01em; }
+.strip-row {
+  display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin;
+  padding-bottom: 4px; -webkit-overflow-scrolling: touch;
+}
+.strip-item {
+  flex: 0 0 auto; min-width: 118px; padding: 8px 10px;
+  border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft);
+  cursor: default;
+}
+.strip-item.clickable { cursor: pointer; }
+.strip-item.clickable:hover { border-color: var(--accent); }
+.strip-label { display: block; font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
+.strip-label em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); opacity: .8; }
+.strip-item b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.strip-item b .unit { font-size: 10px; font-weight: 600; color: var(--text-faint); margin-left: 2px; }
+.strip-item small { display: block; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.strip-note { margin-top: 6px; }
+
+/* ---------- 기간 전환 ---------- */
+.period-group { display: flex; align-items: center; gap: 4px; }
+.period-chip { padding: 5px 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.period-chip.on { box-shadow: 0 3px 10px rgba(79, 140, 255, .28); }
+
+/* ---------- 4축 정밀 점수 ---------- */
+.axis-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.axis { border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; background: var(--bg-soft); }
+.axis-head { display: flex; align-items: baseline; gap: 8px; }
+.axis-head b { font-size: 13.5px; }
+.axis-score { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.axis-weight { margin-left: auto; font-size: 10px; color: var(--text-faint); }
+.axis-track { height: 6px; margin: 8px 0 6px; }
+.axis-summary { font-size: 11.5px; color: var(--text-dim); line-height: 1.5; }
+.axis-items { list-style: none; margin: 8px 0 0; padding: 0; }
+.axis-items li {
+  display: grid; grid-template-columns: 88px 1fr 42px; gap: 6px; align-items: baseline;
+  font-size: 11px; padding: 3px 0; border-bottom: 1px dashed var(--line-soft);
+}
+.axis-items li:last-child { border-bottom: 0; }
+.axis-items .ax-item-label { color: var(--text-faint); white-space: nowrap; }
+.axis-items .ax-item-value { color: var(--text-dim); word-break: keep-all; }
+.axis-items em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+.flag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.flag {
+  font-size: 11px; padding: 3px 9px; border-radius: 999px;
+  color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+/* ---------- 패턴·정밀 지표 ---------- */
+.pattern-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pattern {
+  display: inline-flex; flex-direction: column; gap: 1px;
+  border: 1px solid var(--line); border-left-width: 3px; border-radius: 8px;
+  padding: 6px 10px; background: var(--bg-soft); font-size: 11.5px;
+}
+.pattern b { font-weight: 700; }
+.pattern small { color: var(--text-faint); font-size: 10px; }
+.pattern.up { border-left-color: var(--up); }
+.pattern.down { border-left-color: var(--down); }
+.pattern.flat { border-left-color: var(--text-faint); }
+.pi-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.pi-cell { border: 1px solid var(--line-soft); border-radius: 10px; padding: 8px 10px; background: var(--bg-soft); }
+.pi-cell span { display: block; font-size: 10.5px; color: var(--text-faint); }
+.pi-cell b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pi-cell b small { display: block; font-size: 10px; font-weight: 500; color: var(--text-faint); margin-top: 2px; }
+.ladder-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 12px; }
+.ladder-title { font-size: 11.5px; font-weight: 700; color: var(--text-dim); margin-bottom: 6px; }
+.ladder-row {
+  display: grid; grid-template-columns: 1fr auto 52px; gap: 8px; align-items: baseline;
+  font-size: 11.5px; padding: 3px 0; border-bottom: 1px dashed var(--line-soft);
+}
+.ladder-row:last-child { border-bottom: 0; }
+.ladder-row span { color: var(--text-faint); }
+.ladder-row b { font-variant-numeric: tabular-nums; }
+.ladder-row em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; font-size: 10.5px; }
+.level-box .dist {
+  position: absolute; top: 8px; right: 10px; font-style: normal;
+  font-size: 10px; font-variant-numeric: tabular-nums; opacity: .85;
+}
+.level-box { position: relative; }
+
+/* ---------- 보유종목·실적 ---------- */
+.panel-note { margin: -4px 0 12px; }
+.pf-summary {
+  display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  margin-bottom: 12px;
+}
+.pf-sum-cell { border-left: 2px solid var(--line); padding-left: 10px; }
+.pf-sum-cell:first-child { border-left: 0; padding-left: 0; }
+.pf-sum-cell span { display: block; font-size: 10.5px; color: var(--text-faint); }
+.pf-sum-cell b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.pf-form-card { margin-bottom: 12px; }
+.pf-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.pf-field { display: flex; flex-direction: column; gap: 4px; }
+.pf-field label { font-size: 10.5px; color: var(--text-faint); }
+.pf-field input {
+  background: var(--bg-soft); color: var(--text); border: 1px solid var(--line);
+  border-radius: 9px; padding: 8px 10px; font-size: 13px; font-family: inherit; min-width: 110px;
+}
+.pf-field input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.pf-search { flex: 1 1 220px; }
+.pf-search input { width: 100%; min-width: 200px; }
+.pf-actions { display: flex; gap: 6px; }
+.pf-msg { margin-top: 8px; color: var(--warn); }
+.pf-empty { text-align: center; padding: 26px 16px; }
+.pf-empty .hint { margin: 6px 0 14px; }
+.pf-table { min-width: 940px; }
+.pf-table th { cursor: default; }
+.pf-ops { display: flex; gap: 4px; justify-content: flex-end; }
+.pf-ops .chip { padding: 3px 8px; font-size: 11px; }
+.sample-badge {
+  display: inline-block; font-size: 9.5px; font-weight: 700; vertical-align: 1px;
+  color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 999px; padding: 0 6px; margin-left: 4px;
+}
+.pf-timing-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.pf-timing {
+  border: 1px solid var(--line); border-left: 3px solid var(--text-faint);
+  border-radius: var(--radius); padding: 12px 14px; background: var(--card);
+}
+.pf-timing.tone-buy { border-left-color: var(--up); }
+.pf-timing.tone-sell, .pf-timing.tone-strong-sell { border-left-color: var(--down); }
+.pf-timing-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pf-timing-head b { font-size: 14.5px; }
+.pf-timing-meta { font-size: 11px; color: var(--text-faint); margin: 4px 0 8px; }
+.pf-reasons { margin: 0 0 8px; padding-left: 16px; font-size: 12px; color: var(--text-dim); line-height: 1.55; }
+.pf-reasons li { margin: 2px 0; }
+.pf-levels { display: flex; flex-wrap: wrap; gap: 6px; }
+.pt-level {
+  font-size: 10.5px; color: var(--text-faint); border: 1px solid var(--line-soft);
+  border-radius: 8px; padding: 3px 7px; background: var(--bg-soft);
+}
+.pt-level b { color: var(--text); font-variant-numeric: tabular-nums; }
+.pt-level em { font-style: normal; font-variant-numeric: tabular-nums; }
+.pf-expected { margin-top: 8px; font-size: 11.5px; color: var(--text-dim); }
+.pf-expected b { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .pf-sum-cell { border-left: 0; padding-left: 0; }
+  .pf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pf-field, .pf-search { flex: 1 1 100%; }
+  .pf-field input { width: 100%; }
+  .pf-actions { width: 100%; }
+  .pf-actions .btn-primary { flex: 1; }
+  .pf-timing-grid { grid-template-columns: minmax(0, 1fr); }
+  .axis-grid { grid-template-columns: minmax(0, 1fr); }
+  .axis-items li { grid-template-columns: 78px 1fr 38px; }
+  .strip-item { min-width: 106px; }
+  #stochChart { height: 104px; }
+}
+.perf-cell { white-space: normal; min-width: 118px; }
+.perf-basis { display: block; font-size: 9.5px; color: var(--text-faint); font-weight: 500; }
+.yoy-alt { font-size: 9px; color: var(--text-faint); margin-left: 2px; }
+#ohlcNow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.pane-label span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42%; }

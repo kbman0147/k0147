@@ -83,6 +83,15 @@ LIQUIDITY: Sequence[Dict[str, Any]] = (
     {"key": "WTI", "name": "WTI 유가(선물)", "symbol": "CL=F", "unit": "USD", "digits": 2, "kind": "commodity"},
 )
 
+# 주요 환율: (내부키, 표시이름, Yahoo 심볼, 단위, 소수자릿수, 표기 페어)
+FX: Sequence[Dict[str, Any]] = (
+    {"key": "USDKRW", "name": "달러/원", "symbol": "KRW=X", "unit": "원", "digits": 2, "pair": "USD/KRW"},
+    {"key": "USDJPY", "name": "달러/엔", "symbol": "JPY=X", "unit": "엔", "digits": 2, "pair": "USD/JPY"},
+    {"key": "EURUSD", "name": "유로/달러", "symbol": "EURUSD=X", "unit": "달러", "digits": 4, "pair": "EUR/USD"},
+    {"key": "USDCNY", "name": "달러/위안", "symbol": "CNY=X", "unit": "위안", "digits": 4, "pair": "USD/CNY"},
+    {"key": "GBPUSD", "name": "파운드/달러", "symbol": "GBPUSD=X", "unit": "달러", "digits": 4, "pair": "GBP/USD"},
+)
+
 # 종목 유니버스: 상세 리포트 대상(국내 32 / 미국 14 = 46종목).
 # krx 는 국내 시장구분(KOSPI/KOSDAQ)이며, 상세 수록 대상이 아닌 나머지 상장사는
 # data/krx_list.json(전 상장법인 목록)으로 검색·기본정보를 제공한다.
@@ -159,7 +168,7 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-CANDLE_DAYS = 126          # 차트용 6개월(약 126거래일)
+CANDLE_DAYS = 250          # 차트용 1년(약 250거래일) — MA200·장기 추세 계산용
 HISTORY_KEEP = 120         # 수급 이력 보관 일수
 
 VERBOSE = False
@@ -771,8 +780,8 @@ def technique_analysis(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     last_i = n - 1
 
     # ---------------- 1) 이동평균선 ----------------
-    ma5, ma20, ma60, ma120 = (sma(closes, k) for k in (5, 20, 60, 120))
-    c5, c20, c60, c120 = ma5[-1], ma20[-1], ma60[-1], ma120[-1]
+    ma5, ma20, ma60, ma120, ma200 = (sma(closes, k) for k in (5, 20, 60, 120, 200))
+    c5, c20, c60, c120, c200 = ma5[-1], ma20[-1], ma60[-1], ma120[-1], ma200[-1]
     ma_cross = _crosses(ma20, ma60)
     ma_sig = ma_cross[-1] if ma_cross else None
     if None not in (c20, c60, c120) and close > c20 > c60 > c120:
@@ -965,10 +974,11 @@ def technique_analysis(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "close": rnd(close),
         "techniques": {
             "ma": {
-                "name": "이동평균선", "sub": "MA 5·20·60·120", "bias": ma_bias, "state": ma_state,
+                "name": "이동평균선", "sub": "MA 5·20·60·120·200", "bias": ma_bias, "state": ma_state,
                 "values": [
                     {"label": "MA5", "value": rnd(c5)}, {"label": "MA20", "value": rnd(c20)},
                     {"label": "MA60", "value": rnd(c60)}, {"label": "MA120", "value": rnd(c120)},
+                    {"label": "MA200", "value": rnd(c200)},
                     {"label": "20일선 기울기", "value": rnd(ma_slope), "unit": "%"},
                 ],
                 "note": ma_note,
@@ -1034,6 +1044,595 @@ def atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], 
     for t in trs[n:]:
         a = (a * (n - 1) + t) / n
     return a
+
+
+# --------------------------------------------------------------------------------------
+# 정밀 지표(스토캐스틱·ADX·ATR·OBV·피보나치·피봇) + 패턴 탐지 + 4축 점수
+# --------------------------------------------------------------------------------------
+
+def _sma_optional(values: Sequence[Optional[float]], n: int) -> List[Optional[float]]:
+    """None 을 포함할 수 있는 시계열의 단순이동평균(창 안이 모두 값일 때만 산출)."""
+    out: List[Optional[float]] = [None] * len(values)
+    if n <= 0:
+        return out
+    for i in range(n - 1, len(values)):
+        window = values[i - n + 1:i + 1]
+        if any(v is None for v in window):
+            continue
+        out[i] = sum(v for v in window if v is not None) / n
+    return out
+
+
+def stochastic_slow(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+                    n: int = 14, k_smooth: int = 3, d_smooth: int = 3):
+    """스토캐스틱 슬로우. %K = SMA3(원 %K), %D = SMA3(%K). 실제 고·저·종가로만 계산."""
+    size = len(closes)
+    raw: List[Optional[float]] = [None] * size
+    for i in range(n - 1, size):
+        hh = max(highs[i - n + 1:i + 1])
+        ll = min(lows[i - n + 1:i + 1])
+        raw[i] = None if hh == ll else (closes[i] - ll) / (hh - ll) * 100
+    k = _sma_optional(raw, k_smooth)
+    d = _sma_optional(k, d_smooth)
+    return k, d
+
+
+def adx_wilder(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], n: int = 14):
+    """Wilder 방식 ADX/+DI/-DI. 수집한 실제 고·저·종가로만 계산한다."""
+    size = len(closes)
+    empty = {"adx": None, "plus_di": None, "minus_di": None,
+             "series": {"adx": [None] * size, "plus_di": [None] * size, "minus_di": [None] * size}}
+    if size < n * 2 + 1:
+        return empty
+    trs = [0.0] * size
+    pdm = [0.0] * size
+    ndm = [0.0] * size
+    for i in range(1, size):
+        up = highs[i] - highs[i - 1]
+        dn = lows[i - 1] - lows[i]
+        pdm[i] = up if (up > dn and up > 0) else 0.0
+        ndm[i] = dn if (dn > up and dn > 0) else 0.0
+        trs[i] = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+
+    atr_s = [None] * size
+    pdi_s: List[Optional[float]] = [None] * size
+    ndi_s: List[Optional[float]] = [None] * size
+    dx_s: List[Optional[float]] = [None] * size
+    atr_s[n] = sum(trs[1:n + 1])
+    spd = sum(pdm[1:n + 1])
+    snd = sum(ndm[1:n + 1])
+    for i in range(n, size):
+        if i > n:
+            atr_s[i] = atr_s[i - 1] - atr_s[i - 1] / n + trs[i]
+            spd = spd - spd / n + pdm[i]
+            snd = snd - snd / n + ndm[i]
+        a = atr_s[i]
+        if a and a > 0:
+            pdi_s[i] = 100.0 * spd / a
+            ndi_s[i] = 100.0 * snd / a
+            s = pdi_s[i] + ndi_s[i]
+            dx_s[i] = (100.0 * abs(pdi_s[i] - ndi_s[i]) / s) if s else None
+
+    adx_s: List[Optional[float]] = [None] * size
+    valid = [i for i in range(n, size) if dx_s[i] is not None]
+    if len(valid) >= n:
+        seed = valid[:n]
+        adx_s[seed[-1]] = sum(dx_s[i] for i in seed if dx_s[i] is not None) / n
+        for pos in range(n, len(valid)):
+            i = valid[pos]
+            prev = adx_s[valid[pos - 1]]
+            if prev is None:
+                continue
+            adx_s[i] = (prev * (n - 1) + (dx_s[i] or 0.0)) / n
+    return {"adx": last(adx_s), "plus_di": last(pdi_s), "minus_di": last(ndi_s),
+            "series": {"adx": adx_s, "plus_di": pdi_s, "minus_di": ndi_s}}
+
+
+def obv_series(closes: Sequence[float], vols: Sequence[float]) -> List[float]:
+    """OBV(On-Balance Volume). 종가 방향에 따라 거래량을 누적한다."""
+    out = [0.0] * len(closes)
+    for i in range(1, len(closes)):
+        prev = out[i - 1]
+        if closes[i] > closes[i - 1]:
+            out[i] = prev + (vols[i] or 0)
+        elif closes[i] < closes[i - 1]:
+            out[i] = prev - (vols[i] or 0)
+        else:
+            out[i] = prev
+    return out
+
+
+def pivot_levels(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float]) -> Dict[str, float]:
+    """마지막 봉 기준 클래식 피봇(P)·지지(S1/S2)·저항(R1/R2)."""
+    h, l, c = highs[-1], lows[-1], closes[-1]
+    p = (h + l + c) / 3.0
+    return {"p": rnd(p), "r1": rnd(2 * p - l), "s1": rnd(2 * p - h),
+            "r2": rnd(p + (h - l)), "s2": rnd(p - (h - l))}
+
+
+def fib_levels(rows: List[Dict[str, Any]], lookback: int = 120) -> Optional[Dict[str, Any]]:
+    """최근 스윙 고·저점(기본 120봉) 기준 피보나치 되돌림/반등 수준.
+
+    저점이 고점보다 먼저 나온 상승 파동이면 고점에서 아래로 되돌림(지지) 수준을,
+    고점이 먼저 나온 하락 파동이면 저점에서 위로 반등(저항) 수준을 계산한다.
+    """
+    n = len(rows)
+    if n < 20:
+        return None
+    start = max(0, n - lookback)
+    highs = [r["h"] for r in rows]
+    lows = [r["l"] for r in rows]
+    hi_i = max(range(start, n), key=lambda i: highs[i])
+    lo_i = min(range(start, n), key=lambda i: lows[i])
+    hi, lo = highs[hi_i], lows[lo_i]
+    if hi <= lo:
+        return None
+    up_swing = lo_i < hi_i
+    levels: List[Dict[str, Any]] = []
+    for ratio in (23.6, 38.2, 50.0, 61.8, 78.6):
+        price = hi - (hi - lo) * ratio / 100.0 if up_swing else lo + (hi - lo) * ratio / 100.0
+        levels.append({"ratio": ratio, "price": rnd(price)})
+    return {
+        "direction": "up" if up_swing else "down",
+        "swing_high": {"price": rnd(hi), "date": _series_date(rows, hi_i), "ago": n - 1 - hi_i},
+        "swing_low": {"price": rnd(lo), "date": _series_date(rows, lo_i), "ago": n - 1 - lo_i},
+        "levels": levels,
+        "note": ("상승 파동(저점→고점) 뒤 되돌림 구간" if up_swing else "하락 파동(고점→저점) 뒤 반등 구간"),
+    }
+
+
+def _divergence(prices: Sequence[float], osc: Sequence[Optional[float]],
+                last_n: int = 90, win: int = 3, min_gap: float = 0.5):
+    """가격 스윙과 보조지표 스윙의 방향이 어긋나는 다이버전스를 찾는다."""
+    n = len(prices)
+    start = max(win, n - last_n)
+    highs_i: List[int] = []
+    lows_i: List[int] = []
+    for i in range(start, n - win):
+        seg = prices[i - win:i + win + 1]
+        if prices[i] == max(seg):
+            highs_i.append(i)
+        if prices[i] == min(seg):
+            lows_i.append(i)
+    out: List[Dict[str, Any]] = []
+    if len(highs_i) >= 2:
+        a, b = highs_i[-2], highs_i[-1]
+        oa, ob = osc[a], osc[b]
+        if b - a >= 5 and oa is not None and ob is not None and prices[b] > prices[a] and ob < oa - min_gap:
+            out.append({"i": b, "dir": "down", "kind": "bearish",
+                        "text": "가격 고점은 높아졌는데 보조지표 고점은 낮아진 약세 다이버전스"})
+    if len(lows_i) >= 2:
+        a, b = lows_i[-2], lows_i[-1]
+        oa, ob = osc[a], osc[b]
+        if b - a >= 5 and oa is not None and ob is not None and prices[b] < prices[a] and ob > oa + min_gap:
+            out.append({"i": b, "dir": "up", "kind": "bullish",
+                        "text": "가격 저점은 낮아졌는데 보조지표 저점은 높아진 강세 다이버전스"})
+    return out
+
+
+def detect_patterns(rows: List[Dict[str, Any]], closes, highs, lows, ma5, ma20, ma60,
+                    rsi_s, macd_line, macd_sig, bb_u, bb_m, bb_l, stoch_k, stoch_d,
+                    squeeze: bool) -> List[Dict[str, Any]]:
+    """골든·데드크로스, 볼린저 스퀴즈/돌파, RSI·MACD 다이버전스, 과매수·과매도 반전을 탐지한다.
+
+    모두 실제 일봉에서 계산한 과거 신호이며 미래 예측이 아니다.
+    """
+    n = len(closes)
+    events: List[Dict[str, Any]] = []
+
+    def add(kind: str, dirn: str, idx: int, text: str, weight: int = 1) -> None:
+        if idx is None or idx < 0 or idx >= n:
+            return
+        events.append({"type": kind, "dir": dirn, "date": _series_date(rows, idx),
+                       "ago": n - 1 - idx, "text": text, "weight": weight})
+
+    # 1) 이동평균·MACD 크로스 (최근 20거래일)
+    for a, b, up_txt, dn_txt, kind in (
+            (ma5, ma20, "MA5·MA20 골든크로스", "MA5·MA20 데드크로스", "ma_cross_fast"),
+            (ma20, ma60, "MA20·MA60 골든크로스", "MA20·MA60 데드크로스", "ma_cross"),
+            (macd_line, macd_sig, "MACD 골든크로스", "MACD 데드크로스", "macd_cross")):
+        recent = [c for c in _crosses(a, b) if n - 1 - c["i"] <= 20]
+        if recent:
+            c = recent[-1]
+            add(kind, c["dir"], c["i"], up_txt if c["dir"] == "up" else dn_txt)
+
+    # 2) 볼린저 밴드 스퀴즈·돌파
+    if squeeze:
+        add("bb_squeeze", "neutral", n - 1, "볼린저 밴드 수축(스퀴즈) — 방향성 돌파 대기", 0)
+    for i in range(max(1, n - 5), n):
+        if None in (bb_u[i], bb_l[i], bb_u[i - 1], bb_l[i - 1]):
+            continue
+        if closes[i] >= bb_u[i] and closes[i - 1] < bb_u[i - 1]:
+            add("bb_break", "up", i, "볼린저 상단 밴드 돌파(과열권)")
+        elif closes[i] <= bb_l[i] and closes[i - 1] > bb_l[i - 1]:
+            add("bb_break", "down", i, "볼린저 하단 밴드 이탈(과매도권)")
+
+    # 3) RSI 과매수·과매도 반전
+    for i in range(max(1, n - 12), n):
+        p, q = rsi_s[i - 1], rsi_s[i]
+        if p is None or q is None:
+            continue
+        if p <= 30 < q:
+            add("rsi_reversal", "up", i, "RSI 30 회복 — 과매도 반전 시도")
+        elif p >= 70 > q:
+            add("rsi_reversal", "down", i, "RSI 70 이탈 — 과매수 진정")
+
+    # 4) 스토캐스틱 크로스(과매수·과매도 구간)
+    for i in range(max(1, n - 8), n):
+        if None in (stoch_k[i], stoch_d[i], stoch_k[i - 1], stoch_d[i - 1]):
+            continue
+        if stoch_k[i - 1] <= stoch_d[i - 1] and stoch_k[i] > stoch_d[i] and stoch_k[i] <= 30:
+            add("stoch_cross", "up", i, "스토캐스틱 과매도 구간 골든크로스")
+        elif stoch_k[i - 1] >= stoch_d[i - 1] and stoch_k[i] < stoch_d[i] and stoch_k[i] >= 70:
+            add("stoch_cross", "down", i, "스토캐스틱 과매수 구간 데드크로스")
+
+    # 5) 다이버전스(RSI·MACD)
+    for osc, name, gap in ((rsi_s, "RSI", 0.5), (macd_line, "MACD", 0.0)):
+        for dv in _divergence(closes, osc, 90, 3, gap):
+            add("divergence", dv["dir"], dv["i"], name + " " + dv["text"], 2)
+
+    # 최근 신호 우선, 같은 날짜면 무게 큰 것 우선
+    events.sort(key=lambda e: (e["ago"], -e["weight"]))
+    return events[:8]
+
+
+AXIS_WEIGHTS = {"trend": 0.35, "momentum": 0.30, "volatility": 0.15, "volume": 0.20}
+
+
+def _axis(key: str, name: str, items: List[Dict[str, Any]], summary: str) -> Dict[str, Any]:
+    vals = [it["score"] for it in items if it.get("score") is not None]
+    avg = sum(vals) / len(vals) if vals else 0.0
+    return {"key": key, "name": name, "weight": AXIS_WEIGHTS[key],
+            "score": round(avg * 100, 1), "items": items, "summary": summary}
+
+
+def _clamp(v: float, lo: float = -1.0, hi: float = 1.0) -> float:
+    return max(lo, min(hi, v))
+
+
+def precision_block(rows: List[Dict[str, Any]], tech: Dict[str, Any], sig: Dict[str, Any],
+                    ta: Optional[Dict[str, Any]] = None,
+                    supply: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """정밀 차트 분석: 4축(추세·모멘텀·변동성·거래량) 점수, 패턴, 스토캐스틱·ADX·ATR·OBV·피보나치·피봇.
+
+    모든 수치는 수집한 실제 일봉에서 계산하며 추정값을 만들지 않는다.
+    """
+    closes = [r["c"] for r in rows]
+    highs = [r["h"] for r in rows]
+    lows = [r["l"] for r in rows]
+    vols = [r["v"] for r in rows]
+    n = len(closes)
+    close = closes[-1]
+    if n < 30:
+        return {"available": False, "reason": f"일봉 {n}개로는 정밀 분석에 부족합니다(최소 30개)."}
+
+    ma5, ma20, ma60, ma120, ma200 = (sma(closes, k) for k in (5, 20, 60, 120, 200))
+    rsi_s = rsi(closes, 14)
+    macd_line, macd_sig, macd_hist = macd(closes)
+    bb_u, bb_m, bb_l = bollinger(closes, 20, 2.0)
+    stoch_k, stoch_d = stochastic_slow(highs, lows, closes, 14, 3, 3)
+    adx = adx_wilder(highs, lows, closes, 14)
+    atr14 = atr(highs, lows, closes, 14)
+    obv = obv_series(closes, vols)
+    fib = fib_levels(rows, 120)
+    piv = pivot_levels(highs, lows, closes)
+
+    c20, c60, c120 = last(ma20), last(ma60), last(ma120)
+    c200 = last(ma200)
+    k_now, d_now = last(stoch_k), last(stoch_d)
+    r_now = last(rsi_s)
+    hist_now = last(macd_hist)
+    hist_prev = macd_hist[-2] if n > 1 and macd_hist[-2] is not None else None
+    a14 = atr14 if atr14 else close * 0.02
+    atr_pct = a14 / close * 100 if close else None
+
+    # 볼린저 밴드폭 위치(스퀴즈 여부) — 최근 60거래일 하위 20%
+    width_series = [((u - l) / m * 100) if (u is not None and l is not None and m) else None
+                    for u, m, l in zip(bb_u, bb_m, bb_l)]
+    width_valid = [w for w in width_series if w is not None]
+    width_now = width_valid[-1] if width_valid else None
+    squeeze = False
+    if len(width_valid) >= 60 and width_now is not None:
+        hist60 = width_valid[-60:]
+        squeeze = sum(1 for w in hist60 if w <= width_now) / len(hist60) <= 0.2
+    bu, bm, bl = last(bb_u), last(bb_m), last(bb_l)
+    percent_b = None
+    if None not in (bu, bm, bl) and (bu - bl) > 0:
+        percent_b = (close - bl) / (bu - bl) * 100
+
+    # ---- 추세 축 ----
+    align = tech.get("ma_alignment") or "산출 불가"
+    align_score = 1.0 if align == "정배열" else (-1.0 if align == "역배열" else 0.0)
+    slope20 = tech.get("ma20_slope_pct")
+    slope_score = _clamp((slope20 or 0) / 3.0)
+    ma200_score = None if c200 is None else (1.0 if close > c200 else -1.0)
+    adx_v, pdi_v, ndi_v = adx["adx"], adx["plus_di"], adx["minus_di"]
+    adx_score = 0.0
+    if adx_v is not None and pdi_v is not None and ndi_v is not None:
+        if adx_v >= 20:
+            adx_score = 1.0 if pdi_v > ndi_v else -1.0
+        else:
+            adx_score = 0.3 * (1 if pdi_v > ndi_v else -1)   # 추세 약함 → 방향 신뢰 낮음
+    ich_state = (((ta or {}).get("techniques") or {}).get("ichimoku") or {}).get("state") or \
+        ((tech.get("techniques") or {}).get("ichimoku") or {}).get("state") or ""
+    ich_score = 1.0 if "호전" in ich_state else (-1.0 if "역전" in ich_state else 0.0)
+    trend_items = [
+        {"label": "MA 배열", "value": align, "score": align_score},
+        {"label": "MA20 기울기",
+         "value": (f"{slope20:+.2f}% (5일)" if slope20 is not None else "—"),
+         "score": round(slope_score, 2)},
+        {"label": "MA200 대비",
+         "value": (f"종가 {close:,.0f} / MA200 {c200:,.0f} ({pct(close, c200):+.1f}%)"
+                   if c200 else "MA200 산출 불가(일봉 부족)"),
+         "score": ma200_score},
+        {"label": "ADX 추세강도",
+         "value": (f"ADX {adx_v:.1f} · +DI {pdi_v:.1f} / -DI {ndi_v:.1f}" if adx_v is not None else "—"),
+         "score": round(adx_score, 2)},
+        {"label": "일목 구름대", "value": ich_state or "—", "score": ich_score},
+    ]
+    trend_summary = (
+        "중기 추세는 상승 구조입니다(정배열·MA200 위)." if align_score > 0 and (ma200_score or 0) >= 0 else
+        "중기 추세는 하락 구조입니다(역배열·MA200 아래)." if align_score < 0 and (ma200_score or 0) <= 0 else
+        "추세 신호가 엇갈려 방향성 확인이 필요한 구간입니다.")
+    if adx_v is not None and adx_v < 20:
+        trend_summary += " ADX가 20 미만이라 추세 강도는 약합니다."
+
+    # ---- 모멘텀 축 ----
+    if r_now is None:
+        rsi_score = None
+    elif r_now >= 70:
+        rsi_score = 0.2       # 과열 부담
+    elif r_now >= 55:
+        rsi_score = 0.6
+    elif r_now > 45:
+        rsi_score = 0.0
+    elif r_now > 30:
+        rsi_score = -0.6
+    else:
+        rsi_score = -0.2      # 과매도 → 반등 여지
+    if hist_now is None:
+        macd_score = None
+    elif hist_now > 0:
+        macd_score = 1.0 if (hist_prev is None or hist_now >= hist_prev) else 0.3
+    else:
+        macd_score = -1.0 if (hist_prev is None or hist_now <= hist_prev) else -0.3
+    stoch_score = None
+    if k_now is not None and d_now is not None:
+        if k_now > d_now:
+            stoch_score = 0.7 if k_now < 80 else 0.2
+        elif k_now < d_now:
+            stoch_score = -0.7 if k_now > 20 else -0.2
+        else:
+            stoch_score = 0.0
+    patterns = detect_patterns(rows, closes, highs, lows, ma5, ma20, ma60, rsi_s,
+                               macd_line, macd_sig, bb_u, bb_m, bb_l, stoch_k, stoch_d, squeeze)
+    div_score = 0.0
+    for pt in patterns:
+        if pt["type"] == "divergence" and pt["ago"] <= 30:
+            div_score = 1.0 if pt["dir"] == "up" else -1.0
+            break
+    mom_items = [
+        {"label": "RSI(14)",
+         "value": (f"{r_now:.1f}" + (" · 과매수" if r_now >= 70 else (" · 과매도" if r_now <= 30 else "")))
+                  if r_now is not None else "—",
+         "score": rsi_score},
+        {"label": "MACD 히스토그램",
+         "value": (f"{hist_now:+.2f}" + (" · 확대" if (hist_prev is not None and abs(hist_now) >= abs(hist_prev)) else " · 축소"))
+                  if hist_now is not None else "—",
+         "score": macd_score},
+        {"label": "스토캐스틱 %K/%D",
+         "value": (f"{k_now:.1f} / {d_now:.1f}" + (" · 과매수" if k_now >= 80 else (" · 과매도" if k_now <= 20 else "")))
+                  if k_now is not None and d_now is not None else "—",
+         "score": stoch_score},
+        {"label": "다이버전스",
+         "value": ("강세 다이버전스" if div_score > 0 else ("약세 다이버전스" if div_score < 0 else "없음")),
+         "score": div_score},
+    ]
+    mom_summary = (
+        "모멘텀이 살아 있는 구간입니다(MACD·스토캐스틱 우위)." if (macd_score or 0) > 0 and (stoch_score or 0) > 0 else
+        "모멘텀이 둔화된 구간입니다(MACD·스토캐스틱 열위)." if (macd_score or 0) < 0 and (stoch_score or 0) < 0 else
+        "모멘텀 신호가 엇갈려 추세 전환 여부를 지켜볼 구간입니다.")
+
+    # ---- 변동성 축 ----
+    if atr_pct is None:
+        atr_score = None
+    elif atr_pct <= 2:
+        atr_score = 1.0
+    elif atr_pct <= 3.5:
+        atr_score = 0.5
+    elif atr_pct <= 5:
+        atr_score = 0.0
+    else:
+        atr_score = -1.0
+    if squeeze:
+        bb_score = -0.3
+        bb_note = "밴드 수축(돌파 대기)"
+    elif percent_b is None:
+        bb_score = None
+        bb_note = "산출 불가"
+    elif percent_b >= 95:
+        bb_score = -0.8
+        bb_note = "상단 밴드 과열"
+    elif percent_b >= 80:
+        bb_score = -0.4
+        bb_note = "상단 근접"
+    elif percent_b <= 5:
+        bb_score = 0.3
+        bb_note = "하단 밴드 이탈(과매도)"
+    elif percent_b <= 20:
+        bb_score = 0.0
+        bb_note = "하단 근접"
+    else:
+        bb_score = 0.5
+        bb_note = "밴드 내부(안정)"
+    vol_items = [
+        {"label": "ATR(14)",
+         "value": (f"{a14:,.0f} · 종가의 {atr_pct:.2f}%" if atr_pct is not None else f"{a14:,.0f}"),
+         "score": atr_score},
+        {"label": "볼린저 %B",
+         "value": (f"{percent_b:.0f}% · {bb_note}" if percent_b is not None else bb_note),
+         "score": bb_score},
+    ]
+    vol_summary = (
+        "변동성이 낮아 손절 폭을 좁게 잡을 수 있는 구간입니다." if (atr_score or 0) >= 0.5 else
+        "변동성이 커 손절·목표 폭을 넓게 잡아야 하는 구간입니다." if (atr_score or 0) < 0 else
+        "변동성이 중간 수준입니다.")
+    if squeeze:
+        vol_summary += " 볼린저 밴드가 수축해 곧 방향성 돌파가 나올 수 있습니다."
+
+    # ---- 거래량(수급) 축 ----
+    vr = tech.get("volume_ratio")
+    if vr is None:
+        vr_score = None
+    elif vr >= 1.5:
+        vr_score = 1.0 if (tech.get("change_pct") or 0) > 0 else -1.0
+    elif vr <= 0.7:
+        vr_score = 0.0
+    else:
+        vr_score = 0.3 if (tech.get("change_pct") or 0) > 0 else -0.3
+    obv_slope = None
+    if n >= 21:
+        obv_slope = obv[-1] - obv[-21]
+    obv_score = None if obv_slope is None else _clamp(obv_slope / (abs(obv[-1]) + 1) * 50)
+    if obv_slope is None:
+        obv_state = "산출 불가"
+    elif obv_slope > 0:
+        obv_state = "상승(매수 우위)"
+    elif obv_slope < 0:
+        obv_state = "하락(매도 우위)"
+    else:
+        obv_state = "보합"
+    volu_items = [
+        {"label": "거래량 비율",
+         "value": (f"20일 평균의 {vr:.2f}배" if vr is not None else "—"),
+         "score": vr_score},
+        {"label": "OBV(20일)",
+         "value": obv_state, "score": round(obv_score, 2) if obv_score is not None else None},
+    ]
+    sup = supply or tech.get("supply") or {}
+    if sup and (sup.get("foreign") is not None or sup.get("institution") is not None):
+        net = (sup.get("foreign") or 0) + (sup.get("institution") or 0)
+        volu_items.append({"label": "외국인+기관 순매수",
+                           "value": f"{net:+,.0f}주 ({sup.get('bizdate') or '최근'})",
+                           "score": 1.0 if net > 0 else (-1.0 if net < 0 else 0.0)})
+    volume_summary = (
+        "거래량과 OBV가 함께 늘어 수급이 유입되는 구간입니다." if (vr_score or 0) > 0 and (obv_score or 0) > 0 else
+        "거래량·OBV가 약해 수급이 빠지는 구간입니다." if (vr_score or 0) < 0 and (obv_score or 0) < 0 else
+        "수급 신호가 뚜렷하지 않은 구간입니다.")
+
+    axes = [_axis("trend", "추세", trend_items, trend_summary),
+            _axis("momentum", "모멘텀", mom_items, mom_summary),
+            _axis("volatility", "변동성", vol_items, vol_summary),
+            _axis("volume", "거래량·수급", volu_items, volume_summary)]
+    score = round(sum(a["score"] * a["weight"] for a in axes), 1)
+    if score >= 45:
+        verdict, grade, tone = "강력 매수", 5, "strong-buy"
+    elif score >= 15:
+        verdict, grade, tone = "분할 매수", 4, "buy"
+    elif score > -15:
+        verdict, grade, tone = "관망·보유", 3, "neutral"
+    elif score > -45:
+        verdict, grade, tone = "분할 익절", 2, "sell"
+    else:
+        verdict, grade, tone = "매도 주의", 1, "strong-sell"
+
+    flags: List[str] = []
+    if c200 is not None and close < c200:
+        flags.append("종가가 MA200 아래(장기 추세 이탈)")
+    if r_now is not None and r_now >= 70:
+        flags.append(f"RSI {r_now:.1f} 과매수")
+    if r_now is not None and r_now <= 30:
+        flags.append(f"RSI {r_now:.1f} 과매도")
+    if squeeze:
+        flags.append("볼린저 밴드 수축(스퀴즈)")
+    if adx_v is not None and adx_v >= 25:
+        flags.append(f"ADX {adx_v:.1f} — 추세 강함")
+    for pt in patterns[:3]:
+        if pt["ago"] <= 5 and pt["type"] in ("ma_cross", "macd_cross", "stoch_cross", "rsi_reversal"):
+            flags.append(pt["text"] + f" ({pt['ago']}거래일 전)")
+
+    ma200_tail = [rnd(v) for v in ma200[-CANDLE_DAYS:]]
+    return {
+        "available": True,
+        "asof": _series_date(rows, n - 1),
+        "close": rnd(close),
+        "verdict": verdict, "grade": grade, "tone": tone, "score": score,
+        "axes": axes,
+        "indicators": {
+            "stoch": {"k": rnd(k_now, 1), "d": rnd(d_now, 1),
+                      "state": ("과매수" if (k_now is not None and k_now >= 80) else
+                                ("과매도" if (k_now is not None and k_now <= 20) else "중립"))},
+            "adx": {"value": rnd(adx_v, 1), "plus_di": rnd(pdi_v, 1), "minus_di": rnd(ndi_v, 1),
+                    "state": ("추세 강함" if (adx_v is not None and adx_v >= 25) else
+                              ("추세 형성" if (adx_v is not None and adx_v >= 20) else "추세 약함")),
+                    "direction": ("상승" if (pdi_v is not None and ndi_v is not None and pdi_v > ndi_v) else "하락")},
+            "atr": {"value": rnd(a14), "pct": rnd(atr_pct, 2)},
+            "obv": {"value": round(obv[-1]) if obv else None, "state": obv_state,
+                    "slope20": round(obv_slope) if obv_slope is not None else None},
+            "bollinger": {"percent_b": rnd(percent_b, 1), "width_pct": rnd(width_now, 2), "squeeze": squeeze},
+        },
+        "fib": fib,
+        "pivots": piv,
+        "patterns": patterns,
+        "flags": flags[:8],
+        "series": {"ma200": ma200_tail},
+    }
+
+
+def earnings_summary(fin: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """기업분석 재무제표에서 실적 모니터링용 최근 실적과 전년 대비 증감률을 뽑는다.
+
+    전년 동기(같은 분기) 값이 있으면 그것을, 없으면 최근 연간 vs 전년 연간을 쓴다.
+    비교할 값이 없으면 증감률을 비워 둔다(추정하지 않음).
+    """
+    if not fin:
+        return None
+    annual = [p for p in (fin.get("annual") or []) if not p.get("consensus")]
+    quarter = [p for p in (fin.get("quarter") or []) if not p.get("consensus")]
+    latest = None
+    basis = None
+    ref = None
+    if quarter:
+        latest = quarter[-1]
+        key = str(latest.get("key") or "")
+        if key.isdigit() and len(key) == 6:
+            prev_key = str(int(key) - 100).zfill(6)
+            ref = next((p for p in (fin.get("quarter") or []) if str(p.get("key")) == prev_key), None)
+        basis = "전년 동기"
+    if latest is None and annual:
+        latest = annual[-1]
+        ref = annual[-2] if len(annual) >= 2 else None
+        basis = "전년 연간"
+    if latest is None:
+        return None
+
+    def yoy(cur_v, ref_v):
+        if cur_v is None or ref_v in (None, 0):
+            return None
+        return round((cur_v / ref_v - 1) * 100, 2)
+
+    revenue_yoy = yoy(latest.get("revenue"), (ref or {}).get("revenue"))
+    op_yoy = yoy(latest.get("op_income"), (ref or {}).get("op_income"))
+    if not ref:
+        basis = "전년 동기 자료 없음" if quarter else "비교 불가"
+
+    # 분기 전년동기 값이 없을 때 참고할 수 있는 연간 YoY(다른 기간끼리 섞어 비교하지 않고 따로 둔다).
+    annual_yoy = None
+    if len(annual) >= 2:
+        annual_yoy = {"label": str(annual[-1].get("label")),
+                      "revenue_yoy": yoy(annual[-1].get("revenue"), annual[-2].get("revenue")),
+                      "op_income_yoy": yoy(annual[-1].get("op_income"), annual[-2].get("op_income"))}
+
+    return {
+        "label": ("최근 분기 " + str(latest.get("label"))) if quarter else ("최근 연간 " + str(latest.get("label"))),
+        "period": "quarter" if quarter else "annual",
+        "revenue": latest.get("revenue"), "op_income": latest.get("op_income"),
+        "net_income": latest.get("net_income"), "op_margin": latest.get("op_margin"),
+        "revenue_yoy": revenue_yoy, "op_income_yoy": op_yoy,
+        "yoy_basis": basis, "yoy_available": bool(ref),
+        "annual_yoy": annual_yoy,
+        "unit": fin.get("unit") or "억원",
+    }
 
 
 def technique_signal(tech: Dict[str, Any]) -> Dict[str, Any]:
@@ -1108,9 +1707,18 @@ def timing_advice(rows: List[Dict[str, Any]], tech: Dict[str, Any],
     add("20일 고점", high20); add("60일 고점", high60)
     add("52주 고점", high_all); add("52주 저점", low_all)
 
-    supports = sorted([c for c in cands if c["value"] < close * 0.998],
+    # 피보나치 되돌림(최근 120봉 스윙 고·저점)과 클래식 피봇을 추가 후보로 넣는다.
+    fib = fib_levels(rows, 120)
+    if fib:
+        for lv in fib["levels"]:
+            add("피보나치 " + str(lv["ratio"]) + "%", lv["price"])
+    piv = pivot_levels(highs, lows, closes)
+    for pk, pname in (("s1", "피봇 S1"), ("s2", "피봇 S2"), ("r1", "피봇 R1"), ("r2", "피봇 R2")):
+        add(pname, piv.get(pk))
+
+    supports = sorted([c for c in cands if c["value"] < close * 0.995],
                       key=lambda c: c["value"], reverse=True)
-    resistances = sorted([c for c in cands if c["value"] > close * 1.002],
+    resistances = sorted([c for c in cands if c["value"] > close * 1.005],
                          key=lambda c: c["value"])
 
     def zone(level: float, items: List[Dict[str, Any]], names: List[str]) -> Dict[str, Any]:
@@ -1150,10 +1758,11 @@ def timing_advice(rows: List[Dict[str, Any]], tech: Dict[str, Any],
                    "label": "1차 목표 + ATR14", "basis": ["상위 저항 부재 — 변동성 기준 확장"]}
     target2["kind"] = "목표·차익실현 2차"
 
-    stop_price = min(entry1["price"], low20) - max(a * 1.0, entry1["price"] * 0.01)
+    stop_price = entry1["price"] - max(a * 0.5, entry1["price"] * 0.01)
     stop = {"price": rnd(stop_price),
-            "label": "20일 저점 - ATR14",
-            "basis": [f"20일 저점 {rnd(low20)} 아래로 이탈 시 추세 훼손", f"ATR14 {rnd(a)}"],
+            "label": "직전 지지 이탈 + ATR14 보정",
+            "basis": [f"1차 지지 {rnd(entry1['price'])} 아래로 이탈 시 추세 훼손",
+                      f"ATR14 {rnd(a)}의 절반({rnd(a * 0.5)})만큼 여유"],
             "kind": "손절·리스크 관리선"}
 
     rr = None
@@ -1228,7 +1837,7 @@ def technical_block(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     lows = [r["l"] for r in rows]
     vols = [r["v"] for r in rows]
 
-    ma5, ma20, ma60, ma120 = (sma(closes, n) for n in (5, 20, 60, 120))
+    ma5, ma20, ma60, ma120, ma200 = (sma(closes, n) for n in (5, 20, 60, 120, 200))
     rsis = rsi(closes, 14)
     macd_line, macd_sig, macd_hist = macd(closes)
     bb_u, bb_m, bb_l = bollinger(closes, 20, 2)
@@ -1237,6 +1846,7 @@ def technical_block(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     prev = closes[-2] if len(closes) > 1 else None
     cur = {
         "ma5": last(ma5), "ma20": last(ma20), "ma60": last(ma60), "ma120": last(ma120),
+        "ma200": last(ma200),
         "rsi14": last(rsis),
         "macd": last(macd_line), "macd_signal": last(macd_sig), "macd_hist": last(macd_hist),
         "bb_upper": last(bb_u), "bb_mid": last(bb_m), "bb_lower": last(bb_l),
@@ -1244,7 +1854,8 @@ def technical_block(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     # 이동평균 대비 위치(%)
     pos = {k: pct(close, cur[v]) for k, v in
-           (("ma5", "ma5"), ("ma20", "ma20"), ("ma60", "ma60"), ("ma120", "ma120"))}
+           (("ma5", "ma5"), ("ma20", "ma20"), ("ma60", "ma60"), ("ma120", "ma120"),
+            ("ma200", "ma200"))}
 
     # 이동평균 배열
     m20, m60, m120 = cur["ma20"], cur["ma60"], cur["ma120"]
@@ -1268,11 +1879,16 @@ def technical_block(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         if base:
             slope20 = round((ma20_series[-1] / base - 1) * 100, 2)
 
-    # 추세 진단
-    if alignment.startswith("정배열") and (slope20 or 0) > 0:
+    # 추세 진단 (MA200 장기 추세 포함)
+    m200 = cur.get("ma200")
+    if alignment.startswith("정배열") and (slope20 or 0) > 0 and (m200 is None or close > m200):
         trend = "상승 추세(정배열)"
-    elif alignment.startswith("역배열") and (slope20 or 0) < 0:
+    elif alignment.startswith("역배열") and (slope20 or 0) < 0 and (m200 is None or close < m200):
         trend = "하락 추세(역배열)"
+    elif m200 and close < m200 and (slope20 or 0) < 0:
+        trend = "장기 하락(MA200 아래)"
+    elif m200 and close > m200 and (slope20 or 0) > 0:
+        trend = "장기 상승(MA200 위)"
     elif m60 and close > m60 and (slope20 or 0) > 0:
         trend = "상승 흐름(조정 후 반등)"
     elif m60 and close < m60 and (slope20 or 0) < 0:
@@ -1490,6 +2106,7 @@ def collect_indices() -> List[Dict[str, Any]]:
         ta = technique_analysis(rows)
         sig = technique_signal(ta)
         advice = timing_advice(rows, ta, sig)
+        precision = precision_block(rows, tech, sig, ta)
         candles = candles_for_chart(rows)
         if patch:
             candles["last_bar"] = {"date": patch["date"], "source": patch["source"],
@@ -1515,11 +2132,41 @@ def collect_indices() -> List[Dict[str, Any]]:
             "signal": {"label": sig["label"], "grade": sig["grade"], "score": sig["score"],
                        "tone": sig["tone"], "reasons": sig["reasons"]},
             "advice": advice,
+            "precision": precision,
             "spark": tech["spark"],
             "candles": candles,
         })
         log(f"지수 수집 {spec['key']} {tech['close']} ({tech['change_pct']}%) → {sig['label']}")
     return out
+
+
+def collect_fx() -> Dict[str, Any]:
+    """주요 환율(달러/원·달러/엔·유로/달러·달러/위안 등)을 Yahoo 일봉으로 수집한다."""
+    items: List[Dict[str, Any]] = []
+    for spec in FX:
+        ch = yahoo_chart(spec["symbol"], "6mo")
+        if not ch or not ch["rows"]:
+            warn(f"환율 {spec['pair']} 수집 실패")
+            continue
+        rows = ch["rows"]
+        closes = [r["c"] for r in rows]
+        cur = closes[-1]
+        prev = closes[-2] if len(closes) > 1 else None
+        items.append({
+            "key": spec["key"], "name": spec["name"], "pair": spec["pair"],
+            "symbol": spec["symbol"], "unit": spec["unit"], "digits": spec["digits"],
+            "value": rnd(cur, spec["digits"]),
+            "change": rnd(cur - prev, spec["digits"]) if prev is not None else None,
+            "change_pct": pct(cur, prev),
+            "high20": rnd(max(closes[-20:]), spec["digits"]) if len(closes) >= 20 else None,
+            "low20": rnd(min(closes[-20:]), spec["digits"]) if len(closes) >= 20 else None,
+            "asof": dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
+            "spark": [rnd(c, spec["digits"]) for c in closes[-60:]],
+        })
+        log(f"환율 {spec['pair']} {cur}")
+    return {"items": items,
+            "note": ("주요 환율은 Yahoo Finance 일봉 종가(지연) 기준입니다. 원/달러는 1달러당 원화, "
+                     "달러/엔은 1달러당 엔, 유로/달러·달러/위안은 1단위당 달러·위안 표기입니다.")}
 
 
 def collect_liquidity() -> Dict[str, Any]:
@@ -2048,11 +2695,11 @@ def prefetch_all() -> None:
     본 수집 루프는 이 캐시만 읽으므로 종목이 늘어나도 전체 실행 시간이 크게 늘지 않는다.
     """
     def chart_job(spec: Dict[str, str]):
-        ch = yahoo_chart(spec["ticker"], "1y")
+        ch = yahoo_chart(spec["ticker"], "2y")
         alt = None
         if not ch and spec["market"] == "KR" and spec["ticker"].endswith(".KS"):
             alt_ticker = spec["ticker"][:-3] + ".KQ"
-            alt_ch = yahoo_chart(alt_ticker, "1y")
+            alt_ch = yahoo_chart(alt_ticker, "2y")
             if alt_ch:
                 alt, ch = alt_ticker, alt_ch
         return spec["code"], ch, alt
@@ -2207,6 +2854,7 @@ def collect_stocks() -> List[Dict[str, Any]]:
                     )
 
         # 3) 스크리너 태그
+        row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
         row["tags"] = screen_tags(row)
         out.append(row)
         log(f"종목 수집 {row['name']} {row['close']} ({row['change_pct']}%)")
@@ -2444,6 +3092,10 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
             rep["financials"] = None
             if kr:
                 warn(f"기업실적 수집 실패 {s.get('name')}({code})")
+        # 실적 모니터링 보드용 요약(최근 분기/연간 + 전년 대비)
+        rep["earnings"] = earnings_summary(rep.get("financials"))
+        rep["consensus"] = s.get("consensus")
+        rep["precision_verdict"] = (s.get("precision") or {}).get("verdict")
         if kr:
             rep["disclosures"] = PRE["disclosure"].get(code, [])
         else:
@@ -2564,6 +3216,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     print(f"[fetch] 수집 시작 {started.astimezone().isoformat(timespec='seconds')}")
     indices = collect_indices()
     liquidity = collect_liquidity()
+    fx = collect_fx()
     kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
     supply = collect_supply(prev_history)
@@ -2581,7 +3234,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "timezone": "Asia/Seoul",
             "collector": "stock-platform/scripts/fetch_data.py",
             "sources": [
-                {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표"},
+                {"name": "Yahoo Finance chart/v8 API", "use": "지수·종목 일봉, 글로벌 지표·주요 환율"},
                 {"name": "Yahoo Finance quote/v7 API", "use": "미국 종목 PER/PBR/배당수익률/시총"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
                 {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
@@ -2591,11 +3244,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ],
             "regions": _region_order(indices),
             "techniques": [
-                {"key": "ma", "name": "이동평균선", "sub": "MA 5·20·60·120"},
+                {"key": "ma", "name": "이동평균선", "sub": "MA 5·20·60·120·200"},
                 {"key": "bb", "name": "볼린저 밴드", "sub": "20일 · ±2σ"},
                 {"key": "macd", "name": "MACD", "sub": "12·26·9"},
                 {"key": "rsi", "name": "RSI", "sub": "14일"},
                 {"key": "ichimoku", "name": "일목균형표", "sub": "전환 9 · 기준 26 · 선행스팬 52"},
+            ],
+            "precision_indicators": [
+                {"key": "stoch", "name": "스토캐스틱 슬로우", "sub": "%K 14·3 · %D 3"},
+                {"key": "adx", "name": "ADX", "sub": "14 · +DI/-DI"},
+                {"key": "atr", "name": "ATR", "sub": "14 (변동성)"},
+                {"key": "obv", "name": "OBV", "sub": "거래량 에너지"},
+                {"key": "fib", "name": "피보나치", "sub": "최근 120봉 스윙 23.6~78.6%"},
+                {"key": "pivot", "name": "피봇 지지·저항", "sub": "P·S1·S2·R1·R2"},
             ],
             "counts": {
                 "indices": len(indices),
@@ -2604,6 +3265,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "stocks_kr": sum(1 for s in stocks if s.get("market") == "KR"),
                 "stocks_us": sum(1 for s in stocks if s.get("market") == "US"),
                 "liquidity": len(liquidity["indicators"]),
+                "fx": len(fx["items"]),
                 "liquidity_kr": len(kr_liquidity["items"]),
                 "bonds": len(bonds["items"]),
                 "companies": len(companies["reports"]),
@@ -2615,6 +3277,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         },
         "indices": indices,
         "liquidity": liquidity,
+        "fx": fx,
         "liquidity_kr": kr_liquidity,
         "bonds": bonds,
         "supply": supply,
@@ -2641,7 +3304,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
           f"({os.path.getsize(companies_path)/1024:.1f} KB) / {krx_path} "
           f"({os.path.getsize(krx_path)/1024:.1f} KB)")
     print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} / 유동성 {len(liquidity['indicators'])}+"
-          f"{len(kr_liquidity['items'])} / 국채금리 {len(bonds['items'])} / "
+          f"{len(kr_liquidity['items'])} / 환율 {len(fx['items'])} / 국채금리 {len(bonds['items'])} / "
           f"기업리포트 {len(companies['reports'])} / 상장법인 {krx.get('counts', {}).get('total', 0)} / "
           f"수급 기준일 {supply.get('bizdate')} (이력 {len(supply['history'])}일)")
     if WARNINGS:

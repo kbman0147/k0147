@@ -951,7 +951,7 @@
     var factors = [];
     if (dxy20 !== null) {
       factors.push(dxy20 > 0
-        ? '달러 인덱스가 ' + fmt(dxy.value, 1) + '로 최근 20거래일 새 ' + dxy20.toFixed(1) + '% 올라 달러가 강해지고 있어요. 달러가 강하면 미국으로 돈이 모여 한국 같은 신흥국 증시로 오는 돈이 줄어듭니다.'
+        ? '달러 인덱스가 ' + fmt(dxy.value, 1) + '로 최근 20거래일 새 ' + dxy20.toFixed(1) + '% 올라 달러가 강해지고 있어요. 달러가 강하면 미국으로 돈이 모여 한국 같은 신흥국 증시로 오는 돈이 줄어들어요.'
         : '달러 인덱스가 ' + fmt(dxy.value, 1) + '로 최근 20거래일 새 ' + Math.abs(dxy20).toFixed(1) + '% 내려 달러가 약해졌어요. 달러가 약하면 신흥국으로 돈이 흘러가기 좋은 환경이에요.');
     }
     if (us10 && typeof us10.change_20d === 'number' && Math.abs(us10.change_20d) >= 0.05) {
@@ -2068,7 +2068,7 @@
         '<div class="plan-line"><span class="plan-tag">' + tag + '</span>' +
         '<b class="plan-price">' + money(box.price) + '</b>' +
         '<em class="plan-dist ' + cls(d) + '">' + (d === null ? '' : (d > 0 ? '+' : '') + d.toFixed(1) + '%') + '</em></div>' +
-        '<p class="plan-why">' + why + (box.label ? ' <span class="basis">(' + easyBasis(box.label) + ')</span>' : '') + '</p>' +
+        '<p class="plan-why">' + why + (box.label ? ' <span class="basis">· ' + easyBasis(box.label) + '</span>' : '') + '</p>' +
         '</div>';
     }
 
@@ -2222,7 +2222,7 @@
   function axisCardsHtml(p) {
     if (!p || !p.axes) return '';
     var cards = p.axes.map(function (ax) {
-      var kind = triOfScore(ax.score);
+      var kind = triOfIndex(ax.score);
       var volWord = { buy: '안정', neutral: '보통', sell: '출렁임' };
       var headPill = triPill(kind, null, 'sm');
       if (ax.key === 'volatility') {

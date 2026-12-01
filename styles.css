@@ -843,8 +843,8 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 .cnt-chip.sell { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 40%, transparent); }
 .cnt-chip.neutral { color: var(--text-dim); }
 .cnt-bar {
-  flex: 1 1 140px; display: flex; height: 8px; border-radius: 999px;
-  overflow: hidden; background: var(--line-soft); min-width: 110px;
+  flex: 0 1 200px; display: flex; height: 8px; border-radius: 999px;
+  overflow: hidden; background: var(--line-soft); min-width: 110px; max-width: 220px;
 }
 .cnt-bar i { display: block; height: 100%; }
 .cnt-bar i.buy { background: var(--buy); }

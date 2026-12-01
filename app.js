@@ -2062,11 +2062,11 @@
         var code = b.getAttribute('data-pfdel');
         var h = STATE.portfolio.filter(function (x) { return x.code === code; })[0];
         if (!h) return;
-        if (!window.confirm('“' + h.name + '”을(를) 보유종목에서 삭제할까요?')) return;
+        if (!window.confirm('“' + h.name + '” 종목을 보유종목에서 삭제할까요?')) return;
         STATE.portfolio = STATE.portfolio.filter(function (x) { return x.code !== code; });
         savePortfolio();
         if (STATE.pfEdit === code) { STATE.pfEdit = ''; STATE.pfCode = ''; }
-        STATE.pfMsg = h.name + '을(를) 삭제했습니다.';
+        STATE.pfMsg = h.name + ' 종목을 삭제했습니다.';
         renderPortfolio();
       });
     });
@@ -2124,7 +2124,7 @@
     STATE.portfolio.forEach(function (x, i) { if (x.code === code) idx = i; });
     if (idx >= 0) STATE.portfolio[idx] = entry; else STATE.portfolio.push(entry);
     savePortfolio();
-    STATE.pfMsg = entry.name + ' ' + (idx >= 0 ? '정보를 수정했습니다.' : '을(를) 추가했습니다.');
+    STATE.pfMsg = entry.name + ' ' + (idx >= 0 ? '정보를 수정했습니다.' : '종목을 추가했습니다.');
     STATE.pfEdit = ''; STATE.pfCode = ''; STATE.pfQuery = '';
     STATE.pfForm = { avg: '', qty: '', targetPct: '15', stopPct: '7' };
     renderPortfolio();

@@ -583,7 +583,11 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 
 @media (max-width: 560px) {
   body { font-size: 14px; }
-  .topbar { padding: 11px 13px 8px; }
+  .topbar { padding: 11px 13px 8px; gap: 8px; }
+  .brand { gap: 8px; }
+  .logo { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 7px; }
+  .brand-text h1 { font-size: 15px; white-space: nowrap; }
+  .meta { max-width: 30vw; font-size: 10.5px; }
   .tabs { padding: 8px 13px 0; top: 58px; }
   main { padding: 12px 13px 32px; }
   .grid-cards { grid-template-columns: minmax(0, 1fr); }

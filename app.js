@@ -1534,16 +1534,23 @@
       return '<option value="' + o.key + '"' + (STATE.sort.key === o.key ? ' selected' : '') + '>' + o.label + '</option>';
     }).join('');
 
+    // 모바일에서는 조건 묶음을 접어 두어 결과 표가 첫 화면에 보이게 한다.
+    var isNarrow = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth < 720 : false;
+    var filtOpen = (STATE.scrFilterOpen === undefined || STATE.scrFilterOpen === null) ? !isNarrow : STATE.scrFilterOpen;
+    var applied = (STATE.asset !== 'ALL' ? 1 : 0) + (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
+
     $('#screenBody').innerHTML =
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button></div>' +
+      '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
+      '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
       '<div class="chip-groups">' +
       '<div class="chip-group"><span class="cg-label">자산·시장</span>' + assetHtml + '</div>' +
       '<div class="chip-group"><span class="cg-label">타이밍 신호</span>' + timingHtml +
       '<button class="chip fav-chip' + (STATE.favOnly ? ' on' : '') + '" data-favonly="1">★ 관심종목만' +
       '<span class="cnt">' + favCount + '</span></button></div>' +
       '<div class="chip-group"><span class="cg-label">기술적·가치 조건</span>' + chipHtml + '</div>' +
-      '</div>' +
+      '</div></details>' +
       sumHtml +
       '<div class="scr-toolbar"><span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
@@ -1556,6 +1563,8 @@
       '값이 없는 항목은 조건 판정에서 제외됩니다(추정치를 만들지 않음).</div>';
 
     var box = $('#screenBody');
+    var fbox = $('.scr-filter-box', box);
+    if (fbox) fbox.addEventListener('toggle', function () { STATE.scrFilterOpen = fbox.open; });
 
     $$('[data-asset]', box).forEach(function (b) {
       b.addEventListener('click', function () { STATE.asset = b.getAttribute('data-asset'); renderScreener(); });

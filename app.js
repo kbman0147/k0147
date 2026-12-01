@@ -3598,7 +3598,7 @@
       return '<div class="pf-sum-cell"><span>' + c[0] + '</span><b class="' + cl + '">' + c[1] + '</b></div>';
     }).join('') + '</div>' +
       (missing ? '<div class="hint">시세가 수집되지 않은 ' + missing + '종목은 합계에서 뺐습니다.</div>' : '') +
-      (hasUsd ? '<div class="hint">미국 종목은 수집된 달러/원 환율 ' + fmt(usdKrw(), 2) + '원으로 원화 환산해 합산했습니다.</div>' : '');
+      (hasUsd ? '<div class="hint">미국 종목은 환율 ' + fmt(usdKrw(), 2) + '원으로 원화 환산</div>' : '');
   }
 
   function pfFormHtml() {
@@ -4166,8 +4166,7 @@
       (STATE.pfCopyMsg ? '<div class="hint pf-msg" id="pfCopyMsg">' + STATE.pfCopyMsg + '</div>' : '') +
       '<textarea id="pfCopySrc" class="pf-copy-src" readonly aria-hidden="true" tabindex="-1">' +
         pfCopyText(rows) + '</textarea>' +
-      '<div class="hint">알림 기준: 내 목표 수익률·손절 기준, 종목 차트의 1차 목표·손절선·1차 매수 자리(±3%), ' +
-        '최근 7거래일 안의 기법 신호 전환(이동평균·볼린저·MACD·RSI·일목). 매매 권유가 아닙니다.</div>' +
+      '<div class="hint">알림 기준: 목표·손절선·1차 매수 자리(±3%)·최근 7거래일 신호 전환</div>' +
     '</div>';
   }
 
@@ -4264,14 +4263,13 @@
       (t.msg ? '<div class="hint pf-msg">' + t.msg + '</div>' : '') +
       (exportOn
         ? '<div class="pf-transfer-body">' +
-            '<div class="hint">아래 내용을 다른 기기의 [가져오기]에 붙여넣으세요. 복사가 막힌 브라우저라면 아래 칸을 길게 눌러 전체 선택 → 복사하세요.</div>' +
+            '<div class="hint">아래 내용을 다른 기기의 [가져오기]에 붙여넣으세요.</div>' +
             '<textarea id="pfExportText" class="pf-transfer-text" readonly rows="4">' +
               (STATE.pfExportJson || '') + '</textarea></div>'
         : '') +
       (importOn
         ? '<div class="pf-transfer-body">' +
-            '<div class="hint">다른 기기에서 복사한 JSON을 붙여넣고 [적용]을 누르세요. ' +
-              ' 덮어쓰기는 이 기기의 보유종목·관심종목을 바꾸고, 병합은 없는 종목만 더합니다.</div>' +
+            '<div class="hint">다른 기기에서 복사한 JSON을 붙여넣고 [적용] — 덮어쓰기는 교체, 병합은 없는 종목만 추가</div>' +
             '<textarea id="pfImportText" class="pf-transfer-text" rows="4" placeholder=\'{"app":"stock-insight-portfolio","portfolio":[…],"favs":[…]}\'></textarea>' +
             '<div class="pf-transfer-actions" style="margin-top:8px">' +
               '<button class="btn-primary" data-pfapply="replace">적용(덮어쓰기)</button>' +
@@ -4280,7 +4278,7 @@
             '</div></div>'
         : '') +
       (exportOn || importOn || t.msg ? '' :
-        '<div class="hint">이 브라우저에만 저장되므로, 폰을 바꾸거나 다른 PC에서도 같은 종목을 보려면 이 버튼으로 옮기세요.</div>') +
+        '<div class="hint">이 브라우저에만 저장 — 기기를 바꿀 때 이 버튼으로 옮기세요</div>') +
     '</div>';
   }
 

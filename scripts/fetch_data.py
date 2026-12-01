@@ -185,22 +185,22 @@ ETFS: Sequence[Dict[str, Any]] = (
      "sector": "ETF · 금리(MMF)", "asset_type": "ETF"},
     {"code": "459580", "ticker": "459580.KS", "name": "KODEX CD금리액티브(합성)", "market": "KR", "krx": "KOSPI",
      "sector": "ETF · 금리(CD)", "asset_type": "ETF"},
-    {"code": "SPY", "ticker": "SPY", "name": "SPDR S&P 500 (SPY)", "market": "US",
+    {"code": "SPY", "ticker": "SPY", "name": "SPDR S&P 500", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
      "keywords": ["SPY", "SPDR", "S&P500", "스파이", "미국S&P500"]},
-    {"code": "QQQ", "ticker": "QQQ", "name": "Invesco QQQ (QQQ)", "market": "US",
+    {"code": "QQQ", "ticker": "QQQ", "name": "Invesco QQQ", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
      "keywords": ["QQQ", "Invesco", "나스닥100", "큐큐큐"]},
-    {"code": "VOO", "ticker": "VOO", "name": "Vanguard S&P 500 (VOO)", "market": "US",
+    {"code": "VOO", "ticker": "VOO", "name": "Vanguard S&P 500", "market": "US",
      "sector": "ETF · 미국지수", "asset_type": "ETF",
      "keywords": ["VOO", "Vanguard", "S&P500", "뱅가드"]},
-    {"code": "SCHD", "ticker": "SCHD", "name": "Schwab US Dividend (SCHD)", "market": "US",
+    {"code": "SCHD", "ticker": "SCHD", "name": "Schwab US Dividend Equity", "market": "US",
      "sector": "ETF · 미국배당", "asset_type": "ETF",
      "keywords": ["SCHD", "Schwab", "배당", "슈드"]},
-    {"code": "TLT", "ticker": "TLT", "name": "iShares 20+ Treasury (TLT)", "market": "US",
+    {"code": "TLT", "ticker": "TLT", "name": "iShares 20+ Year Treasury", "market": "US",
      "sector": "ETF · 미국채권", "asset_type": "ETF",
      "keywords": ["TLT", "iShares", "미국채", "장기채"]},
-    {"code": "SMH", "ticker": "SMH", "name": "VanEck Semiconductor (SMH)", "market": "US",
+    {"code": "SMH", "ticker": "SMH", "name": "VanEck Semiconductor", "market": "US",
      "sector": "ETF · 미국반도체", "asset_type": "ETF",
      "keywords": ["SMH", "VanEck", "반도체", "필라델피아"]},
 )
@@ -2646,7 +2646,8 @@ def collect_etf_list() -> Dict[str, Any]:
         "note": ("국내 상장 ETF 전체 목록입니다. 현재가·등락률·NAV·설정액·거래대금은 수집 시점(네이버 증권) "
                  "스냅샷이라 실시간이 아니고, NAV·괴리율·3개월 수익률이 비어 있는 항목은 원천에 값이 없는 것입니다"
                  "(추정치를 만들지 않음). 상세 일봉·4축 차트·매수/매도 타이밍은 이 목록이 아니라 "
-                 "market_data.json 의 stocks 중 asset_type=ETF 항목에 들어 있습니다."),
+                 "market_data.json 의 stocks 중 asset_type=ETF 항목에 들어 있습니다. 화면이 읽는 것은 같은 내용을 "
+                 "담은 market_data.json.etf_list 이고(자동 갱신 대상), 이 파일은 참고용 스냅샷입니다."),
         "sources": [
             {"name": "NAVER 증권 ETF 목록 API(etfItemList)",
              "use": "국내 상장 ETF 종목코드·종목명·현재가·등락률·NAV·설정액·거래대금·3개월 수익률"},

@@ -755,7 +755,14 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
     grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
     padding: 7px max(12px, calc((100% - 640px) / 2)) 8px;
   }
-  .tab { font-size: 12.5px; padding: 6px 4px; }
+  /* 3×3 격자임이 한눈에 보이도록 탭을 엷은 타일로 둔다. */
+  .tab {
+    font-size: 12.5px; padding: 6px 4px;
+    border-color: var(--line-soft);
+    background: color-mix(in srgb, var(--card) 55%, transparent);
+    border-radius: 10px;
+  }
+  .tab.is-active { border-color: transparent; }
 }
 
 @media (max-width: 720px) {

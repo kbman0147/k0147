@@ -906,7 +906,7 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
 .axis-head { flex-wrap: wrap; }
 .axis-summary { font-size: 12px; }
 .axis { display: flex; flex-direction: column; }
-.axis-summary { order: 0; }
+.axis-grid { align-items: start; }
 
 /* ---- ④ 5대 기법 표 ---- */
 .tech-table th:nth-child(3), .tech-table td:nth-child(3) { min-width: 200px; }

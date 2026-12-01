@@ -1821,7 +1821,13 @@
     var cards = p.axes.map(function (ax) {
       var kind = triOfScore(ax.score);
       var volWord = { buy: '안정', neutral: '보통', sell: '출렁임' };
-      var headPill = ax.key === 'volatility' ? triPill(kind, volWord[kind], 'sm') : triPill(kind, null, 'sm');
+      var headPill = triPill(kind, null, 'sm');
+      if (ax.key === 'volatility') {
+        // 변동성은 점수보다 실제 하루 변동 폭(ATR%)이 체감과 맞으므로 그 값으로 표기
+        var vp = (p.indicators && p.indicators.atr) ? p.indicators.atr.pct : null;
+        var vk = (vp === null || vp === undefined) ? kind : (vp >= 4 ? 'sell' : (vp >= 2 ? 'neutral' : 'buy'));
+        headPill = triPill(vk, volWord[vk], 'sm');
+      }
       var visible = (ax.items || []).map(function (it) {
         var sc = it.score === null || it.score === undefined ? 0 : it.score;
         var easy = easyItem(it.label, it.value, sc, p);
@@ -1839,8 +1845,8 @@
       }).join('');
       var w = Math.min(50, Math.abs(ax.score) / 2);
       var bar = ax.score >= 0
-        ? '<i style="left:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--up') + '"></i>'
-        : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--down') + '"></i>';
+        ? '<i style="left:50%;width:' + w.toFixed(1) + '%;background:' + cssVar('--buy') + '"></i>'
+        : '<i style="left:' + (50 - w).toFixed(1) + '%;width:' + w.toFixed(1) + '%;background:' + cssVar('--sell') + '"></i>';
       return '<div class="axis axis-' + kind + '">' +
         '<div class="axis-head"><b>' + (EASY_AXIS_NAME[ax.key] || ax.name) + '</b>' +
         headPill + '<span class="axis-weight">영향력 ' + Math.round(ax.weight * 100) + '%</span></div>' +

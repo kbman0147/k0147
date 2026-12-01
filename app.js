@@ -1902,7 +1902,7 @@
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
       '<span class="ss-scope">' + asset.emoji + ' ' + asset.label + '</span>' +
-      '<span class="ss-of">/ 전체 ' + all.length + '종목</span>' +
+      (STATE.asset === 'ALL' ? '' : '<span class="ss-of">/ 전체 ' + all.length + '종목</span>') +
       '<span class="ss-stats">' +
       triPill('buy', '매수 ' + buyN, 'sm') + triPill('neutral', '중립 ' + neuN, 'sm') + triPill('sell', '매도 ' + sellN, 'sm') +
       (avgChg === null ? '' : '<span class="ss-stat">평균 등락 <b class="' + cls(avgChg) + '">' + pct(avgChg, 2) + '</b></span>') +
@@ -1932,7 +1932,7 @@
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
-        (isEtfAsset(s) ? ' ' + etfBadge() : '') +
+        (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
         (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm') + '</td>' +

@@ -106,16 +106,16 @@ button { font-family: inherit; }
 .tabs {
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   /* 본문(최대 1280px)과 같은 폭을 넘지 않게 좌우 여백을 넓혀 가운데 정렬한다. */
-  padding: 7px max(18px, calc((100% - 1300px) / 2)) 8px;
+  padding: 7px max(18px, calc((100% - 1280px) / 2)) 8px;
   position: sticky; top: var(--topbar-h); z-index: 20;
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line-soft);
 }
 .tab {
-  min-width: 0; padding: 6px; border-radius: 999px;
+  min-width: 0; padding: 6px 5px; border-radius: 999px;
   background: transparent; border: 1px solid transparent;
   color: var(--text-dim); font-size: 13px; font-weight: 600; cursor: pointer;
   transition: .15s; text-align: center;
@@ -745,7 +745,7 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .paper-side.buy { color: var(--buy); background: color-mix(in srgb, var(--buy) 14%, transparent); }
 .paper-side.sell { color: var(--sell); background: color-mix(in srgb, var(--sell) 14%, transparent); }
 
-@media (max-width: 1329px) {
+@media (max-width: 1299px) {
   .tab .lab-long { display: none; }
   .tab .lab-short { display: inline; }
 }

@@ -321,7 +321,7 @@ if (chips.length) {
   var before = rowCount(__els['#screenBody']._html);
   try { chip._h.click(); } catch(e) { out.errors.push('chip: ' + e); }
   out.inter.filter = { tag: tag, before: before, after: rowCount(__els['#screenBody']._html),
-                       on: (__els['#screenBody']._html.match(/class="chip on"/g) || []).length };
+                       on: (__els['#screenBody']._html.match(/class="chip on" data-tag=/g) || []).length };
   // 필터 해제
   var chips2 = __parsed['[data-tag]'] || [];
   var same = chips2.filter(function(c){ return c.getAttribute('data-tag') === tag; })[0];
@@ -552,7 +552,15 @@ fetch = function(){ return {
         ("유동성 온도", "온도" in res["html"]["#liquidityBody"]),
         ("유동성 달러인덱스", "달러 인덱스" in res["html"]["#liquidityBody"]),
         ("스크리너 삼성전자", "삼성전자" in res["html"]["#screenBody"]),
-        ("스크리너 필터칩", "저평가" in res["html"]["#screenBody"]),
+        ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
+        ("스크리너 프리셋 5종", res["html"]["#screenBody"].count("data-preset=") == 5),
+        ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
+        ("스크리너 자산·타이밍 칩", "자산·시장" in res["html"]["#screenBody"]
+            and "타이밍 신호" in res["html"]["#screenBody"] and 'data-asset="KR_ETF"' in res["html"]["#screenBody"]),
+        ("스크리너 요약 카드", "screen-summary" in res["html"]["#screenBody"]),
+        ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
+            and "기업분석" in res["html"]["#screenBody"]),
+        ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
         ("차트 탭 시그널", "기술적 지표 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
         ("차트 안내문", "투자 자문이 아닙니다" in res["afterTabs"]["chart"]),
@@ -581,7 +589,7 @@ fetch = function(){ return {
     by_name = comp.get("byName") or ""
     by_biz = comp.get("byBizUnknown") or ""
     checks += [
-        ("차트 5대 기법 표", "차트 5대 기법 비교" in res["afterTabs"]["chart"]),
+        ("차트 분석 핵심 5가지", res["afterTabs"]["chart"].count('class="tech-card ') == 5),
         ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
         ("유동성 국채금리", "주요국 국채금리" in res["html"]["#liquidityBody"]),
         ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),

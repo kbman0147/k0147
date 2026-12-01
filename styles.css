@@ -988,3 +988,69 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .expert-card > summary, .vh-more > summary, .ax-detail > summary { display: none; }
   .strip-more[open] summary { display: none; }
 }
+
+/* ================================================================
+   2026-12-01 · 종목 발굴 스크리너 정교화 / 차트 분석 핵심 5가지
+   ================================================================ */
+.chip-groups { display: grid; gap: 8px; margin: 10px 0 12px; }
+.chip-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cg-label { flex: 0 0 auto; min-width: 98px; font-size: 11.5px; font-weight: 700; color: var(--text-faint); }
+.chip-buy.on { color: var(--buy); border-color: var(--buy); background: color-mix(in srgb, var(--buy) 14%, transparent); }
+.chip-sell.on { color: var(--sell); border-color: var(--sell); background: color-mix(in srgb, var(--sell) 14%, transparent); }
+.chip-neutral.on { color: var(--text); border-color: var(--text-faint); }
+
+.screen-summary {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card-hover);
+  padding: 12px 14px; margin-bottom: 12px;
+}
+.ss-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ss-count { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ss-unit { font-size: 12px; color: var(--text-faint); }
+.ss-of { font-size: 11.5px; color: var(--text-faint); }
+.ss-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.ss-stat { font-size: 11.5px; color: var(--text-dim); border-left: 1px solid var(--line); padding-left: 8px; }
+.ss-stat b { color: var(--text); font-variant-numeric: tabular-nums; }
+.ss-sent { margin: 8px 0 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.65; word-break: keep-all; }
+.ss-sent b { color: var(--text); }
+
+.scr-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.scr-toolbar select { min-width: 170px; }
+.screen-table { min-width: 1080px; }
+.screen-table .scr-reason {
+  font-size: 11.5px; color: var(--text-dim); min-width: 170px;
+  white-space: normal; word-break: keep-all; line-height: 1.5;
+}
+.screen-table .scr-act { white-space: nowrap; }
+.mini-btn {
+  font-size: 11px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg-soft); color: var(--text-dim); cursor: pointer; margin-right: 4px;
+}
+.mini-btn:hover { border-color: var(--accent); color: var(--accent); }
+.screen-table th:nth-child(4), .screen-table td:nth-child(4) { white-space: nowrap; }
+
+/* ---- 차트 분석 핵심 5가지 ---- */
+.tech-guide { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.tech-card {
+  border: 1px solid var(--line); border-left-width: 3px; border-radius: 12px;
+  background: var(--bg-soft); padding: 12px 13px; cursor: pointer; transition: border-color .15s, background .15s;
+}
+.tech-card:hover { background: var(--card-hover); }
+.tech-card.buy { border-left-color: var(--buy); }
+.tech-card.sell { border-left-color: var(--sell); }
+.tech-card.neutral { border-left-color: var(--neutral); }
+.tech-card.off { opacity: .62; }
+.tc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tc-head b { font-size: 14px; }
+.tc-what { margin: 7px 0 0; font-size: 12px; color: var(--text-faint); line-height: 1.6; word-break: keep-all; }
+.tc-now { margin: 7px 0 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.6; word-break: keep-all; }
+.tc-now b { color: var(--text); }
+.tc-facts {
+  margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line-soft);
+  font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; line-height: 1.6; word-break: keep-all;
+}
+
+@media (max-width: 720px) {
+  .cg-label { min-width: 100%; margin-bottom: -2px; }
+  .ss-stats { margin-left: 0; }
+  .ss-stat:first-child { border-left: 0; padding-left: 0; }
+}

@@ -275,7 +275,7 @@ try {
   __els['#pfAvg'].value = '23000';
   __els['#pfQty'].value = '50';
   var saveBtn = __els['#pfSave'];
-  if (saveBtn._h && saveBtn._h.click) saveBtn._h.click();
+  if (saveBtn && saveBtn._h && saveBtn._h.click) saveBtn._h.click();
   var etfHtml = (__els['#portfolioBody'] || {})._html || '';
   out.etf.added = etfHtml.indexOf('TIGER 미국S&P500') >= 0;
   out.etf.msg = (etfHtml.match(/class="hint pf-msg">([^<]*)</) || [])[1] || null;

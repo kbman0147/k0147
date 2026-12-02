@@ -80,12 +80,21 @@
           var rects = Array.prototype.filter.call(range.getClientRects(), function (x) { return x.width > 1 && x.height > 1; });
           if (rects.length > 1) {
             var ys = rects.map(function (x) { return Math.round(x.top); });
-            if (new Set(ys).size > 1) wrapped.push({ tag: el.tagName, cls: String(el.className).slice(0, 34), txt: t.slice(0, 30), lines: rects.length });
+            var el2 = el.tagName;
+            var shortish = t.length <= 24 && (t.indexOf(' ') < 0 || /\d/.test(t) || /^(BUTTON|TH|B|STRONG|EM|SPAN)$/.test(el2));
+            if (new Set(ys).size > 1 && shortish) wrapped.push({ tag: el2, cls: String(el.className).slice(0, 34), txt: t.slice(0, 30), lines: rects.length });
           }
         }
         return { docOver: docOver, tables: tblOver, overCount: over.length, over: over.slice(0, 10), wrappedCount: wrapped.length, wrapped: wrapped.slice(0, 22) };
       };
       (async function () {
+        // 데이터 로딩을 먼저 기다린다(로딩 중 측정하면 표가 비어 버린다).
+        for (var k = 0; k < 60; k++) {
+          var ml = doc.querySelector('#metaLine');
+          if (ml && ml.textContent && ml.textContent.indexOf('불러오') < 0 && doc.querySelector('#indexGrid')) break;
+          await wait(200);
+        }
+        await wait(400);
         for (var i = 0; i < tabs.length; i++) {
           var btn = doc.querySelector('.tab[data-tab="' + tabs[i] + '"]');
           if (!btn) { out[tabs[i]] = { error: 'no tab' }; continue; }

@@ -323,6 +323,7 @@
   function boot() {
     initTheme();
     bindTabs();
+    watchTableLayout();
     syncTopbarHeight();
     centerActiveTab(false);
     if (typeof window !== 'undefined' && window.addEventListener) {
@@ -523,6 +524,7 @@
     if (tab === 'company') { loadKrx(); renderCompany(); }
     fitCharts();
     centerActiveTab();
+    if (typeof decorateTables === 'function') decorateTables(document);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (tab !== prev) pushHistory();
   }
@@ -1053,6 +1055,99 @@
       el.addEventListener('click', go);
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     });
+  }
+
+  /* ---------------------------------------------------------------- 표 정리(모바일)
+     · 머리글 글자를 각 칸의 data-label 로 옮기고, 목록형 표에는 .m-cards 를 답아
+       좀은 화면(≤768px)에서 한 행이 한 장의 카드로 펼쳐지게 한다(CSS 전용).
+     · 가로로 넘치는 표에는 '밀어서 보기' 안내를 달해 잘린 열이 있다는 걸 알린다. */
+  var TABLE_CARD_CLASSES = ['screen-table', 'rise-table', 'pf-table', 'paper-table'];
+
+  function decorateTables(root) {
+    var scope = root || document;
+    $$('table', scope).forEach(function (t) {
+      var headRow = t.tHead && t.tHead.rows && t.tHead.rows[0];
+      if (!headRow || !t.tBodies) return;
+      var labels = [];
+      for (var h = 0; h < headRow.cells.length; h++) labels.push((headRow.cells[h].textContent || '').trim());
+      var isCard = false;
+      for (var c0 = 0; c0 < TABLE_CARD_CLASSES.length; c0++) {
+        if (t.classList && t.classList.contains(TABLE_CARD_CLASSES[c0])) isCard = true;
+      }
+      if (isCard && t.classList && !t.classList.contains('m-cards')) t.classList.add('m-cards');
+      for (var b = 0; b < t.tBodies.length; b++) {
+        var rows = t.tBodies[b].rows;
+        for (var r = 0; r < rows.length; r++) {
+          var cells = rows[r].cells;
+          if (!cells.length) continue;
+          // 카드 제목이 될 칸 — 앞 세 칸 중 가장 정보가 많은 칸(이름/종목 칸)
+          var titleIdx = 0, best = -1;
+          for (var c = 0; c < Math.min(3, cells.length); c++) {
+            var t2 = (cells[c].textContent || '').trim();
+            var w = t2.length + (cells[c].getAttribute('data-target') ? 10 : 0) +
+                    (String(cells[c].className).indexOf('name-cell') > -1 ? 10 : 0);
+            if (w > best) { best = w; titleIdx = c; }
+          }
+          for (var i2 = 0; i2 < cells.length; i2++) {
+            var td = cells[i2];
+            if (labels[i2] && !td.getAttribute('colspan') && td.getAttribute('data-label') !== labels[i2]) {
+              td.setAttribute('data-label', labels[i2]);
+            }
+            var txt2 = (td.textContent || '').trim();
+            if (!td.classList) continue;
+            if (i2 === titleIdx && !td.getAttribute('colspan') && !td.classList.contains('m-title')) {
+              td.className = (td.className ? td.className + ' ' : '') + 'm-title';
+            } else if (labels[i2] === '★' && !td.classList.contains('m-fav')) {
+              td.className = (td.className ? td.className + ' ' : '') + 'm-fav';
+            } else if (txt2.length > 14 && !td.classList.contains('m-wide') && !td.getAttribute('colspan')) {
+              td.className = (td.className ? td.className + ' ' : '') + 'm-wide';
+            }
+            // 값 아래 보조 설명(small)이 붙은 칸은 한 줄 폭을 다 쓴다.
+            if (td.querySelector && td.querySelector('small') && i2 !== titleIdx && !td.classList.contains('m-full')) {
+              td.className = (td.className ? td.className + ' ' : '') + 'm-full';
+            }
+          }
+        }
+      }
+      // 카드로 펼친 표는 표 테두리(.table-wrap) 없이 그린다.
+      var wrap = t.closest ? t.closest('.table-wrap') : null;
+      if (wrap && wrap.classList) {
+        if (t.classList.contains('m-cards')) wrap.classList.add('m-cards-wrap');
+        else wrap.classList.remove('m-cards-wrap');
+      }
+    });
+    // 넘치는 표에만 안내 문구 — 스크롤 영역 바깥(표 카드 바로 아래)에 한 번만 둔다.
+    $$('.table-wrap', scope).forEach(function (w) {
+      var over = w.scrollWidth > w.clientWidth + 2;
+      var sib = w.nextElementSibling;
+      var hint = sib && sib.classList && sib.classList.contains('table-scroll-hint') ? sib : null;
+      if (over && !hint) {
+        var p = (w.ownerDocument || document).createElement('p');
+        p.className = 'table-scroll-hint';
+        p.innerHTML = '<span>↔ 좌우로 밀어서 전체 보기</span>';
+        if (w.parentNode) w.parentNode.insertBefore(p, w.nextSibling);
+      } else if (!over && hint && hint.parentNode) {
+        hint.parentNode.removeChild(hint);
+      }
+    });
+  }
+
+  /* 렌더는 innerHTML 로 계속 새로 그려지므로, #main 의 변화를 모아 표 정리를 다시 한다. */
+  function watchTableLayout() {
+    var main = $('#main');
+    if (!main || typeof MutationObserver === 'undefined') return;
+    var timer = null;
+    var obs = new MutationObserver(function () {
+      if (timer) return;
+      timer = setTimeout(function () {
+        timer = null;
+        decorateTables(document);
+      }, 90);
+    });
+    obs.observe(main, { childList: true, subtree: true });
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('resize', function () { decorateTables(document); });
+    }
   }
 
   /* ---------------------------------------------------------------- 채권·금리 탭 */
@@ -2456,9 +2551,9 @@
     var c = info.counts || {};
     return '<div class="rise-link">' +
       '<span class="rl-emoji">🔥</span>' +
-      '<span class="rl-text"><b>매집 세력 포착</b> 최근 30영업일 거래량이 직전 3개월 평균의 3배 이상 터졌는데 주가가 +3% 미만인 종목 ' +
+      '<span class="rl-text"><b>매집 세력 포착</b> 최근 30영업일 <b>평균</b> 거래량이 직전 3개월 평균의 3배 이상인데 주가가 +3% 이하인 종목 ' +
       '<b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
-      '<small>거래량 3배 이상 전체 ' + (c.cond1 || 0) + '개</small></span>' +
+      '<small>30일 평균 3배 이상 전체 ' + (c.cond1 || 0) + '개</small></span>' +
       '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
   }
 
@@ -2757,17 +2852,18 @@
   }
 
   /* ---------------------------------------------------------------- 🔥 매집 세력 포착 탭
-     조건 1: 최근 30영업일 안에 하루 거래량이 직전 3개월(60영업일) 평균의 3배 이상 터진 종목
-     조건 2: 조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3% 미만(하락·보합 포함)인 종목
-     · 조건 충족 결과와 '2배 근접 참고' 목록은 화면에서 완전히 분리한다(섞지 않음).
-     · 거래량 배수 주 기준 = 최근 30영업일 일별 최대 거래량 ÷ 직전 3개월(60영업일) 하루 평균. */
+     조건 1: 최근 30영업일 '평균' 거래량이 직전 3개월(최근 30영업일을 뺀 60영업일) 평균의 3배 이상
+     조건 2: 조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3% 이하(하락·보합 포함)인 종목
+     · 비교 구간은 최근 30영업일과 겹치지 않는다(candles[-90:-30] vs candles[-30:]).
+     · 조건 충족 결과와 '평균 배수 상위 참고' 목록은 화면에서 완전히 분리한다(섞지 않음).
+     · 주 기준 = 30일 평균 거래량 배수, 일별 최대 거래량 배수는 보조 참고치. */
   var RISE_TABS = [
-    { id: 'cond1', label: '조건 1 · 거래량 3배 폭증',
-      desc: '최근 30영업일 안에 하루 거래량이 평소(직전 3개월·60영업일 하루 평균)의 3배 이상 터진 종목입니다. ' +
-            '주가가 같이 올랐어도 거래량 조건만 보면 여기에 들어갑니다.' },
-    { id: 'cond2', label: '조건 2 · 폭증인데 주가 < +3%',
-      desc: '조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3% 미만인 종목입니다. ' +
-            '물량은 크게 늘었는데 가격이 눌려 있어 매집(조용한 매수) 의심 구간으로 봅니다.' }
+    { id: 'cond1', label: '조건 1 · 30일 평균 3배↑',
+      desc: '최근 30영업일 평균 거래량이 직전 3개월(최근 30영업일을 뺀 60영업일) 평균의 3배 이상인 종목입니다. ' +
+            '하루 폭증이 아니라 한 달 내내 평소보다 많이 거래된 흐름을 봅니다. 주가가 같이 올랐어도 거래량 조건만 보면 여기에 들어갑니다.' },
+    { id: 'cond2', label: '조건 2 · 30일 평균 3배↑ · 주가 ≤ +3%',
+      desc: '조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3.0% 이하인 종목입니다. ' +
+            '물량은 3배 이상 늘었는데 가격이 눌려 있어 매집(조용한 매수) 의심 구간으로 봅니다.' }
   ];
 
   function riseInfo() {
@@ -2784,17 +2880,19 @@
       if (!v) return;
       if (v.cond1) c1.push(s);
       if (v.cond2) c2.push(s);
-      if (v.near) near.push(s);
+      if (!v.cond1) near.push(s);            // 조건 미충족 = 참고 후보
       if (v.surge_date && (!asof || v.surge_date > asof)) asof = v.surge_date;
     });
-    near.sort(function (a, b) { return (vsOf(b).max_vol_ratio || 0) - (vsOf(a).max_vol_ratio || 0); });
+    var avgOf = function (s) { return (vsOf(s) || {}).avg_vol_ratio || 0; };
+    near.sort(function (a, b) { return avgOf(b) - avgOf(a); });
     return {
       asof: asof,
-      formula: stored.formula || '최근 30영업일 일별 최대 거래량 ÷ 직전 3개월(60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 < +3.0%',
+      formula: stored.formula || '최근 30영업일 평균 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 ≤ +3.0%',
       universe: all.length,
       counts: { universe: all.length, cond1: c1.length, cond2: c2.length, near: near.length },
-      near: near.slice(0, 5).map(function (s) {
-        return { code: s.code, name: s.name, multiple: vsOf(s).max_vol_ratio };
+      near: near.slice(0, 10).map(function (s) {
+        var v = vsOf(s) || {};
+        return { code: s.code, name: s.name, multiple: v.avg_vol_ratio, avg_multiple: v.avg_vol_ratio, max_multiple: v.max_vol_ratio };
       })
     };
   }
@@ -2825,6 +2923,7 @@
     var p30 = cl[n - 31] ? (cl[n - 1] / cl[n - 31] - 1) * 100 : null;
     var sd = (si > 0 && cl[si - 1]) ? (cl[si] / cl[si - 1] - 1) * 100 : null;
     var ratio = mx / b;
+    var avgRatio = (rsum / recent.length) / b;
     var round2 = function (x) { return x === null || x === undefined ? null : Math.round(x * 100) / 100; };
     return {
       available: true,
@@ -2832,33 +2931,37 @@
       recent_days: 30,
       base_days: 60,
       max_vol_ratio: round2(ratio),
-      avg_vol_ratio: round2((rsum / recent.length) / b),
+      avg_vol_ratio: round2(avgRatio),
       surge_count: recent.filter(function (x) { return (x || 0) / b >= 3; }).length,
       surge_date: kstDate(tm[si]),
       surge_day_change_pct: round2(sd),
       price_change_recent_pct: round2(p30),
       price_change_20d_pct: round2(p30),
-      cond1: ratio >= 3.0,
-      cond2: ratio >= 3.0 && p30 !== null && p30 < 3.0,
-      near: ratio >= 2.0 && ratio < 3.0
+      // 주 기준: 30일 평균 거래량 배수 ≥ 3.0 · 주가 등락률 ≤ +3.0%
+      cond1: avgRatio >= 3.0,
+      cond2: avgRatio >= 3.0 && p30 !== null && p30 <= 3.0,
+      near: avgRatio >= 1.5 && avgRatio < 3.0
     };
   }
 
-  // 조건 충족 종목만 — 거래량 배수(최근 30영업일 최대) 큰 순서
+  // 조건 충족 종목만 — 30일 평균 거래량 배수 큰 순서(같으면 일별 최대 배수)
   function riseList(cond) {
     return riseAll().filter(function (s) {
       var v = vsOf(s);
       return v && v[cond];
     }).sort(function (a, b) {
-      var d = (vsOf(b).max_vol_ratio || 0) - (vsOf(a).max_vol_ratio || 0);
-      return d !== 0 ? d : String(a.code).localeCompare(String(b.code));
+      var va = vsOf(a) || {}, vb = vsOf(b) || {};
+      var d = (vb.avg_vol_ratio || 0) - (va.avg_vol_ratio || 0);
+      if (d !== 0) return d;
+      var m = (vb.max_vol_ratio || 0) - (va.max_vol_ratio || 0);
+      return m !== 0 ? m : String(a.code).localeCompare(String(b.code));
     });
   }
 
   function riseEmptyHtml(n, cond) {
-    var what = cond === 'cond1' ? '거래량 3배 이상' : '조건 2(거래량 3배↑ · 주가 +3% 미만)';
+    var what = cond === 'cond1' ? '30일 평균 거래량 3배 이상' : '조건 2(30일 평균 3배↑ · 주가 +3% 이하)';
     return '<div class="rise-empty"><b>현재 유니버스(' + n + '종목) 중 ' + what + ' 충족 종목 0건</b>' +
-      '<p>오늘 확정 종가 기준으로는 해당 종목이 없습니다. 아래 참고 목록(2~3배 근접)에서 다음 후보를 봐 두세요.</p></div>';
+      '<p>오늘 확정 종가 기준으로는 해당 종목이 없습니다. 바로 아래 참고 목록(30일 평균 거래량 배수 상위 10종목)에서 흐름을 이어 보세요.</p></div>';
   }
 
   function riseRowHtml(s, showCond2Flag) {
@@ -2869,15 +2972,15 @@
       ? v.price_change_recent_pct : v.price_change_20d_pct;
     var cur = s.market === 'US' ? 'USD' : 'KRW';
     var flag = (showCond2Flag && v.cond2)
-      ? '<span class="rise-flag" title="조건 2(30영업일 주가 +3% 미만)도 충족 — 30영업일 등락률 ' + pct(p30) + '">주가 < +3%</span>' : '';
+      ? '<span class="rise-flag" title="조건 2(30영업일 주가 +3% 이하)도 충족 — 30영업일 등락률 ' + pct(p30) + '">주가 ≤ +3%</span>' : '';
     return '<tr class="rise-row' + (v.cond2 ? ' is-cond2' : '') + '" data-mkt="' + marketGroup(s) + '">' +
       '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name + ' ' + marketBadge(s) + flag +
       '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
       (s.sector ? ' · ' + s.sector : '') + '</small></td>' +
       '<td class="num">' + fmtPrice(s.close, cur) + '</td>' +
       '<td class="num ' + cls(p30) + '">' + pct(p30) + '</td>' +
-      '<td class="num rise-mult"><b>' + fmt(v.max_vol_ratio, 1) + '배</b>' +
-      '<small>30일 평균 ' + fmt(v.avg_vol_ratio, 1) + '배</small></td>' +
+      '<td class="num rise-mult"><b>' + fmt(v.avg_vol_ratio, 1) + '배</b>' +
+      '<small>최대 ' + fmt(v.max_vol_ratio, 1) + '배</small></td>' +
       '<td class="rise-day">' + (v.surge_date || '—') +
       '<small class="' + cls(v.surge_day_change_pct) + '">당일 ' + pct(v.surge_day_change_pct) + '</small></td>' +
       '<td class="num rise-score-cell" title="10대 기법 가중치 종합 점수">' +
@@ -2911,14 +3014,14 @@
     // 1) 요약 — 유니버스 / 조건 1 / 조건 2
     var sumHtml = '<div class="rise-sum">' +
       '<div class="rise-kpi"><span>유니버스</span><b>' + universe + '</b><em>종목·ETF</em></div>' +
-      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>거래량 3배↑</em></div>' +
-      '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>3배↑ · 주가 < +3%</em></div>' +
+      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>평균 3배↑</em></div>' +
+      '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>주가 ≤ +3%</em></div>' +
       '<div class="rise-sum-asof">기준일 ' + (info.asof || '—') + ' 종가 · 유니버스 ' + universe + '종목 중</div>' +
       '</div>';
 
     // 2) 산출 공식 1줄(정확한 계산식) — 길게 풀어 쓴 기준은 접어 둔다.
     var formula = info.formula ||
-      '최근 30영업일 일별 최대 거래량 ÷ 직전 3개월(60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 < +3.0%';
+      '최근 30영업일 평균 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 ≤ +3.0%';
     var formulaHtml = '<p class="rise-formula">📐 ' + formula + '</p>';
 
     // 3) 시장 필터
@@ -2942,45 +3045,47 @@
       }).join('') + '</div>' +
       '<p class="rise-desc">' + tab.desc + '</p>';
 
-    // 5) 조건 충족 표
+    // 5) 조건 충족 표 — 주 기준은 30일 '평균' 거래량 배수, 일별 최대 배수는 보조
     var head = '<th>종목</th><th>현재가</th><th>최근 30영업일 주가</th>' +
-      '<th>거래량 배수</th><th>폭증일</th><th>차트 점수</th><th>바로가기</th>';
+      '<th>30일 평균 거래량</th><th>폭증일</th><th>차트 점수</th><th>바로가기</th>';
     var body = rows.map(function (s) { return riseRowHtml(s, STATE.rising === 'cond1'); }).join('');
     var tableHtml = rows.length
       ? '<div class="table-wrap"><table class="rise-table"><thead><tr>' + head + '</tr></thead><tbody>' +
         body + '</tbody></table></div>'
       : riseEmptyHtml(universe, STATE.rising);
 
-    // 6) 참고 — 조건 미충족(2.0배 이상 3.0배 미만) 상위 5종목, 구분선 아래에 따로
+    // 6) 참고 — 30일 평균 거래량 배수 상위 10종목(조건 미충족), 구분선 아래에 따로
     var near = info.near || [];
     var nearRows = near.map(function (n) {
       var s = riseAll().filter(function (x) { return String(x.code) === String(n.code); })[0];
       var v = (s && vsOf(s)) || {};
+      var np = (v.price_change_recent_pct !== undefined ? v.price_change_recent_pct : v.price_change_20d_pct);
       return '<tr class="rise-near-row">' +
         '<td class="name-cell" data-target="stock:' + n.code + '">' + (n.name || (s && s.name) || n.code) +
         ' ' + (s ? marketBadge(s) : '') + '<small>' + n.code + '</small></td>' +
-        '<td class="num">' + fmt(n.multiple, 1) + '배</td>' +
-        '<td class="num ' + cls((v.price_change_recent_pct !== undefined ? v.price_change_recent_pct : v.price_change_20d_pct)) + '">' +
-        pct(v.price_change_recent_pct !== undefined ? v.price_change_recent_pct : v.price_change_20d_pct) + '</td>' +
+        '<td class="num rise-mult"><b>' + fmt(v.avg_vol_ratio, 1) + '배</b>' +
+        '<small>최대 ' + fmt(v.max_vol_ratio, 1) + '배</small></td>' +
+        '<td class="num ' + cls(np) + '">' + pct(np) + '</td>' +
         '<td class="rise-day">' + (v.surge_date || '—') + '</td></tr>';
     }).join('');
     var nearHtml = '<div class="rise-ref">' +
-      '<div class="rise-ref-head"><b>참고 · 거래량 폭증 근접</b>' +
-      '<span>2.0배 이상 ~ 3.0배 미만 상위 5종목</span>' +
+      '<div class="rise-ref-head"><b>참고 · 30일 평균 거래량 배수 상위</b>' +
+      '<span>조건 미충족 상위 ' + near.length + '종목</span>' +
       '<em>조건 충족 아님</em></div>' +
       (nearRows
         ? '<div class="table-wrap"><table class="rise-table rise-near"><thead><tr>' +
-          '<th>종목</th><th>최대 배수</th><th>최근 30영업일 주가</th><th>폭증일</th></tr></thead><tbody>' +
+          '<th>종목</th><th>30일 평균 거래량</th><th>최근 30영업일 주가</th><th>폭증일</th></tr></thead><tbody>' +
           nearRows + '</tbody></table></div>'
-        : '<p class="hint">오늘은 2배 이상 근접 종목도 없습니다.</p>') +
-      '<p class="hint">2~3배 구간은 조건 1·2 충족이 아닙니다. 위 조건 결과와 섞지 않고 다음 갱신 때 3배를 넘으면 조건 1로 올라갑니다. ' +
-      '(현재 ' + nearN + '종목이 2~3배 구간)</p></div>';
+        : '<p class="hint">오늘은 비교할 종목이 없습니다.</p>') +
+      '<p class="hint">3배 미만은 조건 충족이 아닙니다. 위 조건 결과와 섞지 않고, 다음 갱신 때 30일 평균이 3배를 넘으면 조건 1로 올라갑니다. ' +
+      '(현재 3배 미만 ' + nearN + '종목 중 30일 평균 상위 ' + near.length + '종목만 표시)</p></div>';
 
     box.innerHTML = sumHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
       foldNote('산출 기준·한계',
-        '거래량 배수 = 최근 30영업일 동안의 <b>일별 최대 거래량</b> ÷ 직전 3개월(60영업일) <b>하루 평균 거래량</b>. ' +
-        '하루 폭증이 30일 평균에 희석되지 않도록 일별 최대값을 주 기준으로 쓰고, 30일 평균 배수를 함께 표시합니다. ' +
-        '조건 2의 주가 등락률은 30영업일 전 종가 대비 최신 확정 종가이며 +3.0% 미만만 해당합니다. ' +
+        '30일 평균 거래량 배수 = 최근 30영업일 <b>평균</b> 거래량 ÷ 직전 3개월(최근 30영업일을 뺀 60영업일) <b>평균</b> 거래량. ' +
+        '비교 구간은 최근 30영업일과 겹치지 않습니다(candles[-90:-30] vs candles[-30:]). ' +
+        '일별 최대 거래량 배수는 같은 기간 하루 최고 거래량 ÷ 직전 3개월 평균으로, 보조 참고치입니다. ' +
+        '조건 2의 주가 등락률은 30영업일 전 종가 대비 최신 확정 종가이며 +3.0% 이하가 해당합니다. ' +
         '거래량은 확정 일봉(국내 종목은 NAVER 종가·거래량 보정 반영) 기준이며, 장중 실시간이 아닙니다. ' +
         '매집은 거래량과 가격만으로 추정한 신호로 세력의 실제 매수 여부를 확인한 값이 아닙니다.');
 
@@ -4541,8 +4646,8 @@
       var ich = o.ichimoku;
       addLine(priceChart, tail(alignTo(ich.tenkan, N)), '#ffd166', { lineWidth: 1.3 });
       addLine(priceChart, tail(alignTo(ich.kijun, N)), '#ef8a62', { lineWidth: 1.3 });
-      addLine(priceChart, tail(alignTo(ich.span_a, N)), 'rgba(46,189,133,.75)', { lineWidth: 1, lineStyle: 2 });
-      addLine(priceChart, tail(alignTo(ich.span_b, N)), 'rgba(255,77,106,.75)', { lineWidth: 1, lineStyle: 2 });
+      addLine(priceChart, tail(alignTo(ich.span_a, N)), 'rgba(59,130,246,.75)', { lineWidth: 1, lineStyle: 2 });
+      addLine(priceChart, tail(alignTo(ich.span_b, N)), 'rgba(240,68,82,.75)', { lineWidth: 1, lineStyle: 2 });
     }
 
     // 지지/저항·피보나치 수평선 (화면의 캔들 범위를 벗어나는 수준은 축을 늘려 캔들을 짓누르므로 그리지 않는다)
@@ -4608,7 +4713,7 @@
       });
       histSeries.setData(mv.hist.map(function (v, i) {
         if (v === null) return null;
-        return { time: times[i], value: v, color: v >= 0 ? 'rgba(255,77,106,.55)' : 'rgba(46,189,133,.55)' };
+        return { time: times[i], value: v, color: v >= 0 ? 'rgba(240,68,82,.55)' : 'rgba(59,130,246,.55)' };
       }).filter(Boolean));
       var macdLine = macdChart.addLineSeries({ color: cssVar('--accent'), lineWidth: 1.4, priceLineVisible: false, lastValueVisible: false });
       macdLine.setData(lineData(mv.line));

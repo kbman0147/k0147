@@ -332,9 +332,11 @@ try {
   var mainSeg = function(h) { return h.split('class="rise-ref"')[0]; };
   out.rise.tabHash = (history.state ? history.state.tab : null);
   out.rise.html = rh();
-  out.rise.formula = rh().indexOf('직전 3개월') >= 0 && rh().indexOf('30영업일') >= 0
-    && rh().indexOf('3.0배') >= 0 && rh().indexOf('주가 등락률 < +3.0%') >= 0
-    && rh().indexOf('주가 ≤') < 0;
+  // 새 기준(2026-12-02): 30영업일 '평균' 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 ≥ 3.0배 · 주가 ≤ +3.0%
+  out.rise.formula = rh().indexOf('30영업일 평균 거래량') >= 0
+    && rh().indexOf('직전 3개월') >= 0 && rh().indexOf('최근 30영업일 제외 60영업일') >= 0
+    && rh().indexOf('3.0배') >= 0 && rh().indexOf('주가 등락률 ≤ +3.0%') >= 0
+    && rh().indexOf('주가 등락률 < +3.0%') < 0;
   out.rise.kpi = { universe: /class="rise-kpi"><span>유니버스<\/span><b>(\d+)</.test(rh()),
                    cond1: /class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</.test(rh()),
                    cond2: /class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</.test(rh()) };
@@ -343,7 +345,7 @@ try {
   out.rise.cond1Html = mainSeg(rh());
   out.rise.ref = {
     block: rh().indexOf('class="rise-ref"') >= 0,
-    head: rh().indexOf('참고 · 거래량 폭증 근접') >= 0,
+    head: rh().indexOf('참고 · 30일 평균 거래량 배수 상위') >= 0,
     notCond: rh().indexOf('조건 충족 아님') >= 0,
     rows: (rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) ? ((rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) || []).length : 0,
     afterMain: rh().indexOf('class="rise-ref"') > rh().indexOf('class="rise-table"')
@@ -1738,7 +1740,7 @@ fetch = function(){ return {
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
     ]
 
-    # ---- 🔥 매집 세력 포착 (최근 30영업일 거래량 3배 폭증 × 30영업일 주가 < +3%) ----
+    # ---- 🔥 매집 세력 포착 (30일 평균 거래량 ≥ 3배 × 30영업일 주가 ≤ +3%) ----
     rise = res.get("rise") or {}
     vs = mdata.get("volume_surge") or {}
     vc = vs.get("counts") or {}
@@ -1752,12 +1754,37 @@ fetch = function(){ return {
                  if str(n.get("code")) not in cond1_codes and n.get("name") and n.get("name") in rise_main]
     rise_html = rise.get("html") or ""
     vs_rule = vs.get("rule") or {}
-    # 데이터가 새 기준(30영업일 / 직전 3개월 60영업일 / 3% 미만)으로 계산됐는지 직접 검산한다.
+    # 새 기준 검산: 조건1 = 30일 평균 배수 ≥ 3.0, 조건2 = 조건1 ∩ 주가 등락률 ≤ +3.0
+    vs_exp1 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
+                     if ((s.get("volume_surge") or {}).get("avg_vol_ratio") or 0) >= 3.0)
+    vs_got1 = sorted(str(c) for c in (vs.get("cond1") or []))
     vs_exp2 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
                      if (s.get("volume_surge") or {}).get("cond1")
                      and (s.get("volume_surge") or {}).get("price_change_recent_pct") is not None
-                     and s["volume_surge"]["price_change_recent_pct"] < 3.0)
+                     and s["volume_surge"]["price_change_recent_pct"] <= 3.0)
     vs_got2 = sorted(str(c) for c in (vs.get("cond2") or []))
+    # 비교 구간이 최근 30영업일과 겹치지 않는지 종목 일봉으로 직접 다시 센다.
+    vs_overlap_bad = []
+    for s0 in (mdata.get("stocks") or [])[:12]:
+        c = s0.get("candles") or {}
+        vol = c.get("volume") or []
+        n = len(vol)
+        if n < 31:
+            continue
+        base = vol[max(0, n - 90):n - 30]
+        recent = vol[n - 30:]
+        if not base or not recent:
+            continue
+        b = sum(base) / len(base)
+        if b <= 0:
+            continue
+        avg_ratio = (sum(recent) / len(recent)) / b
+        stored = ((s0.get("volume_surge") or {}).get("avg_vol_ratio") or 0)
+        if abs(avg_ratio - stored) > 0.05:
+            vs_overlap_bad.append(str(s0.get("code")))
+    vs_near_ok = len(vs.get("near") or []) == 10 and all(
+        ((n.get("avg_multiple") or n.get("multiple") or 0) < 3.0) for n in (vs.get("near") or []))
+    vs_near_sorted = [ (n.get("avg_multiple") or n.get("multiple") or 0) for n in (vs.get("near") or []) ]
     checks += [
         ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
         ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
@@ -1766,21 +1793,27 @@ fetch = function(){ return {
             and 'aria-label="매집 세력 포착"' in INDEX_HTML
             and "🔥 매집 세력 포착" in INDEX_HTML),      # 화면 제목은 전체 이름
         ("매집 세력 기준 30영업일·직전 3개월", vs_rule.get("recent_days") == 30 and vs_rule.get("base_days") == 60),
-        ("매집 세력 주가 조건 < +3%", all(
-            (s.get("volume_surge") or {}).get("price_change_recent_pct") < 3.0
+        ("매집 세력 주 기준 = 30일 평균 배수", (vs_rule.get("main_metric") == "avg_vol_ratio")),
+        ("매집 세력 조건1 = 30일 평균 3배↑", vs_exp1 == vs_got1),
+        ("매집 세력 주가 조건 ≤ +3%", all(
+            (s.get("volume_surge") or {}).get("price_change_recent_pct") is not None
+            and (s.get("volume_surge") or {}).get("price_change_recent_pct") <= 3.0
             for s in (mdata.get("stocks") or []) if (s.get("volume_surge") or {}).get("cond2"))),
-        ("매집 세력 조건2 = 조건1 ∩ 30일 등락률 < 3%", vs_exp2 == vs_got2),
-        ("매집 세력 산출 공식 30영업일·3개월·<3%", bool(rise.get("formula"))),
+        ("매집 세력 조건2 = 조건1 ∩ 30일 등락률 ≤ 3%", vs_exp2 == vs_got2),
+        ("매집 세력 비교 구간이 최근 30영업일과 겹치지 않음", not vs_overlap_bad),
+        ("매집 세력 산출 공식(30일 평균·최근30일 제외·≤3%)", bool(rise.get("formula"))),
         (f"매집 세력 조건1 표 = 데이터 {vc.get('cond1')}종목", rise.get("cond1Rows") == vc.get("cond1")),
         (f"매집 세력 조건2 표 = 데이터 {vc.get('cond2')}종목", rise.get("cond2Rows") == vc.get("cond2")),
         ("매집 세력 KPI 3개(유니버스·조건1·조건2)", all((rise.get("kpi") or {}).values())),
         ("매집 세력 조건 전환(1개 활성)", rise.get("subOn") == 1 and bool(rise.get("hasCond2Btn"))),
         ("매집 세력 조건2 설명", bool(rise.get("cond2Desc")) and "30영업일" in rise_html),
-        ("매집 세력 2배 근접 참고 분리", bool((rise.get("ref") or {}).get("block"))
+        ("매집 세력 참고 목록 = 30일 평균 3배 미만 상위 10", vs_near_ok),
+        ("매집 세력 참고 목록 내림차순", vs_near_sorted == sorted(vs_near_sorted, reverse=True)),
+        ("매집 세력 참고 목록 분리", bool((rise.get("ref") or {}).get("block"))
             and bool((rise.get("ref") or {}).get("head"))
             and bool((rise.get("ref") or {}).get("notCond"))
             and bool((rise.get("ref") or {}).get("afterMain"))),
-        ("매집 세력 근접 목록이 조건 표에 안 섮임", not rise_leak),
+        ("매집 세력 참고 목록이 조건 표에 안 섮임", not rise_leak),
         ("매집 세력 시장 필터(한국)", rise.get("krRows") == len(kr_cond2) and bool(rise.get("krOn"))),
         ("매집 세력 종목 → 차트 이동", bool(rise.get("chartJump")) and rise.get("chartTab") == "chart"),
         ("매집 세력 뒤로가기 복귀", rise.get("backTab") == "rising"),
@@ -1892,6 +1925,67 @@ fetch = function(){ return {
             ok = False
             print(f"  !! {label} HTML에 undefined/NaN")
             break
+    # ---- 🎨 숫자 색 통일(플러스=빨강 / 마이너스=파랑) + 모바일 표 정리 ----
+    def _hex_hue(hx):
+        hx = hx.strip().lstrip('#')
+        if len(hx) == 3:
+            hx = ''.join(c * 2 for c in hx)
+        if len(hx) != 6:
+            return None
+        try:
+            r, g, b = (int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+        except ValueError:
+            return None
+        mx, mn = max(r, g, b), min(r, g, b)
+        d = mx - mn
+        if d == 0:
+            return 0.0
+        if mx == r:
+            h = ((g - b) / d) % 6
+        elif mx == g:
+            h = (b - r) / d + 2
+        else:
+            h = (r - g) / d + 4
+        return h * 60
+
+    def _theme_vars(block_text):
+        return dict(re.findall(r"--([a-z0-9-]+)\s*:\s*([^;]+);", block_text))
+
+    _css = open(f"{ROOT}/styles.css", encoding="utf-8").read()
+    _dark = _theme_vars(_css.split("html[data-theme=\"light\"]")[0])
+    _light = _theme_vars(_css.split("html[data-theme=\"light\"]")[1].split("}")[0])
+    _app = open(f"{ROOT}/app.js", encoding="utf-8").read()
+    color_checks = []
+    for theme_name, vars_ in (("다크", _dark), ("라이트", _light)):
+        up_h, down_h = _hex_hue(vars_.get("up", "")), _hex_hue(vars_.get("down", ""))
+        color_checks.append((f"{theme_name} 플러스 색 = 빨강 계열(--up {vars_.get('up')})",
+                             up_h is not None and (up_h <= 20 or up_h >= 335)))
+        color_checks.append((f"{theme_name} 마이너스 색 = 파랑 계열(--down {vars_.get('down')})",
+                             down_h is not None and 200 <= down_h <= 260))
+    color_checks += [
+        ("매수·매도 토큰이 플러스·마이너스 색을 그대로 씀", bool(re.search(r"--buy:\s*var\(--up\)", _css))
+            and bool(re.search(r"--sell:\s*var\(--down\)", _css))),
+        ("상승 .up / 하락 .down 클래스 매핑", ".up { color: var(--up); }" in _css
+            and ".down { color: var(--down); }" in _css),
+        ("신호 배지 매수=빨강·매도=파랑", ".badge.sig-5 { color: #fff; background: var(--up)" in _css
+            and ".badge.sig-1 { color: #fff; background: var(--down)" in _css),
+        ("투자의견 분포 막대 매수=빨강·매도=파랑", ".cons-seg.sc-sb { background: var(--up); }" in _css
+            and ".cons-seg.sc-ss { background: var(--down); }" in _css),
+        ("MACD 히스토그램이 빨강·파랑", "rgba(240,68,82,.55)" in _app and "rgba(59,130,246,.55)" in _app),
+        ("옛 초록(#2ebd85·#0a8f63) 색 토큰 잔존 없음", "2ebd85" not in (vars_.get("down") or "")
+            and "0a8f63" not in (vars_.get("down") or "")
+            and "2ebd85" not in _css and "0a8f63" not in _css),
+        ("일봉 캔들이 --up/--down 사용", "upColor: cssVar('--up')" in _app and "downColor: cssVar('--down')" in _app),
+        # ---- 모바일 표 정리 ----
+        ("모바일 카드 CSS(≤768px · .m-cards)", "@media (max-width: 768px)" in _css and "table.m-cards" in _css),
+        ("표 가로 스크롤 보장(.table-wrap overflow-x)", "overflow-x: auto" in _css.split(".table-wrap {")[1].split("}")[0]),
+        ("표 스크롤 안내 문구 CSS", ".table-scroll-hint" in _css),
+        ("버튼·배지 1줄 정렬 CSS", ".badge, .chip, .mini-btn, .tri, .tab" in _css and "white-space: nowrap" in _css),
+        ("표 머리글 → data-label 이동 코드", "data-label" in _app and "m-cards" in _app),
+        ("표 넘침 감시(MutationObserver)", "MutationObserver" in _app and "decorateTables" in _app),
+    ]
+    checks += color_checks
+
     print("\n== 콘텐츠 확인 ==")
     for name, passed in checks:
         print(f"  {'OK ' if passed else 'FAIL'} {name}")

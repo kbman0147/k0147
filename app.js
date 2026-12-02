@@ -893,10 +893,13 @@
     var ma200 = function (x) { return num((x.ma_position_pct || {}).ma200); };
     var ma20 = function (x) { return num((x.ma_position_pct || {}).ma20); };
     var sigNorm = function (x) {
-      var s = x.signal || {};
-      if (num(s.score) !== null) return Math.max(-1, Math.min(1, s.score / 4));
-      if (num(s.grade) !== null) return (s.grade - 3) / 2;
-      return 0;
+      /* 신호 등급(5 적극 매수 ~ 1 매도 주의)을 -1~+1 로 옮긴다. 중립(3)이 0. */
+      var g = (x.signal || {}).grade;
+      if (num(g) === null) {
+        var sc = num((x.signal || {}).score);
+        return sc === null ? 0 : Math.max(-1, Math.min(1, sc / 6));
+      }
+      return g >= 5 ? 1 : (g === 4 ? 0.6 : (g === 3 ? 0 : (g === 2 ? -0.6 : -1)));
     };
     var stats = function (list) {
       var n = list.length || 1;
@@ -959,7 +962,7 @@
       '<div><div class="vh-kicker">📊 주요 지수 투자의견 요약' +
       '<span>MA200·RSI·기술적 신호 기준 · 오늘 등락과 별개 · 기준 ' + fmtBizDate(((d || {}).meta || {}).data_date || '') + '</span></div>' +
       '<div class="io-verdict">' + lv.text + '</div></div>' +
-      triPill(lv.kind, lv.text, 'lg') +
+      triPill(lv.kind, lv.short, 'lg') +
       '</div>' +
       '<div class="io-chips">' +
       '<span class="io-chip">오늘 <b>' + all.up + '</b>/' + all.n + ' 상승</span>' +

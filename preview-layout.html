@@ -19,6 +19,14 @@
   f.width = String(w);
   f.height = String(h);
   f.src = 'index.html?w=' + w + (location.hash || '');
+  // 스크린샷용: 안쪽 문서의 스크롤바를 감춰 폭을 휴대폰 화면 그대로(390px) 보이게 한다.
+  f.addEventListener('load', function () {
+    try {
+      var st = f.contentDocument.createElement('style');
+      st.textContent = 'html{scrollbar-width:none}html::-webkit-scrollbar{display:none}';
+      f.contentDocument.head.appendChild(st);
+    } catch (e) {}
+  });
   document.body.appendChild(f);
   document.title = '레이아웃 점검 ' + w;
 </script>

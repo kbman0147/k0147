@@ -1407,6 +1407,21 @@ fetch = function(){ return {
     _ms = res["html"]["#marketStrip"]
     _ms_core = _ms.split('class="strip-row strip-core"')[-1].split("strip-more")[0]
 
+    # 기준 표시가 "2026.12.02 10:40"(년.월.일 시:분·KST)까지 나오는지 확인한다.
+    def _kst_stamp(iso):
+        _m2 = re.match(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})", iso or "")
+        if not _m2:
+            return ""
+        _y, _mo, _d, _hh, _mi = (int(_m2.group(i)) for i in range(1, 6))
+        if re.search(r"(Z|[+-]\d{2}:?\d{2})$", iso or ""):
+            import datetime as _dt
+            _t = _dt.datetime(_y, _mo, _d, _hh, _mi) + _dt.timedelta(hours=9)
+            _y, _mo, _d, _hh, _mi = _t.year, _t.month, _t.day, _t.hour, _t.minute
+        return "%04d.%02d.%02d %02d:%02d" % (_y, _mo, _d, _hh, _mi)
+
+    _meta0 = json.loads(DATA).get("meta") or {}
+    _stamp = _kst_stamp(_meta0.get("generated_at") or _meta0.get("generated_at_utc") or "")
+
     # 접힘 검증: 주요 이름이 실제로 HTML 에 있는지
     checks = [
         ("지수 카드 코스피", "코스피" in res["html"]["#indexGrid"]),
@@ -1432,6 +1447,14 @@ fetch = function(){ return {
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
         ("시황 스트립 핵심 6개", _ms_core.count('class="strip-item') == 6),
         ("시황 기타 환율 접힘", "strip-more" in res["html"]["#marketStrip"]),
+        ("시황 단위가 숫자와 한 줄(span.unit)", 'class="unit"' in _ms and 'small class="unit"' not in _ms
+            and _ms.count('<span class="unit">') >= 5),
+        ("헤더 기준 표시(년.월.일 시:분)", bool(_stamp) and res["html"]["#asofPill"] == "기준 " + _stamp),
+        ("시황 스트립 기준 시각", bool(_stamp) and ("기준 " + _stamp) in _ms),
+        ("시황 요약 기준 시각", bool(_stamp) and ("기준 " + _stamp) in res["html"]["#marketOpinion"]),
+        ("지수 투자의견 기준 시각", bool(_stamp) and ("기준 " + _stamp) in res["html"]["#indexOpinion"]),
+        ("수급 기준 시각", bool(_stamp) and ("기준 " + _stamp) in res["html"]["#supplyAsOf"]
+            and ("기준 " + _stamp) in res["html"]["#supplyBody"]),
         ("시황 요약 의견 카드", "market-opinion" in res["html"]["#marketOpinion"]
             and "주요 지수·시황 요약" in res["html"]["#marketOpinion"]),
         ("시황 요약 핵심 체크 3줄", "① 국내" in res["html"]["#marketOpinion"]

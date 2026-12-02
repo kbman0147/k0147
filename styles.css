@@ -85,7 +85,7 @@ button { font-family: inherit; }
   margin: 1px 0 0; font-size: 11px; color: var(--text-faint);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 56vw;
 }
-.top-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.top-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .pill {
   font-size: 11px; color: var(--text-dim);
   border: 1px solid var(--line); border-radius: 999px;
@@ -93,10 +93,10 @@ button { font-family: inherit; }
   background: var(--bg-soft);
 }
 .icon-btn {
-  width: 30px; height: 30px; border-radius: 9px;
+  width: 38px; height: 38px; border-radius: 11px;
   border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-dim);
-  font-size: 14px; line-height: 1; cursor: pointer; transition: .15s;
-  display: inline-grid; place-items: center; padding: 0;
+  font-size: 18px; line-height: 1; cursor: pointer; transition: .15s;
+  display: inline-grid; place-items: center; padding: 0; flex: 0 0 auto;
 }
 .icon-btn:hover { color: var(--text); border-color: var(--accent); }
 .icon-btn:active { transform: scale(.96); }
@@ -493,6 +493,10 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 }
 .kv-grid span { color: var(--text-faint); white-space: nowrap; }
 .kv-grid b { font-variant-numeric: tabular-nums; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+/* 사업자번호처럼 하이픈이 섞인 값은 좌우로 갈라지지 않게 한 칸을 다 쓴다 */
+.kv-grid > div.kv-wide { grid-column: 1 / -1; }
+.kv-grid > div.kv-wide b { white-space: nowrap; overflow: visible; }
+.kv-grid > div.kv-wide span { flex: 0 0 auto; }
 .fin-table th, .fin-table td { font-size: 12px; }
 .fin-table th { cursor: default; }
 .fin-table th:first-child, .fin-table td:first-child { position: static; }
@@ -579,7 +583,7 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .verdict-hero.sell .vh-score b { color: var(--sell); }
 
 .c10-w { font-style: normal; font-weight: 700; font-size: 11px; color: var(--text-faint); margin-left: 4px; }
-.c10-pts { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.c10-pts { color: var(--text-faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c10-score { font-weight: 800; font-variant-numeric: tabular-nums; }
 .c10-score.buy { color: var(--buy); }
 .c10-score.sell { color: var(--sell); }
@@ -895,15 +899,15 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 
 @media (max-width: 560px) {
   body { font-size: 14px; }
-  :root { --topbar-h: 46px; }
-  .topbar { padding: 5px 12px; min-height: 46px; gap: 6px; }
-  .brand { gap: 7px; }
+  :root { --topbar-h: 50px; }
+  .topbar { padding: 5px 10px; min-height: 50px; gap: 6px; }
+  .brand { gap: 6px; }
   .logo { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 7px; }
-  .brand-text h1 { font-size: 14.5px; }
-  .meta { max-width: 42vw; font-size: 10px; }
-  .top-actions { gap: 4px; }
-  .pill { font-size: 10.5px; padding: 3px 7px; }
-  .icon-btn { width: 28px; height: 28px; font-size: 13px; border-radius: 8px; }
+  .brand-text h1 { font-size: 14px; }
+  .meta { max-width: 34vw; font-size: 9.5px; }
+  .top-actions { gap: 6px; }
+  .pill { font-size: 10px; padding: 4px 8px; }
+  .icon-btn { width: 36px; height: 36px; font-size: 17px; border-radius: 10px; }
   .tabs { padding: 6px 9px 7px; gap: 5px; }
   .tab { font-size: 11.5px; padding: 6px 11px; line-height: 1.3; }
   main { padding: 12px 13px 32px; }
@@ -911,6 +915,19 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   .price { font-size: 20px; }
   #priceChart { height: 300px; }
   .footer { padding: 0 13px 32px; }
+}
+
+@media (max-width: 400px) {
+  .brand-text h1 { font-size: 13px; }
+  .meta { max-width: 30vw; }
+  .pill { font-size: 9.5px; padding: 3px 7px; }
+  .top-actions { gap: 5px; }
+}
+
+@media (max-width: 340px) {
+  .brand-text h1 { font-size: 12.5px; }
+  .pill { font-size: 9px; padding: 3px 6px; }
+  .icon-btn { width: 34px; height: 34px; font-size: 16px; }
 }
 
 /* ---------- 오늘의 시황 스트립 ---------- */
@@ -934,9 +951,12 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .strip-item.clickable:hover { border-color: var(--accent); }
 .strip-label { display: block; font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
 .strip-label em { font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); opacity: .8; }
-.strip-item b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.strip-item b .unit { font-size: 10px; font-weight: 600; color: var(--text-faint); margin-left: 2px; }
-.strip-item small { display: block; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.strip-item b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; white-space: nowrap; }
+.strip-item b .unit {
+  display: inline; white-space: nowrap; font-size: 10px; font-weight: 600;
+  color: var(--text-faint); margin-left: 2px; vertical-align: baseline;
+}
+.strip-item small { display: block; font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .strip-note { margin-top: 6px; }
 
 /* ---------- 기간 전환 ---------- */
@@ -1143,8 +1163,8 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 .vh-verdict { font-size: 46px; font-weight: 800; line-height: 1.02; letter-spacing: -.04em; margin: 4px 0 6px; }
 .verdict-hero.buy .vh-verdict { color: var(--buy); }
 .verdict-hero.sell .vh-verdict { color: var(--sell); }
-.vh-sub { font-size: 14px; font-weight: 600; color: var(--text-dim); }
-.vh-sub em { font-style: normal; color: var(--text-faint); font-weight: 500; }
+.vh-sub { font-size: 14px; font-weight: 600; color: var(--text-dim); display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.vh-sub em { font-style: normal; color: var(--text-faint); font-weight: 500; white-space: nowrap; }
 .vh-right { flex: 1 1 260px; max-width: 400px; }
 .vh-lines { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 7px; }
 .vh-lines li { display: flex; gap: 9px; font-size: 13.5px; line-height: 1.65; color: var(--text-dim); word-break: keep-all; }
@@ -1290,6 +1310,7 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 
 @media (max-width: 720px) {
   .vh-verdict { font-size: 38px; }
+  .vh-sub { font-size: 13px; }
   .vh-right { max-width: none; }
   .vh-lines li { font-size: 13px; }
   .tri-lg { font-size: 13px; padding: 8px 12px; }

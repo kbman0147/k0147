@@ -270,6 +270,28 @@
     return s.slice(0, 4) + '.' + s.slice(4, 6) + '.' + s.slice(6, 8);
   }
 
+  /* 수집 시각을 한국 시간(KST, UTC+9)으로 "2026.12.02 10:40"까지 표시한다. */
+  function pad2(v) { return (v < 10 ? '0' : '') + v; }
+  function fmtStampKST(iso) {
+    var s = String(iso || '');
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return '';
+    var y = +m[1], mo = +m[2], da = +m[3], hh = +m[4], mi = +m[5];
+    // 시간대 표기(Z·+09:00 등)가 있으면 UTC로 읽고 9시간을 더한다. 없으면 이미 KST로 본다.
+    if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+      var k = new Date(Date.UTC(y, mo - 1, da, hh, mi, m[6] ? +m[6] : 0) + 9 * 3600 * 1000);
+      y = k.getUTCFullYear(); mo = k.getUTCMonth() + 1; da = k.getUTCDate();
+      hh = k.getUTCHours(); mi = k.getUTCMinutes();
+    }
+    return y + '.' + pad2(mo) + '.' + pad2(da) + ' ' + pad2(hh) + ':' + pad2(mi);
+  }
+  /* 기준 표시용: "2026.12.02 10:40" (수집 시각). 없으면 날짜만. */
+  function asOfStamp(meta) {
+    meta = meta || {};
+    var st = fmtStampKST(meta.generated_at) || fmtStampKST(meta.generated_at_utc);
+    return st || fmtBizDate(meta.data_date || '');
+  }
+
   /* ---------------------------------------------------------------- 테마 */
   function initTheme() {
     var saved = null;
@@ -570,7 +592,7 @@
     var meta = d.meta || {};
     var counts = meta.counts || {};
     setMetaLine(meta, counts);
-    $('#asofPill').textContent = '기준일 ' + fmtBizDate(meta.data_date);
+    $('#asofPill').textContent = '기준 ' + asOfStamp(meta);
     $('#disclaimer').textContent = '공개 시장 데이터를 기술적으로 계산한 참고 자료입니다. 투자 판단과 그 결과의 책임은 본인에게 있습니다.';
     $('#sources').innerHTML = '<details class="note-fold foot-src"><summary>ⓘ 데이터 출처</summary>' +
       '<div class="note-body">' +
@@ -652,7 +674,7 @@
   }
 
   function stripFxCard(x, label) {
-    var unit = x.unit ? '<small class="unit">' + x.unit + '</small>' : '';
+    var unit = x.unit ? '<span class="unit">' + x.unit + '</span>' : '';
     return '<div class="strip-item"><span class="strip-label">' + (label || x.name) +
       ' <em>' + (x.pair || '') + '</em></span>' +
       '<b>' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + unit + '</b>' +
@@ -682,13 +704,13 @@
     ((d.liquidity || {}).indicators || []).forEach(function (x) { if (x.key === 'VIX') vix = x; });
 
     var html = '<div class="strip-title"><b>오늘의 시황</b><span class="hint" id="stripAsOf">' +
-      '기준 ' + fmtBizDate((d.meta || {}).data_date) + ' · 핵심 6개</span></div>' +
+      '기준 ' + asOfStamp(d.meta) + ' · 핵심 6개</span></div>' +
       '<div class="strip-row strip-core">';
     html += core.map(stripIndexCard).join('');
     if (fxByKey.USDKRW) html += stripFxCard(fxByKey.USDKRW, '원/달러');
     if (us10) {
       html += '<div class="strip-item"><span class="strip-label">미 국채 10년 <em>US10Y</em></span><b>' +
-        fmt(us10.value, 3) + '<small class="unit">%</small></b><small class="' + cls(us10.bp) + '">' +
+        fmt(us10.value, 3) + '<span class="unit">%</span></b><small class="' + cls(us10.bp) + '">' +
         (us10.bp === null || us10.bp === undefined ? '—' : (us10.bp > 0 ? '+' : '') + fmt(us10.bp, 1) + 'bp') + '</small></div>';
     }
     html += '</div>';
@@ -792,7 +814,7 @@
     return '<div class="card supply-opinion market-opinion ' + kind + '">' +
       '<div class="so-head">' +
       '<div><div class="vh-kicker">오늘의 주요 지수·시황 요약 <span>기준 ' +
-      fmtBizDate((((d || {}).meta || {}).data_date) || '') + '</span></div>' +
+      asOfStamp((d || {}).meta) + '</span></div>' +
       '<div class="so-verdict">' + verdict + '</div></div>' +
       triPill(kind, verdict, 'lg') +
       '</div>' +
@@ -964,7 +986,7 @@
     return '<div class="card io-box ' + lv.kind + '">' +
       '<div class="io-head">' +
       '<div><div class="vh-kicker">📊 주요 지수 투자의견 요약' +
-      '<span>MA200·RSI·기술적 신호 기준 · 오늘 등락과 별개 · 기준 ' + fmtBizDate(((d || {}).meta || {}).data_date || '') + '</span></div>' +
+      '<span>MA200·RSI·기술적 신호 기준 · 오늘 등락과 별개 · 기준 ' + asOfStamp((d || {}).meta) + '</span></div>' +
       '<div class="io-verdict">' + lv.text + '</div></div>' +
       triPill(lv.kind, lv.short, 'lg') +
       '</div>' +
@@ -1220,7 +1242,7 @@
     return '<div class="card bond-opinion ' + st.kind + '">' +
       '<div class="bo-head">' +
       '<div><div class="vh-kicker">🏦 채권·금리 투자의견 요약' +
-      '<span>금리 수준·곡선 모양 기준 · 기준 ' + fmtBizDate((d.meta || {}).data_date || '') + '</span></div>' +
+      '<span>금리 수준·곡선 모양 기준 · 기준 ' + asOfStamp(d.meta) + '</span></div>' +
       '<div class="bo-verdict">' + st.text + '</div></div>' +
       '<span class="bond-stance ' + st.kind + '">' + (st.short || st.text) + '</span>' +
       '</div>' +
@@ -1452,6 +1474,19 @@
   }
 
   /* ---- 수급 탭: 오늘의 현물·선물 수급 투자의견 요약 ---- */
+  /* 수집일이 시장 기준일과 같으면 시각까지, 다른 날짜면 그 날짜만. */
+  function stampForDate(dateStr, meta) {
+    var d8 = String(dateStr || '');
+    meta = meta || {};
+    if (d8 && d8 === String(meta.data_date || '')) return asOfStamp(meta);
+    return fmtBizDate(d8);
+  }
+
+  function supplyStamp(s) {
+    var meta = (STATE.data || {}).meta || {};
+    return stampForDate((s || {}).bizdate, meta);
+  }
+
   function supplyOpinionHtml(s) {
     var spot = s.spot || {}, fut = s.futures || {}, prog = s.program || {};
     var k = spot.KOSPI || {}, q = spot.KOSDAQ || {};
@@ -1556,7 +1591,7 @@
 
     return '<div class="card supply-opinion ' + kind + '">' +
       '<div class="so-head">' +
-      '<div><div class="vh-kicker">오늘의 현물·선물 수급 투자의견 <span>기준 ' + fmtBizDate(s.bizdate) + '</span></div>' +
+      '<div><div class="vh-kicker">오늘의 현물·선물 수급 투자의견 <span>기준 ' + supplyStamp(s) + '</span></div>' +
       '<div class="so-verdict">' + verdict + '</div></div>' +
       triPill(kind, verdict, 'lg') +
       '</div>' +
@@ -1634,7 +1669,7 @@
       '</ul>');
 
     $('#supplyBody').innerHTML = html;
-    $('#supplyAsOf').textContent = '기준일 ' + fmtBizDate(s.bizdate) + ' · 외국인/기관/개인 순매수';
+    $('#supplyAsOf').textContent = '기준 ' + supplyStamp(s) + ' · 외국인/기관/개인 순매수';
 
     var hist = s.history || [];
     var target = $('#supplyHistory');
@@ -1760,8 +1795,7 @@
     return '<div class="card supply-opinion liquidity-opinion ' + kind + '">' +
       '<div class="so-head">' +
       '<div><div class="vh-kicker">오늘의 글로벌·국내 유동성 투자의견 <span>기준 ' +
-      fmtBizDate((((d || {}).liquidity_kr || {}).asof || '').replace(/-/g, '')) + '</span></div>' +
-      '<div class="so-verdict">' + verdict + '</div></div>' +
+      stampForDate((((d || {}).liquidity_kr || {}).asof || '').replace(/-/g, ''), (d || {}).meta) + '</span></div>' +      '<div class="so-verdict">' + verdict + '</div></div>' +
       triPill(kind, verdict, 'lg') +
       '</div>' +
       '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + tip + '</p>' +
@@ -6829,7 +6863,7 @@
         '<div class="kv-grid">' +
           '<div><span>기업명</span><b>' + c.name + '</b></div>' +
           '<div><span>종목코드</span><b>' + c.code + '</b></div>' +
-          '<div><span>사업자등록번호</span><b>' + (c.biz_no || '-') + '</b></div>' +
+          '<div class="kv-wide"><span>사업자등록번호</span><b>' + (c.biz_no || '-') + '</b></div>' +
           '<div><span>업종</span><b>' + (c.sector || '-') + '</b></div>' +
           '<div><span>현재가</span><b>' + (isKR ? fmt(price, 0) + '원' : '$' + fmt(price, 2)) + '</b></div>' +
           '<div><span>시가총액</span><b>' + capFmt(c.market_cap) + '</b></div>' +

@@ -1336,7 +1336,7 @@
         '<span class="hm-chg">' + pct(it.change_pct, 2) + '</span>' +
         (it.weight_pct === null || it.weight_pct === undefined ? ''
           : '<span class="hm-w">시총 ' + fmt(it.weight_pct, 1) + '%</span>');
-    } else if (area >= 3600 && w >= 58 && hmFits(label, 11, w)) {
+    } else if (area >= 3600 && w >= 58 && hmFits(label, 11.6, w)) {
       inner = '<span class="hm-name">' + escHtml(label) + '</span>' +
         '<span class="hm-chg hm-chg-m">' + pct(it.change_pct, 1) + '</span>';
     } else if (area >= 1900 && h >= 38 && w >= 40 && hmFits(label, 9.5, w)) {

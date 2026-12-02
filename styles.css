@@ -131,6 +131,7 @@ html[data-theme="light"] .tab.is-active { color: #fff; }
 /* 탭이 10개라 넓은 화면에서도 짧은 이름을 쓴다. 전체 이름은 aria-label·화면 제목에 남긴다. */
 
 main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
+.panel[hidden] { display: none !important; }
 .panel-head { margin: 6px 0 14px; }
 .panel-head h2 { font-size: 19px; }
 .hint { margin: 5px 0 0; font-size: 12.5px; color: var(--text-faint); }
@@ -1959,6 +1960,7 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
     flex: 0 0 auto; margin-left: 4px; font-size: 10.5px; color: var(--text-faint);
   }
   table.m-cards td.m-full { grid-column: 1 / -1; }
+  table.m-cards td.m-full > b:first-of-type { margin-left: auto; }
   table.m-cards td.m-title {
     grid-column: 1 / -1; display: block; text-align: left;
     font-weight: 700; font-size: 13.5px; line-height: 1.45;

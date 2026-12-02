@@ -33,6 +33,70 @@
   });
   document.body.appendChild(f);
   document.title = '레이아웃 점검 ' + w;
+
+  // ?audit=1 — 10개 탭을 차례로 열어 넘침·두 줄 깨짐을 재고 window.__AUDIT 에 담는다(읽기 전용).
+  if (q.get('audit')) {
+    f.addEventListener('load', function () {
+      var doc = f.contentDocument, win = f.contentWindow;
+      var tabs = ['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper'];
+      var out = {};
+      var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+      var measure = function (tab) {
+        var W = doc.documentElement.clientWidth;
+        var docOver = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+        var tblOver = [];
+        doc.querySelectorAll('table').forEach(function (t) {
+          var wrap = t.closest('.table-wrap') || t.parentElement;
+          if (wrap && wrap.scrollWidth > wrap.clientWidth + 1) {
+            tblOver.push({ tbl: String(t.className).slice(0, 40), cols: t.rows[0] ? t.rows[0].cells.length : 0, cw: wrap.clientWidth, sw: wrap.scrollWidth });
+          }
+        });
+        // 화면 밖으로 넘친 요소(스크롤 조상 안쪽은 제외)
+        var over = [];
+        doc.querySelectorAll('main *').forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.width === 0 || r.right <= W + 1) return;
+          var p = el.parentElement, scrollable = false;
+          while (p && p !== doc.body) {
+            var s = win.getComputedStyle(p);
+            if (/(auto|scroll|hidden)/.test(s.overflowX) && p.scrollWidth > p.clientWidth + 1) { scrollable = true; break; }
+            p = p.parentElement;
+          }
+          if (!scrollable) over.push({ tag: el.tagName, cls: String(el.className).slice(0, 40), right: Math.round(r.right), txt: (el.textContent || '').trim().slice(0, 30) });
+        });
+        // 두 줄로 접힌 짧은 텍스트
+        var wrapped = [];
+        var walk = doc.createTreeWalker(doc.querySelector('main'), NodeFilter.SHOW_TEXT);
+        var node;
+        while ((node = walk.nextNode())) {
+          var t = (node.nodeValue || '').trim();
+          if (!t || t.length > 34) continue;
+          var el = node.parentElement;
+          if (!el || /^(SCRIPT|STYLE)$/.test(el.tagName)) continue;
+          var cs = win.getComputedStyle(el);
+          if (cs.whiteSpace === 'nowrap' || cs.whiteSpace === 'pre') continue;
+          var range = doc.createRange();
+          range.selectNodeContents(node);
+          var rects = Array.prototype.filter.call(range.getClientRects(), function (x) { return x.width > 1 && x.height > 1; });
+          if (rects.length > 1) {
+            var ys = rects.map(function (x) { return Math.round(x.top); });
+            if (new Set(ys).size > 1) wrapped.push({ tag: el.tagName, cls: String(el.className).slice(0, 34), txt: t.slice(0, 30), lines: rects.length });
+          }
+        }
+        return { docOver: docOver, tables: tblOver, overCount: over.length, over: over.slice(0, 10), wrappedCount: wrapped.length, wrapped: wrapped.slice(0, 22) };
+      };
+      (async function () {
+        for (var i = 0; i < tabs.length; i++) {
+          var btn = doc.querySelector('.tab[data-tab="' + tabs[i] + '"]');
+          if (!btn) { out[tabs[i]] = { error: 'no tab' }; continue; }
+          btn.click();
+          await wait(180);
+          out[tabs[i]] = measure(tabs[i]);
+        }
+        window.__AUDIT = out;
+      })();
+    });
+  }
 </script>
 </body>
 </html>

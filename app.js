@@ -2976,7 +2976,7 @@
       '<td class="num">' + fmtPrice(s.close, cur) + '</td>' +
       '<td class="num ' + cls(p30) + '">' + pct(p30) + '</td>' +
       '<td class="num rise-mult"><b>' + fmt(v.avg_vol_ratio, 1) + '배</b>' +
-      '<small>30일 평균 · 최대 ' + fmt(v.max_vol_ratio, 1) + '배</small></td>' +
+      '<small>최대 ' + fmt(v.max_vol_ratio, 1) + '배</small></td>' +
       '<td class="rise-day">' + (v.surge_date || '—') +
       '<small class="' + cls(v.surge_day_change_pct) + '">당일 ' + pct(v.surge_day_change_pct) + '</small></td>' +
       '<td class="num rise-score-cell" title="10대 기법 가중치 종합 점수">' +
@@ -3010,8 +3010,8 @@
     // 1) 요약 — 유니버스 / 조건 1 / 조건 2
     var sumHtml = '<div class="rise-sum">' +
       '<div class="rise-kpi"><span>유니버스</span><b>' + universe + '</b><em>종목·ETF</em></div>' +
-      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>30일 평균 3배↑</em></div>' +
-      '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>3배↑ · 주가 ≤ +3%</em></div>' +
+      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>평균 3배↑</em></div>' +
+      '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>주가 ≤ +3%</em></div>' +
       '<div class="rise-sum-asof">기준일 ' + (info.asof || '—') + ' 종가 · 유니버스 ' + universe + '종목 중</div>' +
       '</div>';
 
@@ -3074,7 +3074,7 @@
           nearRows + '</tbody></table></div>'
         : '<p class="hint">오늘은 비교할 종목이 없습니다.</p>') +
       '<p class="hint">3배 미만은 조건 충족이 아닙니다. 위 조건 결과와 섞지 않고, 다음 갱신 때 30일 평균이 3배를 넘으면 조건 1로 올라갑니다. ' +
-      '(현재 ' + nearN + '종목이 3배 미만 참고 구간)</p></div>';
+      '(현재 3배 미만 ' + nearN + '종목 중 30일 평균 상위 ' + near.length + '종목만 표시)</p></div>';
 
     box.innerHTML = sumHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
       foldNote('산출 기준·한계',

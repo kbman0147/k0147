@@ -1753,12 +1753,10 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
   .rise-sum-asof { margin-left: 0; width: 100%; }
   .rise-sub { font-size: 12px; padding: 7px 11px; }
   .rise-table { min-width: 640px; font-size: 12px; }
-  .rise-table th:nth-child(6), .rise-table td:nth-child(6) { display: none; }
 }
 @media (max-width: 480px) {
   .rise-kpi { min-width: 64px; }
   .rise-table { min-width: 520px; }
-  .rise-table th:nth-child(7), .rise-table td:nth-child(7) { display: none; }
 }
 
 /* ================================================================

@@ -18,7 +18,7 @@
   var f = document.createElement('iframe');
   f.width = String(w);
   f.height = String(h);
-  f.src = 'index.html?w=' + w;
+  f.src = 'index.html?w=' + w + (location.hash || '');
   document.body.appendChild(f);
   document.title = '레이아웃 점검 ' + w;
 </script>

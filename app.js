@@ -3321,11 +3321,11 @@
       var pv = lv.i > 0 ? mxPrevVal(rows, key, lv.i) : null;
       var chg = (pv === null || lv.v === null) ? null : lv.v - pv;
       var unit = def.k === 'mcap' ? '조원' : (def.k === 'wti' ? '$' : '%');
-      var digits = def.k === 'mcap' ? 0 : 2;
-      var dp = def.k === 'mcap' ? 1 : 2;
+      var digits = def.k === 'mcap' ? 0 : 2;      var dp = def.k === 'mcap' ? 1 : 2;
       var stale = (lv.d && lastRow.d && lv.d !== lastRow.d)
-        ? ' · ' + (period === 'monthly' ? Number(lv.d.slice(4, 6)) + '월' : mxLabel(lv.d, period)) + ' 기준' : '';
-      return '<div class="mx-kpi ' + def.k + (mxOn(def.k) ? '' : ' off') + '" data-mxkpi="' + def.k + '">' +
+        ? ' · ' + (period === 'monthly' ? Number(lv.d.slice(4, 6)) + '월' : mxLabel(lv.d, period)) : '';
+      return '<div class="mx-kpi ' + def.k + (mxOn(def.k) ? '' : ' off') + '" data-mxkpi="' + def.k +
+        '" title="' + def.name + ' ' + mxNum(lv.v, digits) + unit + (stale ? ' · ' + mxLabel(lv.d, period) + ' 기준' : '') + '">' +
         '<div class="mx-kpi-top"><i class="mx-dot ' + def.k + '"></i><span>' + def.name + '</span></div>' +
         '<div class="mx-kpi-val">' + mxNum(lv.v, digits) + '<small>' + unit + '</small>' +
         (chg === null ? '' : '<em class="' + cls(chg) + '">' + (chg > 0 ? '+' : '') + fmt(chg, dp) +

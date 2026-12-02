@@ -2329,7 +2329,10 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 .mx-table td.up b { color: var(--up); }
 .mx-table td.down b { color: var(--down); }
 
-@media (max-width: 900px) { .mx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .mx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mx-kpi-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
+}
 @media (max-width: 640px) {
   .mx-chart { height: 240px; }
   .mx-seg-btn { min-width: 36px; padding: 6px 8px; font-size: 12px; }

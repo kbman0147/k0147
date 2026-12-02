@@ -6178,6 +6178,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             warn("장기 거시 시계열을 만들지 못했습니다(기존 파일 유지)")
     except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
         warn(f"장기 거시 시계열 생성 실패 — {_e}")
+    # 생성에 실패해도 화면이 비지 않게, 직전에 저장해 둔 파일을 그대로 싣는다.
+    if not data.get("macro_series") and os.path.exists(macro_path):
+        try:
+            with open(macro_path, encoding="utf-8") as f:
+                _prev = json.load(f)
+            data["macro_series"] = _prev
+            data["meta"]["counts"]["macro_months"] = _prev.get("count")
+            data["meta"]["counts"]["macro_days"] = _prev.get("daily_count")
+            warn("장기 거시 시계열은 직전 저장본을 그대로 실었습니다(이번 수집 실패)")
+        except Exception:                    # noqa: BLE001
+            pass
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

@@ -139,17 +139,18 @@ def ecos_yield_daily(first: dt.date, last: dt.date) -> Dict[str, float]:
     misses = 0
     while cur <= last and guard < 500:
         guard += 1
-        end = min(cur + dt.timedelta(days=30), last)
+        # 샘플키(10건)는 12일 창이면 거래일 10일 이하라 잘림 없이 다 받는다.
+        end = min(cur + dt.timedelta(days=11), last)
         d = F.get_json(ECOS_KR10Y_URL.format(key=key, rows=rows_n, start=_cat(cur), end=_cat(end)),
                        retries=2, timeout=30)
         rows = ((d or {}).get("StatisticSearch") or {}).get("row") or []
         if not rows:
-            # 빈 응답(호출 한도·일시 오류)은 구간을 버리고 넘어간다. 3번 연속이면 중단.
+            # 빈 응답은 그 창에 거래일이 없거나(연휴) 일시 장애다. 반 창만 건너뛰며 겹쳐 다시 본다.
             misses += 1
-            if misses >= 3:
+            if misses >= 5:
                 F.warn(f"ECOS 국고채(10년) 일별 수집 중단({_cat(cur)}~) — {len(out)}건까지 받음")
                 break
-            cur = end + dt.timedelta(days=1)
+            cur = cur + dt.timedelta(days=6)
             continue
         misses = 0
         last_day = None
@@ -163,7 +164,7 @@ def ecos_yield_daily(first: dt.date, last: dt.date) -> Dict[str, float]:
                 out[f"{t[:4]}-{t[4:6]}-{t[6:]}"] = v
         if rows_n <= 10 and last_day:
             nxt = _d(f"{last_day[:4]}-{last_day[4:6]}-{last_day[6:]}") + dt.timedelta(days=1)
-            cur = nxt if nxt > cur else cur + dt.timedelta(days=31)
+            cur = nxt if nxt > cur else cur + dt.timedelta(days=12)
         else:
             cur = end + dt.timedelta(days=1)
     return out

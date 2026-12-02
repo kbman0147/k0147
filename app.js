@@ -2185,11 +2185,12 @@
     return out;
   }
 
-  function krrDateLabel(d, period) {
+  function krrDateLabel(d, period, narrow) {
+    // 좁은 화면의 축 눈금은 연도를 두 자리로 줄여 겹치지 않게 한다.
+    var y4 = narrow ? d.slice(2, 4) : d.slice(0, 4);
     if (period === 'yearly') return d.slice(0, 4);
-    if (period === 'quarterly') return d.slice(0, 4) + '.' + d.slice(4, 6);
-    if (period === 'monthly') return d.slice(0, 4) + '.' + d.slice(4, 6);
-    return d.slice(0, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
+    if (period === 'quarterly' || period === 'monthly') return y4 + '.' + d.slice(4, 6);
+    return y4 + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
   }
 
   function krrNum(v, digits) { return fmt(v, digits === undefined ? 2 : digits); }
@@ -2239,12 +2240,13 @@
     }
 
     // x축 눈금 4~5개 — 처음·끝은 살리고 가운데를 고르게.
-    var ticks = [], tn = Math.min(5, n), ti;
+    var narrow = W <= 640;
+    var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
     for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
     var xlab = ticks.map(function (idx) {
       var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
       return '<text x="' + x(idx).toFixed(1) + '" y="' + (H - B + 17) + '" text-anchor="' + anchor +
-        '" class="krr-axis">' + krrDateLabel(pts[idx].d, period) + '</text>';
+        '" class="krr-axis">' + krrDateLabel(pts[idx].d, period, narrow) + '</text>';
     }).join('');
 
     var lastI = n - 1;

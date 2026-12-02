@@ -259,7 +259,9 @@
     if (!iso) return '—';
     try {
       var d = new Date(iso);
-      return d.toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      var mm = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+      var hh = String(d.getHours()).padStart(2, '0'), mi = String(d.getMinutes()).padStart(2, '0');
+      return mm + '.' + dd + ' ' + hh + ':' + mi;
     } catch (e) { return iso; }
   }
   function fmtBizDate(s) {
@@ -1077,22 +1079,22 @@
     var slope = (us10 !== null && us2 !== null) ? us10 - us2 : null;
     var longSpread = (us30 !== null && us10 !== null) ? us30 - us10 : null;
     var krUs = (kr10 !== null && us10 !== null) ? kr10 - us10 : null;
-    var kind, text, dur;
+    var kind, text, dur, short;
     if (slope !== null && slope < -0.05) {
-      kind = 'cool'; text = '경기둔화 신호 · 장기채 분할 매수';
+      kind = 'cool'; text = '경기둔화 신호 · 장기채 분할 매수'; short = '장기채 분할';
       dur = '장단기 금리가 역전된 구간입니다. 경기가 둔화되면 금리가 내려 장기채 가격이 오르므로, 중·장기채를 나눠 담는 쪽이 유리합니다(단, 역전이 오래가면 경기 침체 신호로도 봅니다).';
     } else if ((us10 !== null && us10 >= 4.5) || (us30 !== null && us30 >= 5.2)) {
-      kind = 'warn'; text = '장기금리 부담 · 단기채 우위';
+      kind = 'warn'; text = '장기금리 부담 · 단기채 우위'; short = '단기채 우위';
       dur = '미국 10년 금리가 높은 수준입니다. 금리가 조금만 더 오르면 장기채 가격이 크게 흔들리므로 1~3년 단기채·CD·KOFR형으로 만기를 짧게 가져가는 편이 안전합니다.';
     } else if (us10 !== null && us10 <= 3.6) {
-      kind = 'good'; text = '금리 하락 여지 · 중·장기채 유리';
+      kind = 'good'; text = '금리 하락 여지 · 중·장기채 유리'; short = '중·장기채 우위';
       dur = '금리가 낮은 구간이라 금리가 더 내려갈 때 장기채의 자본차익이 커집니다. 다만 이미 많이 올랐다면 분할로 담으세요.';
     } else {
-      kind = 'neutral'; text = '금리 중립 · 만기 짧게';
+      kind = 'neutral'; text = '금리 중립 · 만기 짧게'; short = '만기 짧게';
       dur = '금리가 중간 수준이라 방향 베팅보다 3~5년 중기채 중심의 만기 관리가 무난합니다.';
     }
     return { us2: us2, us10: us10, us30: us30, kr10: kr10, slope: slope,
-             longSpread: longSpread, krUs: krUs, kind: kind, text: text, dur: dur };
+             longSpread: longSpread, krUs: krUs, kind: kind, text: text, short: short, dur: dur };
   }
 
   function bondOpinionHtml() {
@@ -1125,7 +1127,7 @@
       '<div><div class="vh-kicker">🏦 채권·금리 투자의견 요약' +
       '<span>금리 수준·곡선 모양 기준 · 기준 ' + fmtBizDate((d.meta || {}).data_date || '') + '</span></div>' +
       '<div class="bo-verdict">' + st.text + '</div></div>' +
-      '<span class="bond-stance ' + st.kind + '">' + st.text + '</span>' +
+      '<span class="bond-stance ' + st.kind + '">' + (st.short || st.text) + '</span>' +
       '</div>' +
       '<div class="io-chips">' +
       (us10 ? '<span class="io-chip">미 10년 <b>' + fmt(us10.value, 2) + '%</b> ' + bpTxt(us10.bp) + '</span>' : '') +
@@ -1197,6 +1199,7 @@
     ((d.etf_list || {}).items || []).forEach(function (e) {
       var code = String(e.code || ''), nm = String(e.name || '');
       if (!code || seen[code]) return;
+      if (/혼합/.test(nm)) return;   // 채권혼합형은 주식이 섞여 듀레이션 판단에 쓰지 않는다
       if (!(e.category === '채권·금리' || /(채권|국고채|회사채|미국채|단기채|종합채|CD금리|KOFR|머니마켓)/.test(nm))) return;
       seen[code] = 1;
       out.push({ code: code, name: nm, market: e.market || 'KR', price: e.price,

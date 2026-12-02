@@ -19,6 +19,10 @@ try:
     KRX = open(f"{ROOT}/data/krx_list.json", encoding="utf-8").read()
 except OSError:
     KRX = '{"items":[]}'
+try:
+    RATIO = open(f"{ROOT}/data/liquidity_ratio.json", encoding="utf-8").read()
+except OSError:
+    RATIO = '{"series":{"dates":[],"deposit":[],"credit":[],"mcap":[]}}'
 APP = open(f"{ROOT}/app.js", encoding="utf-8").read()
 INDEX_HTML = open(f"{ROOT}/index.html", encoding="utf-8").read()
 
@@ -97,6 +101,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-favonly]') attr = 'data-favonly';
   else if (sel === '[data-timing]') attr = 'data-timing';
   else if (sel === '[data-asset]') attr = 'data-asset';
+  else if (sel === '[data-krr]') attr = 'data-krr';
+  else if (sel === '[data-sox]') attr = 'data-sox';
   else if (sel === '[data-rise-tab]') attr = 'data-rise-tab';
   else if (sel === '[data-rise-asset]') attr = 'data-rise-asset';
   else if (sel === '[data-goto-rising]') attr = 'data-goto-rising';
@@ -181,6 +187,7 @@ function payloadFor(url) {
   var u = String(url);
   if (u.indexOf("company_reports") >= 0 && DATA2) return DATA2;
   if (u.indexOf("krx_list") >= 0 && DATA3) return DATA3;
+  if (u.indexOf("liquidity_ratio") >= 0 && DATA4) return DATA4;
   return DATA;
 }
 function fetchStub(url) {
@@ -1346,6 +1353,108 @@ try {
   out.paper.bad = /undefined|NaN/.test(ph2);
 } catch (e) { out.errors.push('paper: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 🧭 수급 탭: 주체별(외국인·기관·개인) 현물·선물 조합 해석 ----
+out.soa = {};
+try {
+  var sTab2 = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'supply'; })[0];
+  if (sTab2 && sTab2._h && sTab2._h.click) sTab2._h.click();
+  var sb = function () { return (__els['#supplyBody'] || {})._html || ''; };
+  out.soa.section = sb().indexOf('주체별 현물·선물 조합') >= 0;
+  out.soa.cards = (sb().match(/class="sa-card /g) || []).length;
+  out.soa.chips = (sb().match(/class="sa-chip /g) || []).length;
+  out.soa.badges = (sb().match(/class="tri (buy|sell|neutral)"/g) || []).length;
+  out.soa.mix = /class="sa-mix (buy|sell|neutral)"/.test(sb()) && sb().indexOf('오늘의 조합') >= 0;
+  out.soa.guide = sb().indexOf('주체별 매도 효과 한눈에 보기') >= 0
+    && sb().indexOf('sup-guide-table') >= 0;
+  var gt = (sb().match(/<table class="sup-guide-table">[\s\S]*?<\/table>/) || [''])[0];
+  out.soa.guideCols = (gt.match(/<th>/g) || []).length;
+  out.soa.guideRows = (gt.match(/<tr><td class="sg-who">/g) || []).length;
+  out.soa.guideActors = ['외국인', '기관', '개인'].filter(function (x) { return gt.indexOf(x) >= 0; }).length;
+  out.soa.bad = /undefined|NaN/.test(sb());
+  // 오늘 데이터(외국인 현물 매수 + 선물 매도)의 문장이 실제로 나오는지
+  var today = { f: (DATA.supply.spot.KOSPI || {}).foreign, ff: ((DATA.supply.futures || {}).flow || {}).foreign };
+  out.soa.caseHedge = sb().indexOf('하락 위험만 방어(헤지)하는') >= 0;
+  // 반대 조합(외국인 현물·선물 동반 매도, 개인 홀로 매수)으로 바꿔 판정이 바뀌는지
+  var bak = {
+    kf: DATA.supply.spot.KOSPI.foreign, ki: DATA.supply.spot.KOSPI.institution, kp: DATA.supply.spot.KOSPI.personal,
+    qf: DATA.supply.spot.KOSDAQ.foreign, qi: DATA.supply.spot.KOSDAQ.institution, qp: DATA.supply.spot.KOSDAQ.personal,
+    ff: DATA.supply.futures.flow.foreign, fi: DATA.supply.futures.flow.institution, fp: DATA.supply.futures.flow.personal
+  };
+  DATA.supply.spot.KOSPI.foreign = -4200; DATA.supply.spot.KOSDAQ.foreign = -800;
+  DATA.supply.futures.flow.foreign = -2600;
+  DATA.supply.spot.KOSPI.institution = -1200; DATA.supply.spot.KOSDAQ.institution = -300;
+  DATA.supply.futures.flow.institution = -1400;
+  DATA.supply.spot.KOSPI.personal = 2600; DATA.supply.spot.KOSDAQ.personal = 600;
+  // 수급 탭은 탭 전환 때 다시 그리지 않으므로, 새로고침 버튼으로 전체를 다시 그린다.
+  var reS = function () {
+    var rb = __els['#reloadBtn'] || {};
+    if (rb._h && rb._h.click) rb._h.click();
+    if (sTab2 && sTab2._h && sTab2._h.click) sTab2._h.click();
+  };
+  reS();
+  // 가이드 표에도 비슷한 문구가 있으므로 카드 본문에만 있는 표현으로 확인한다.
+  out.soa.caseWeak = sb().indexOf('대형주 현물 이탈과 선물 하방 압력이 겹친') >= 0;
+  out.soa.caseRetailTrap = sb().indexOf('개인이 혼자 받는') >= 0;
+  out.soa.caseInstSell = sb().indexOf('기관 자금이 빠지는 구간') >= 0;
+  out.soa.caseMixSell = /class="sa-mix sell"/.test(sb());
+  out.soa.mixClass = (sb().match(/class="sa-mix[^"]*"/) || [''])[0];
+  // 원복
+  DATA.supply.spot.KOSPI.foreign = bak.kf; DATA.supply.spot.KOSPI.institution = bak.ki; DATA.supply.spot.KOSPI.personal = bak.kp;
+  DATA.supply.spot.KOSDAQ.foreign = bak.qf; DATA.supply.spot.KOSDAQ.institution = bak.qi; DATA.supply.spot.KOSDAQ.personal = bak.qp;
+  DATA.supply.futures.flow.foreign = bak.ff; DATA.supply.futures.flow.institution = bak.fi; DATA.supply.futures.flow.personal = bak.fp;
+  reS();
+  out.soa.restored = sb().indexOf('하락 위험만 방어(헤지)하는') >= 0;
+} catch (e) { out.errors.push('soa: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 📉 유동성 탭: 시총 대비 예탁금·신용잔고 비중 시계열(일·주·월·분기·연) ----
+out.krr = {};
+try {
+  var lqTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'liquidity'; })[0];
+  if (lqTab && lqTab._h && lqTab._h.click) lqTab._h.click();
+  var krr = function () { return (__els['#krrHost'] || {})._html || ''; };
+  var rowsOf = function (h) { var b = (h.match(/<tbody>([\s\S]*?)<\/tbody>/) || [])[1] || ''; return (b.match(/<tr/g) || []).length; };
+  out.krr.inBody = (__els['#liquidityBody'] || {})._html.indexOf('krrHost') >= 0;
+  out.krr.head = krr().indexOf('시가총액 대비 고객예탁금·신용잔고 비중') >= 0;
+  out.krr.segs = (krr().match(/data-krr="/g) || []).length;
+  out.krr.segLabels = ['일', '주', '월', '분기', '연'].filter(function (lb) {
+    return krr().indexOf('>' + lb + '</button>') >= 0;
+  }).length;
+  out.krr.chart = krr().indexOf('class="krr-chart"') >= 0
+    && (krr().match(/class="krr-line acc"/g) || []).length === 1
+    && (krr().match(/class="krr-line warn"/g) || []).length === 1;
+  var pts = (krr().match(/class="krr-line acc" points="([^"]*)"/) || [])[1] || '';
+  out.krr.points = pts ? pts.split(' ').length : 0;
+  out.krr.dots = (krr().match(/class="krr-last/g) || []).length;
+  out.krr.hit = krr().indexOf('class="krr-hit"') >= 0;
+  out.krr.kpis = (krr().match(/class="krr-kpi /g) || []).length;
+  out.krr.kpiVals = (krr().match(/class="krr-kpi-val">([\d.]+)<small>%<\/small>/g) || []).length;
+  out.krr.rowsDaily = rowsOf(krr());
+  out.krr.tableCols = (krr().match(/<th>/g) || []).length;
+  out.krr.legend = (krr().match(/krr-legend-item/g) || []).length;
+  out.krr.basisFold = krr().indexOf('시총 대비 비중 기준·한계') >= 0
+    && krr().indexOf('코스피·코스닥 상장 보통주 시가총액 합계') >= 0;
+  out.krr.bad = /undefined|NaN/.test(krr());
+  // 주기 전환 — 연 단위는 20~30개, 월 단위는 그보다 촘촘해야 한다
+  var click = function (id) {
+    var b = parseEls('[data-krr]', krr()).filter(function (x) { return x.getAttribute('data-krr') === id; })[0];
+    if (b && b._h && b._h.click) b._h.click();
+  };
+  click('yearly');
+  out.krr.rowsYearly = rowsOf(krr());
+  out.krr.yearlyOn = /class="krr-seg-btn on" role="tab" data-krr="yearly"/.test(krr()) || krr().indexOf('data-krr="yearly" aria-selected="true"') >= 0;
+  out.krr.yearlyLabel = /<td class="krr-d">(19|20)\d\d<\/td>/.test(krr());
+  click('monthly');
+  out.krr.rowsMonthly = rowsOf(krr());
+  out.krr.monthlyLabel = /<td class="krr-d">(19|20)\d\d\.\d\d<\/td>/.test(krr());
+  click('weekly');
+  out.krr.rowsWeekly = rowsOf(krr());
+  click('quarterly');
+  out.krr.rowsQuarterly = rowsOf(krr());
+  click('daily');
+  out.krr.rowsBackDaily = rowsOf(krr());
+  out.krr.windowNote = krr().indexOf('기간 말 잔고/종가 기준') >= 0;
+} catch (e) { out.errors.push('krr: ' + (e && e.stack ? e.stack : e)); }
+
 out.errors = out.errors.concat(__errors);
 JSON.stringify(out);
 
@@ -1373,6 +1482,7 @@ fetch = function(){ return {
     ctx.eval("var __DATA__ = " + json.dumps(json.loads(DATA)) + ";")
     ctx.eval("var DATA2 = " + json.dumps(json.loads(COMPANIES)) + ";")
     ctx.eval("var DATA3 = " + json.dumps(json.loads(KRX)) + ";")
+    ctx.eval("var DATA4 = " + json.dumps(json.loads(RATIO)) + ";")
     ctx.eval(APP)
     ctx.eval("var __BOOT__ = __bootFn;")
     runner = RUNNER.replace("__BOOT__", "__bootFn")
@@ -2007,6 +2117,43 @@ fetch = function(){ return {
         ("표 머리글 → data-label 이동 코드", "data-label" in _app and "m-cards" in _app),
         ("표 넘침 감시(MutationObserver)", "MutationObserver" in _app and "decorateTables" in _app),
     ]
+    # ---- 수급 탭: 주체별 현물·선물 조합 해석 ----
+    a = res.get("soa") or {}
+    checks += [
+        ("수급 주체별 조합 섹션", bool(a.get("section"))),
+        ("주체 카드 3개(외국인·기관·개인)", a.get("cards") == 3 and a.get("chips") == 6),
+        ("주체별 긍정/부정/중립 배지", (a.get("badges") or 0) >= 3),
+        ("오늘의 조합 요약", bool(a.get("mix"))),
+        ("매도 효과 가이드 표(4열·3주체)", bool(a.get("guide")) and a.get("guideCols") == 4
+            and a.get("guideRows") == 3 and a.get("guideActors") == 3),
+        ("현물 매수 + 선물 매도 = 건강한 매수 장세", bool(a.get("caseHedge"))),
+        ("현물·선물 동반 매도 = 가장 경계할 약세", bool(a.get("caseWeak"))),
+        ("개인 홀로 매수 = 고점 부담", bool(a.get("caseRetailTrap"))),
+        ("기관 현물·선물 동반 매도 = 자금 이탈", bool(a.get("caseInstSell"))),
+        ("약세 조합에서 시장 판정도 매도 우위", bool(a.get("caseMixSell"))),
+        ("데이터 원복 후 원래 판정", bool(a.get("restored"))),
+        ("주체별 분석 undefined/NaN 없음", not a.get("bad")),
+    ]
+    print("\n== 콘텐츠 확인 ==")
+    k = res.get("krr") or {}
+    checks += [
+        ("유동성 탭에 비중 카드 자리(#krrHost)", bool(k.get("inBody"))),
+        ("비중 카드 제목", bool(k.get("head"))),
+        ("주기 버튼 5개(일·주·월·분기·연)", k.get("segs") == 5 and k.get("segLabels") == 5),
+        ("이중 라인 SVG 차트", bool(k.get("chart")) and (k.get("points") or 0) > 100),
+        ("최신 점·크로스헤어 히트영역", (k.get("dots") or 0) >= 2 and bool(k.get("hit"))),
+        ("KPI 2개(예탁금·신용)", k.get("kpis") == 2 and k.get("kpiVals") == 2),
+        ("요약 통계(최고·최저) 2줄", k.get("legend") == 2),
+        ("표 열 6개(기준일·예탁금·신용·시총·예탁금/시총·신용/시총)", k.get("tableCols") == 6),
+        ("일 단위 표(최근 40행)", k.get("rowsDaily") == 40),
+        ("연 단위 전환", k.get("yearlyOn") and 20 <= (k.get("rowsYearly") or 0) <= 30 and bool(k.get("yearlyLabel"))),
+        ("월 단위 전환", k.get("rowsMonthly") == 40 and bool(k.get("monthlyLabel"))),
+        ("분기·주 단위 전환", (k.get("rowsQuarterly") or 0) > 0 and (k.get("rowsWeekly") or 0) == 40),
+        ("일 단위 복귀", k.get("rowsBackDaily") == 40),
+        ("집계 기준(기간 말) 안내", bool(k.get("windowNote"))),
+        ("시총 분모(보통주 합계) 안내", bool(k.get("basisFold"))),
+        ("비중 카드 undefined/NaN 없음", not k.get("bad")),
+    ]
     checks += color_checks
 
     print("\n== 콘텐츠 확인 ==")
@@ -2055,6 +2202,9 @@ fetch = function(){ return {
         if k == "c10":
             v.pop("compare", None)
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+
+    print("\n== 시총 대비 예탁금·신용잔고 비중 ==\n  " + json.dumps(res.get("krr") or {}, ensure_ascii=False))
+    print("\n== 수급 주체별 조합 ==\n  " + json.dumps(res.get("soa") or {}, ensure_ascii=False))
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
 

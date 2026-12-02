@@ -5695,6 +5695,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
     }
 
+    # 시총 대비 예탁금·신용잔고 비중 시계열(2002~) — 따로 파일로 남기고 화면이 지연 로드한다.
+    # 시가총액은 공개 데이터셋(parquet)에서 오므로 pyarrow 가 없으면 건너뛰고 기존 파일을 유지한다.
+    ratio_path = os.path.join(data_dir, "liquidity_ratio.json")
+    try:
+        import liquidity_ratio as _ratio      # scripts/ 디렉터리(이 파일과 같은 위치)
+        _payload = _ratio.build(ratio_path, rebuild=False)
+        if _payload:
+            data["meta"]["counts"]["liquidity_ratio_days"] = _payload.get("count")
+            data["meta"]["counts"]["liquidity_ratio_asof"] = _payload.get("asof")
+            # 화면이 별도 파일을 받지 않아도 되게 수집 결과에도 함께 싣는다(자동 갱신 워크플로가 커밋하는 파일).
+            data["liquidity_ratio"] = _payload
+        else:
+            warn("시총 대비 예탁금·신용잔고 시계열을 갱신하지 못했습니다(기존 파일 유지)")
+    except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"시총 대비 유동성 시계열 생성 실패 — {_e}")
+
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)

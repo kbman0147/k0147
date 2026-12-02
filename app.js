@@ -48,7 +48,10 @@
     strategy: 'balanced',    // 성향별 포트폴리오 전략(안정형·균형·공격)
     paperTeam: 'A',          // 모의투자에서 보고 있는 팀
     rising: 'cond1',         // 매집 세력 포착 — 보고 있는 조건(cond1/cond2)
-    risingAsset: 'ALL'       // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
+    risingAsset: 'ALL',      // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
+    krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
+    krrLoading: false,
+    krrPeriod: 'daily'       // 그 시계열의 집계 주기(일·주·월·분기·연)
   };
 
   // 조건 검색 프리셋 — 화면의 모든 값은 수집된 실데이터(signal/지표)로만 판정한다.
@@ -1083,7 +1086,7 @@
      · 머리글 글자를 각 칸의 data-label 로 옮기고, 목록형 표에는 .m-cards 를 답아
        좀은 화면(≤768px)에서 한 행이 한 장의 카드로 펼쳐지게 한다(CSS 전용).
      · 가로로 넘치는 표에는 '밀어서 보기' 안내를 달해 잘린 열이 있다는 걸 알린다. */
-  var TABLE_CARD_CLASSES = ['screen-table', 'rise-table', 'pf-table', 'paper-table'];
+  var TABLE_CARD_CLASSES = ['screen-table', 'rise-table', 'pf-table', 'paper-table', 'krr-table'];
 
   function decorateTables(root) {
     var scope = root || document;
@@ -1487,6 +1490,163 @@
     return stampForDate((s || {}).bizdate, meta);
   }
 
+  /* ================================================================ 수급 탭: 주체별 조합 해석
+     외국인·기관·개인의 '현물 방향 × 선물 방향' 조합이 주가 흐름에 긍정인지 부정인지 중립인지
+     규칙으로 판정한다. 값은 이미 수집된 현물(억원)·선물(계약) 순매수만 쓴다(추정 없음). */
+
+  var SUP_BAND = { spot: 100, fut: 300 };     // 이 폭 안이면 '방향 없음'으로 본다.
+
+  function supSign(v, band) {
+    if (v === null || v === undefined || isNaN(v)) return 'none';
+    if (v >= band) return 'buy';
+    if (v <= -band) return 'sell';
+    return 'flat';
+  }
+  function supWon(v) { return (v === null || v === undefined || isNaN(v)) ? '—' : signed(v, 0) + '억'; }
+  function supCtr(v) { return (v === null || v === undefined || isNaN(v)) ? '—' : signed(v, 0) + '계약'; }
+  function supChip(d, v, unit) {
+    var like = unit === 'fut' ? supCtr(v) : supWon(v);
+    var k = (d === 'buy' ? 'up' : (d === 'sell' ? 'down' : 'flat'));
+    return '<span class="sa-chip ' + k + '">' + (d === 'buy' ? '▲ ' : (d === 'sell' ? '▼ ' : '– ')) +
+      (unit === 'fut' ? '선물 ' : '현물 ') + like + '</span>';
+  }
+
+  /* 외국인 — 현물로 실제 주식을 사는지, 선물로 방향을 거는지(또는 헤지하는지)로 나눈다. */
+  function supForeign(spot, fut) {
+    if (spot === 'buy' && fut === 'sell')
+      return { kind: 'buy', badge: '긍정', line: '현물을 사면서 선물은 팔아 하락 위험만 방어(헤지)하는 <b>건강한 매수 장세</b>입니다.' };
+    if (spot === 'buy' && fut === 'buy')
+      return { kind: 'buy', badge: '긍정', line: '현물과 선물을 같은 방향으로 사들여 <b>지수를 밀어 올리는 힘</b>이 가장 큰 조합입니다.' };
+    if (spot === 'buy')
+      return { kind: 'buy', badge: '긍정', line: '현물 매수가 중심입니다. 선물은 방향을 정하지 않아 <b>실수급 위주의 매수</b>로 읽힙니다.' };
+    if (spot === 'sell' && fut === 'sell')
+      return { kind: 'sell', badge: '부정', line: '대형주 현물 이탈과 선물 하방 압력이 겹친 <b>가장 경계할 약세 신호</b>입니다.' };
+    if (spot === 'sell' && fut === 'buy')
+      return { kind: 'neutral', badge: '중립', line: '현물은 차익실현으로 팔고 선물은 사서 지수를 방어하는 <b>엇갈린 조합</b>입니다. 방향은 중립.' };
+    if (spot === 'sell')
+      return { kind: 'sell', badge: '부정', line: '현물 순매도로 <b>수급이 빠지는 구간</b>입니다. 선물은 방향이 없습니다.' };
+    if (fut === 'buy')
+      return { kind: 'buy', badge: '긍정', line: '현물은 쉬고 선물을 사들여 <b>지수 상승에 베팅</b>하는 쪽입니다.' };
+    if (fut === 'sell')
+      return { kind: 'sell', badge: '부정', line: '현물은 쉬고 선물을 팔아 <b>하락에 베팅</b>하는 쪽입니다.' };
+    return { kind: 'neutral', badge: '중립', line: '현물·선물 모두 방향이 뚜렷하지 않아 <b>관망</b>으로 읽힙니다.' };
+  }
+
+  /* 기관 — 현물 매도는 환매·리밸런싱, 선물 매수는 보유 주식 방어 성격이 강하다. */
+  function supInstitution(spot, fut) {
+    if (spot === 'buy' && fut === 'buy')
+      return { kind: 'buy', badge: '긍정', line: '현물·선물 동반 매수로 <b>기관 자금이 적극적으로 유입</b>되는 조합입니다.' };
+    if (spot === 'buy' && fut === 'sell')
+      return { kind: 'buy', badge: '긍정', line: '현물을 사면서 선물로 위험을 줄이는 <b>실수급 매수 + 헤지</b> 조합입니다.' };
+    if (spot === 'buy')
+      return { kind: 'buy', badge: '긍정', line: '현물 매수 중심으로 <b>기관 실수급은 우호적</b>입니다.' };
+    if (spot === 'sell' && fut === 'buy')
+      return { kind: 'neutral', badge: '중립', line: '현물 매도는 <b>환매·차익실현 성격</b>이고, 선물 매수는 보유 주식 방어(헤지)로 읽혀 방향은 중립입니다.' };
+    if (spot === 'sell' && fut === 'sell')
+      return { kind: 'sell', badge: '부정', line: '현물과 선물을 함께 줄여 <b>기관 자금이 빠지는 구간</b>입니다.' };
+    if (spot === 'sell')
+      return { kind: 'sell', badge: '부정', line: '현물 순매도로 <b>단기 수급 부담</b>이 있습니다(환매·리밸런싱일 수 있음).' };
+    if (fut === 'buy')
+      return { kind: 'neutral', badge: '중립', line: '현물은 방향이 없고 선물만 매수해 <b>지수 방어</b> 성격으로 읽힙니다.' };
+    if (fut === 'sell')
+      return { kind: 'sell', badge: '부정', line: '현물은 방향이 없고 선물을 팔아 <b>지수를 견제</b>하는 쪽입니다.' };
+    return { kind: 'neutral', badge: '중립', line: '현물·선물 모두 방향이 없어 <b>중립</b>입니다.' };
+  }
+
+  /* 개인 — 개인이 판 물량을 누가 받는지(손바뀜)가 핵심. 개인 단독 매수는 고점 부담으로 본다. */
+  function supRetail(spot, fut, spotForeign, spotInst) {
+    var othersBuy = (spotForeign === 'buy' || spotInst === 'buy');
+    var othersSell = (spotForeign === 'sell' && spotInst === 'sell');
+    if (spot === 'sell' && othersBuy)
+      return { kind: 'buy', badge: '긍정', line: '개인이 판 물량을 외국인·기관이 받는 <b>손바뀜</b>입니다. 물량이 힘 있는 주체로 넘어가는 모양입니다.' };
+    if (spot === 'sell')
+      return { kind: 'neutral', badge: '중립', line: '개인 매도가 나오지만 받아 주는 주체가 뚜렷하지 않아 <b>방향은 중립</b>입니다.' };
+    if (spot === 'buy' && othersSell)
+      return { kind: 'sell', badge: '경계', line: '외국인·기관이 파는 물량을 개인이 혼자 받는 <b>고점 부담</b> 구간입니다.' };
+    if (spot === 'buy' && !othersBuy)
+      return { kind: 'neutral', badge: '중립', line: '개인 매수에 외국인·기관이 뚜렷하게 동참하지 않아 <b>힘이 약한 매수</b>입니다.' };
+    if (spot === 'buy')
+      return { kind: 'neutral', badge: '중립', line: '개인이 사고 외국인·기관도 사는 <b>동반 매수</b>입니다.' };
+    if (fut === 'buy')
+      return { kind: 'neutral', badge: '중립', line: '현물은 방향이 없고 선물을 매수(롱)했습니다. 개인 롱은 <b>물량 부담</b>으로 읽는 경우가 많습니다.' };
+    if (fut === 'sell')
+      return { kind: 'neutral', badge: '중립', line: '현물은 방향이 없고 선물 롱을 청산(매도)했습니다. <b>과열이 조금 식는</b> 신호입니다.' };
+    return { kind: 'neutral', badge: '중립', line: '현물·선물 모두 방향이 없어 <b>관망</b>입니다.' };
+  }
+
+  function supActorCard(name, emoji, spotVal, futVal, spotDir, futDir, judge, unitNote) {
+    return '<div class="sa-card ' + judge.kind + '">' +
+      '<div class="sa-top"><span class="sa-name">' + emoji + ' ' + name + '</span>' +
+      triPill(judge.kind, judge.badge) + '</div>' +
+      '<div class="sa-chips">' + supChip(spotDir, spotVal, 'spot') + supChip(futDir, futVal, 'fut') + '</div>' +
+      '<p class="sa-line">' + judge.line + '</p>' +
+      '</div>';
+  }
+
+  function supplyActorsHtml(s) {
+    var spot = (s || {}).spot || {}, fut = ((s || {}).futures || {}).flow || {};
+    var k = spot.KOSPI || {}, q = spot.KOSDAQ || {};
+    var nv = function (v) { return (v === null || v === undefined || isNaN(Number(v))) ? null : Number(v); };
+    var z = function (v) { return v === null ? 0 : v; };
+    var spotF = (nv(k.foreign) === null && nv(q.foreign) === null) ? null : z(nv(k.foreign)) + z(nv(q.foreign));
+    var spotI = (nv(k.institution) === null && nv(q.institution) === null) ? null : z(nv(k.institution)) + z(nv(q.institution));
+    var spotP = (nv(k.personal) === null && nv(q.personal) === null) ? null : z(nv(k.personal)) + z(nv(q.personal));
+    var futF = nv(fut.foreign), futI = nv(fut.institution), futP = nv(fut.personal);
+    if (spotF === null && futF === null) return '';
+
+    var dF = supSign(spotF, SUP_BAND.spot), dI = supSign(spotI, SUP_BAND.spot), dP = supSign(spotP, SUP_BAND.spot);
+    var fF = supSign(futF, SUP_BAND.fut), fI = supSign(futI, SUP_BAND.fut), fP = supSign(futP, SUP_BAND.fut);
+
+    var jF = supForeign(dF, fF);
+    var jI = supInstitution(dI, fI);
+    var jP = supRetail(dP, fP, dF, dI);
+
+    // 시장 전체 — 외국인 현물·선물에 가장 큰 무게, 기관 현물·프로그램은 보조.
+    var prog = (s || {}).program || {};
+    var pk = prog.KOSPI || {}, pq = prog.KOSDAQ || {};
+    var progTotal = (nv(pk.total) === null && nv(pq.total) === null) ? null : z(nv(pk.total)) + z(nv(pq.total));
+    var score = 0;
+    if (dF === 'buy') score += 1.2; else if (dF === 'sell') score -= 1.2;
+    if (fF === 'buy') score += 1.0; else if (fF === 'sell') score -= 1.0;
+    if (dI === 'buy') score += 0.6; else if (dI === 'sell') score -= 0.6;
+    if (progTotal !== null) score += progTotal > 0 ? 0.4 : (progTotal < 0 ? -0.4 : 0);
+    if (jP.kind === 'buy') score += 0.3; else if (jP.kind === 'sell') score -= 0.3;
+    var mixKind = score >= 1 ? 'buy' : (score <= -1 ? 'sell' : 'neutral');
+    var mixText;
+    if (mixKind === 'buy') {
+      mixText = '주체별 조합을 모두 더하면 <b>매수 우위</b>입니다. 다만 하루 숫자만 보고 따라가기보다 외국인 현물 순매수가 2~3일 이어지는지 확인하세요.';
+    } else if (mixKind === 'sell') {
+      mixText = '주체별 조합을 모두 더하면 <b>매도 우위</b>입니다. 반등이 나와도 추격 매수보다 비중 관리가 유리할 수 있습니다.';
+    } else {
+      mixText = '주체별 조합이 서로 힘을 겨루는 <b>중립·혼조</b>입니다. 한쪽으로 정리될 때까지는 서두르지 않는 편이 좋습니다.';
+    }
+
+    var guide = '<table class="sup-guide-table"><thead><tr><th>주체</th><th>현물 매도</th><th>선물 매도</th>' +
+      '<th>주가에 미치는 영향</th></tr></thead><tbody>' +
+      '<tr><td class="sg-who">외국인</td><td>대형주에서 돈이 빠져나가 <b>지수 하방 압력</b></td>' +
+      '<td>하락 베팅·헤지 확대로 <b>선물이 현물을 끌어내림</b></td>' +
+      '<td>둘이 겹치면 <span class="down">가장 경계할 약세 신호</span>, 현물 매도 + 선물 매수는 중립</td></tr>' +
+      '<tr><td class="sg-who">기관</td><td>환매·리밸런싱 성격이 많아 <b>단기 수급 부담</b></td>' +
+      '<td>보유 주식을 지키려는 헤지로 <b>지수를 견제</b></td>' +
+      '<td>현물 매도 + 선물 매수는 <span class="flat">중립(방어)</span>, 둘 다 매도면 부정</td></tr>' +
+      '<tr><td class="sg-who">개인</td><td>판 물량을 외국인·기관이 받으면 <b>손바뀜(긍정)</b></td>' +
+      '<td>개인 롱 청산은 <b>과열 완화</b>로 읽는 경우가 많음</td>' +
+      '<td>외국인·기관이 파는데 개인만 사면 <span class="down">고점 부담(경계)</span></td></tr>' +
+      '</tbody></table>';
+
+    return '<div class="sup-actors">' +
+      '<div class="sa-head">주체별 현물·선물 조합 <span class="hint">현물 = 코스피+코스닥 순매수(억원) · ' +
+        '선물 = 코스피200 순매수(계약) · 방향 폭 ±' + SUP_BAND.spot + '억/±' + SUP_BAND.fut + '계약 미만은 방향 없음</span></div>' +
+      '<div class="sa-grid">' +
+      supActorCard('외국인', '🌐', spotF, futF, dF, fF, jF) +
+      supActorCard('기관', '🏛️', spotI, futI, dI, fI, jI) +
+      supActorCard('개인', '🙋', spotP, futP, dP, fP, jP) +
+      '</div>' +
+      '<div class="sa-mix ' + mixKind + '"><b>오늘의 조합</b> ' + mixText + '</div>' +
+      foldNote('주체별 매도 효과 한눈에 보기', guide) +
+      '</div>';
+  }
+
   function supplyOpinionHtml(s) {
     var spot = s.spot || {}, fut = s.futures || {}, prog = s.program || {};
     var k = spot.KOSPI || {}, q = spot.KOSDAQ || {};
@@ -1596,6 +1756,7 @@
       triPill(kind, verdict, 'lg') +
       '</div>' +
       '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + sent3 + '</p>' +
+      supplyActorsHtml(s) +
       '<ul class="so-checks">' +
       '<li><b>① 현물</b><span>코스피 외국인 ' + won(n(k.foreign)) + ' · 기관 ' + won(n(k.institution)) +
       ' · 개인 ' + won(n(k.personal)) + '<br>코스닥 외국인 ' + won(n(q.foreign)) + ' · 기관 ' + won(n(q.institution)) +
@@ -1866,8 +2027,11 @@
       '<div class="grid-cards">' + cards + '</div>' +
       foldNote('유동성 온도 산식', L.note) +
       krLiquidityHtml() +
+      '<div id="krrHost" style="margin-top:12px">' + krrCardHtml() + '</div>' +
       '<div class="card" style="margin-top:12px">' + bondsHtml() + '</div>';
     drawKrLiquidityChart();
+    krrLoad();
+    bindKrr();
   }
 
   /* ---- 국내 증시 유동성(고객예탁금·신용잔고·M2) ---- */
@@ -1957,6 +2121,339 @@
     seriesFor(dep, cssVar('--accent'), '고객예탁금');
     seriesFor(cre, cssVar('--down'), '신용잔고');
     chart.timeScale().fitContent();
+  }
+
+  /* ================================================================ 시총 대비 예탁금·신용잔고
+     국내 증시 유동성을 '시가총액 대비 비중(%)'으로 보는 시계열.
+     · 자료: data/liquidity_ratio.json (일별 예탁금·신용잔고·코스피+코스닥 시총, 억원)
+     · 화면에서만 일·주·월·분기·연으로 묶는다(기간 말 값 기준).
+     · 분모인 시가총액은 실제 종목별 시가총액 합계다(지수 등락률 역산이 아님). */
+
+  var KRR_PERIODS = [
+    { id: 'daily', label: '일', desc: '거래일' },
+    { id: 'weekly', label: '주', desc: '주 마지막 거래일' },
+    { id: 'monthly', label: '월', desc: '월 마지막 거래일' },
+    { id: 'quarterly', label: '분기', desc: '분기 마지막 거래일' },
+    { id: 'yearly', label: '연', desc: '연 마지막 거래일' }
+  ];
+  var KRR_LIMIT = { daily: 500, weekly: 260, monthly: 120, quarterly: 60, yearly: 9999 };
+
+  function krrPeriodLabel(id) {
+    for (var i = 0; i < KRR_PERIODS.length; i++) if (KRR_PERIODS[i].id === id) return KRR_PERIODS[i];
+    return KRR_PERIODS[0];
+  }
+
+  /* 일별 원자료 → 비중(%)까지 계산한 배열. 단위는 모두 조원. */
+  function krrRows() {
+    var K = STATE.krr;
+    if (!K || !K.series || !K.series.dates) return [];
+    var s = K.series, out = [];
+    for (var i = 0; i < s.dates.length; i++) {
+      var d = String(s.dates[i] || ''), dep = s.deposit[i], cre = s.credit[i], cap = s.mcap[i];
+      if (d.length !== 8 || !cap || cap <= 0) continue;
+      var depJ = dep / 10000, creJ = cre / 10000, capJ = cap / 10000;
+      out.push({
+        d: d, dep: depJ, cre: creJ, mc: capJ,
+        dr: depJ / capJ * 100, cr: creJ / capJ * 100
+      });
+    }
+    return out;
+  }
+
+  /* 같은 주·월·분기·연에 속한 날들을 묶고 '기간 마지막 거래일' 값을 남긴다. */
+  function krrKey(d, period) {
+    if (period === 'daily') return d;
+    if (period === 'monthly') return d.slice(0, 6);
+    if (period === 'quarterly') return d.slice(0, 4) + 'Q' + (Math.floor((Number(d.slice(4, 6)) - 1) / 3) + 1);
+    if (period === 'yearly') return d.slice(0, 4);
+    // 주: 목요일이 속한 해의 ISO 주차(연말·연초 주가 겹치지 않게)
+    var dt = new Date(Number(d.slice(0, 4)), Number(d.slice(4, 6)) - 1, Number(d.slice(6, 8)));
+    var t = new Date(dt.getTime());
+    t.setDate(t.getDate() + 4 - (t.getDay() || 7));
+    var y = t.getFullYear();
+    var wk = Math.ceil(((t - new Date(y, 0, 1)) / 86400000 + 1) / 7);
+    return y + 'W' + (wk < 10 ? '0' : '') + wk;
+  }
+
+  function krrAggregate(rows, period) {
+    var out = [], lastKey = null;
+    for (var i = 0; i < rows.length; i++) {
+      var k = krrKey(rows[i].d, period);
+      if (k === lastKey) out[out.length - 1] = rows[i];       // 같은 기간이면 마지막 값으로 교체
+      else { out.push(rows[i]); lastKey = k; }
+    }
+    return out;
+  }
+
+  function krrDateLabel(d, period) {
+    if (period === 'yearly') return d.slice(0, 4);
+    if (period === 'quarterly') return d.slice(0, 4) + '.' + d.slice(4, 6);
+    if (period === 'monthly') return d.slice(0, 4) + '.' + d.slice(4, 6);
+    return d.slice(0, 4) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
+  }
+
+  function krrNum(v, digits) { return fmt(v, digits === undefined ? 2 : digits); }
+
+  function krrRange(vals) {
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    if (!isFinite(mn) || !isFinite(mx)) return [0, 1];
+    if (mx - mn < 0.12) { var mid = (mn + mx) / 2; mn = mid - 0.06; mx = mid + 0.06; }
+    var pad = (mx - mn) * 0.12;
+    return [Math.max(0, mn - pad * 0.6), mx + pad];
+  }
+
+  /* 화면 폭에 맞춘 SVG 좌표계 — 뷰박스 비율을 실제 크기와 같게 두어 글자가 눌리지 않게 한다. */
+  function krrChartW() {
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w <= 640 ? 400 : 760;
+  }
+
+  /* 이중 축 SVG — 왼쪽 축 예탁금 비중, 오른쪽 축 신용잔고 비중. */
+  function krrSvg(pts, period) {
+    if (pts.length < 2) return '<div class="note">표시할 시계열이 부족합니다.</div>';
+    var W = krrChartW(), H = W <= 640 ? 210 : 250, L = 46, R = 50, T = 16, B = 28;
+    STATE.krrW = W; STATE.krrH = H;
+    var n = pts.length;
+    var a = pts.map(function (p) { return p.dr; });
+    var b = pts.map(function (p) { return p.cr; });
+    var ra = krrRange(a), rb = krrRange(b);
+    var x = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); };
+    var ya = function (v) { return T + (H - T - B) * (1 - (v - ra[0]) / (ra[1] - ra[0])); };
+    var yb = function (v) { return T + (H - T - B) * (1 - (v - rb[0]) / (rb[1] - rb[0])); };
+
+    var grid = '', g, gy, va, vb;
+    for (g = 0; g <= 3; g++) {
+      gy = T + (H - T - B) * g / 3;
+      va = ra[1] - (ra[1] - ra[0]) * g / 3;
+      vb = rb[1] - (rb[1] - rb[0]) * g / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>' +
+        '<text x="' + (L - 7) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end" class="krr-axis acc">' + va.toFixed(2) + '</text>' +
+        '<text x="' + (W - R + 7) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="start" class="krr-axis warn">' + vb.toFixed(2) + '</text>';
+    }
+
+    var lineA = '', lineB = '';
+    for (var i = 0; i < n; i++) {
+      lineA += (i ? ' ' : '') + x(i).toFixed(1) + ',' + ya(a[i]).toFixed(1);
+      lineB += (i ? ' ' : '') + x(i).toFixed(1) + ',' + yb(b[i]).toFixed(1);
+    }
+
+    // x축 눈금 4~5개 — 처음·끝은 살리고 가운데를 고르게.
+    var ticks = [], tn = Math.min(5, n), ti;
+    for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+      return '<text x="' + x(idx).toFixed(1) + '" y="' + (H - B + 17) + '" text-anchor="' + anchor +
+        '" class="krr-axis">' + krrDateLabel(pts[idx].d, period) + '</text>';
+    }).join('');
+
+    var lastI = n - 1;
+    var dots = '<circle class="krr-last acc" cx="' + x(lastI).toFixed(1) + '" cy="' + ya(a[lastI]).toFixed(1) + '" r="3.6"/>' +
+      '<circle class="krr-last warn" cx="' + x(lastI).toFixed(1) + '" cy="' + yb(b[lastI]).toFixed(1) + '" r="3.6"/>';
+
+    return '<svg class="krr-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" ' +
+        'aria-label="시가총액 대비 고객예탁금·신용잔고 비중 추이">' +
+      grid +
+      '<polyline class="krr-line acc" points="' + lineA + '"/>' +
+      '<polyline class="krr-line warn" points="' + lineB + '"/>' +
+      xlab + dots +
+      '<line class="krr-cross" x1="0" y1="' + T + '" x2="0" y2="' + (H - B) + '" stroke="var(--text-faint)" ' +
+        'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      '<circle class="krr-hdot acc" cx="0" cy="0" r="3.4" opacity="0"/>' +
+      '<circle class="krr-hdot warn" cx="0" cy="0" r="3.4" opacity="0"/>' +
+      '<rect class="krr-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) +
+        '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  function krrKpiHtml(pts, period) {
+    if (!pts.length) return '';
+    var last = pts[pts.length - 1], prev = pts.length > 1 ? pts[pts.length - 2] : null;
+    var dA = prev ? last.dr - prev.dr : null;
+    var dB = prev ? last.cr - prev.cr : null;
+    var per = krrPeriodLabel(period);
+    function card(kind, name, val, chg, sub) {
+      return '<div class="krr-kpi ' + kind + '">' +
+        '<div class="krr-kpi-top"><i class="krr-dot ' + kind + '"></i><span>' + name + '</span></div>' +
+        '<div class="krr-kpi-val">' + krrNum(val, 2) + '<small>%</small>' +
+        (chg === null ? '' : '<em class="' + cls(chg) + '">' + (chg > 0 ? '+' : '') + krrNum(chg, 2) + '%p</em>') +
+        '</div>' +
+        '<div class="krr-kpi-sub">' + sub + '</div></div>';
+    }
+    var sub = function (v) {
+      return '예탁금 ' + krrNum(v.dep, 1) + '조 · 시총 ' + krrNum(v.mc, 0) + '조 · ' + krrDateLabel(v.d, 'daily');
+    };
+    return '<div class="krr-kpis">' +
+      card('acc', '시총 대비 고객예탁금', last.dr, dA, sub(last)) +
+      card('warn', '시총 대비 신용잔고', last.cr, dB,
+        '신용 ' + krrNum(last.cre, 1) + '조 · 직전 ' + per.label + '단위 대비') +
+      '</div>';
+  }
+
+  function krrStatLine(name, kind, pts) {
+    var vals = pts.map(function (p) { return kind === 'acc' ? p.dr : p.cr; });
+    var mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals);
+    return '<span class="krr-legend-item"><i class="krr-dot ' + kind + '"></i>' + name +
+      ' <b>' + krrNum(vals[vals.length - 1], 2) + '%</b>' +
+      '<em>최고 ' + krrNum(mx, 2) + '% · 최저 ' + krrNum(mn, 2) + '%</em></span>';
+  }
+
+  function krrTableHtml(pts, period, total) {
+    var rows = pts.slice(-40).reverse();
+    var body = rows.map(function (p, i) {
+      var chg = i < rows.length - 1 ? p.dr - rows[i + 1].dr : null;
+      return '<tr>' +
+        '<td class="krr-d">' + krrDateLabel(p.d, period) + '</td>' +
+        '<td>' + krrNum(p.dep, 1) + '</td>' +
+        '<td>' + krrNum(p.cre, 1) + '</td>' +
+        '<td>' + krrNum(p.mc, 0) + '</td>' +
+        '<td class="' + (chg === null ? '' : cls(chg)) + '"><b>' + krrNum(p.dr, 2) + '</b>' +
+        (chg === null ? '' : '<small>' + (chg > 0 ? '+' : '') + krrNum(chg, 2) + 'p</small>') + '</td>' +
+        '<td>' + krrNum(p.cr, 2) + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="table-wrap"><table class="krr-table">' +
+      '<thead><tr><th>기준일</th><th>예탁금(조)</th><th>신용(조)</th><th>시총(조)</th>' +
+      '<th>예탁금/시총</th><th>신용/시총</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table></div>' +
+      '<div class="hint">최근 ' + rows.length + '개 표시 (현재 화면 ' + total + '개 · 전체 ' +
+        (STATE.krr ? (STATE.krr.count || 0) : 0) + '거래일)</div>';
+  }
+
+  function krrCardHtml() {
+    var K = STATE.krr;
+    if (!K) {
+      return '<div class="card krr-card"><div class="block-title">시가총액 대비 고객예탁금·신용잔고 비중</div>' +
+        '<div class="note">시계열(data/liquidity_ratio.json)을 불러오는 중입니다.</div></div>';
+    }
+    var all = krrRows();
+    if (!all.length) {
+      return '<div class="card krr-card"><div class="block-title">시가총액 대비 고객예탁금·신용잔고 비중</div>' +
+        '<div class="note">시총 대비 비중 시계열을 만들지 못했습니다. (원천: 네이버 증시자금동향 · 한국거래소 전종목 시세)</div></div>';
+    }
+    var period = STATE.krrPeriod || 'daily';
+    var per = krrPeriodLabel(period);
+    var agg = krrAggregate(all, period);
+    var shown = agg.slice(-KRR_LIMIT[period]);
+    var first = shown[0], lastS = shown[shown.length - 1];
+
+    var seg = KRR_PERIODS.map(function (p) {
+      return '<button class="krr-seg-btn' + (p.id === period ? ' on' : '') + '" role="tab" data-krr="' + p.id +
+        '" aria-selected="' + (p.id === period ? 'true' : 'false') + '" title="' + p.desc + '">' + p.label + '</button>';
+    }).join('');
+
+    return '<div class="card krr-card">' +
+      '<div class="krr-head">' +
+      '<div class="block-title">시가총액 대비 고객예탁금·신용잔고 비중' +
+      ' <span class="hint" style="font-weight:400">단위 % · ' + krrDateLabel(first.d, period) + ' ~ ' +
+      krrDateLabel(lastS.d, period) + ' · 기간 말 잔고/종가 기준</span></div>' +
+      '<div class="krr-seg" role="tablist" aria-label="집계 주기">' + seg + '</div>' +
+      '</div>' +
+      krrKpiHtml(agg, period) +
+      '<div class="krr-chart-wrap">' +
+      krrSvg(shown, period) +
+      '<div class="krr-tip" hidden></div>' +
+      '</div>' +
+      '<div class="krr-legend">' +
+      krrStatLine('예탁금/시총', 'acc', shown) +
+      krrStatLine('신용/시총', 'warn', shown) +
+      '</div>' +
+      krrTableHtml(shown, period, shown.length) +
+      foldNote('시총 대비 비중 기준·한계',
+        (K.note || '') +
+        '<p class="krr-basis">분모(시총) : ' + (K.mcap_basis || '코스피·코스닥 시가총액 합계') + '</p>' +
+        ((K.limits || []).length ? '<ul>' + K.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '')) +
+      '</div>';
+  }
+
+  /* 카드만 다시 그린다(주기 전환·데이터 도착). */
+  function krrRenderHost() {
+    var host = $('#krrHost');
+    if (!host) return;
+    host.innerHTML = krrCardHtml();
+    bindKrr();
+  }
+
+  function krrLoad() {
+    // 수집 결과(market_data.json)에 시계열이 함께 실려 오면 그것을 쓰고, 없으면 파일을 한 번 받는다.
+    if (!STATE.krr && STATE.data && STATE.data.liquidity_ratio) {
+      STATE.krr = STATE.data.liquidity_ratio;
+      krrRenderHost();
+      return;
+    }
+    if (STATE.krr || STATE.krrLoading) return;
+    STATE.krrLoading = true;
+    fetch('data/liquidity_ratio.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { STATE.krr = d || null; STATE.krrLoading = false; krrRenderHost(); })
+      .catch(function () { STATE.krrLoading = false; });
+  }
+
+  /* 주기 전환 + 차트 크로스헤어. */
+  function bindKrr() {
+    var host = $('#krrHost');
+    if (!host) return;
+    var btns = host.querySelectorAll('[data-krr]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.krrPeriod = btn.getAttribute('data-krr');
+          krrRenderHost();
+        });
+      })(btns[i]);
+    }
+    var svg = host.querySelector('.krr-chart');
+    if (!svg) return;
+    var tip = host.querySelector('.krr-tip');
+    var cross = svg.querySelector('.krr-cross');
+    var dotA = svg.querySelector('.krr-hdot.acc');
+    var dotB = svg.querySelector('.krr-hdot.warn');
+    var lineA = svg.querySelector('.krr-line.acc');
+    var lineB = svg.querySelector('.krr-line.warn');
+    if (!cross || !dotA || !dotB || !lineA || !lineB) return;
+    var W = STATE.krrW || krrChartW(), H = STATE.krrH || 250, L = 46, R = 50, T = 16, B = 28;
+    var all = krrRows();
+    var period = STATE.krrPeriod || 'daily';
+    var pts = krrAggregate(all, period).slice(-KRR_LIMIT[period]);
+    var n = pts.length;
+    if (n < 2) return;
+    var px = function (idx) { return L + (W - L - R) * idx / (n - 1); };
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * W;
+      var idx = Math.round((vx - L) / (W - L - R) * (n - 1));
+      idx = Math.max(0, Math.min(n - 1, idx));
+      var p = pts[idx];
+      var pa = lineA.points.getItem(idx), pb = lineB.points.getItem(idx);
+      var x = px(idx).toFixed(1);
+      cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1');
+      dotA.setAttribute('cx', x); dotA.setAttribute('cy', pa.y.toFixed(1)); dotA.setAttribute('opacity', '1');
+      dotB.setAttribute('cx', x); dotB.setAttribute('cy', pb.y.toFixed(1)); dotB.setAttribute('opacity', '1');
+      if (tip) {
+        tip.hidden = false;
+        tip.innerHTML = '<b>' + krrDateLabel(p.d, period) + '</b>' +
+          '<span class="acc">예탁금/시총 <b>' + krrNum(p.dr, 2) + '%</b></span>' +
+          '<span class="warn">신용/시총 <b>' + krrNum(p.cr, 2) + '%</b></span>' +
+          '<span class="dim">예탁금 ' + krrNum(p.dep, 1) + '조 · 신용 ' + krrNum(p.cre, 1) + '조 · 시총 ' + krrNum(p.mc, 0) + '조</span>';
+        var left = px(idx) / W * rect.width;
+        left = Math.max(70, Math.min(rect.width - 70, left));
+        tip.style.left = left + 'px';
+      }
+    }
+    function leave() {
+      cross.setAttribute('opacity', '0');
+      dotA.setAttribute('opacity', '0');
+      dotB.setAttribute('opacity', '0');
+      if (tip) tip.hidden = true;
+    }
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
   }
 
   /* ---- 주요국 국채금리 ---- */

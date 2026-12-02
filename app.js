@@ -273,18 +273,22 @@
     return s.slice(0, 4) + '.' + s.slice(4, 6) + '.' + s.slice(6, 8);
   }
 
-  /* 수집 시각을 한국 시간(KST, UTC+9)으로 "2026.12.02 10:40"까지 표시한다. */
+  /* 수집 시각을 한국 시간(KST, UTC+9)으로 "2026.12.02 10:40"까지 표시한다.
+     입력에 시간대 표기(Z·+09:00 등)가 있으면 그 표기를 실제 UTC 시각으로 읽어 +9시간을 한 번만 더하고,
+     표기가 없을 때만 입력된 연·월·일·시·분을 이미 KST로 본다. (예: "…+09:00"에 9시간을 또 더해 20:45가 되던 버그) */
   function pad2(v) { return (v < 10 ? '0' : '') + v; }
   function fmtStampKST(iso) {
-    var s = String(iso || '');
+    var s = String(iso || '').trim();
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
     if (!m) return '';
     var y = +m[1], mo = +m[2], da = +m[3], hh = +m[4], mi = +m[5];
-    // 시간대 표기(Z·+09:00 등)가 있으면 UTC로 읽고 9시간을 더한다. 없으면 이미 KST로 본다.
-    if (/(Z|[+-]\d{2}:?\d{2})$/.test(s)) {
-      var k = new Date(Date.UTC(y, mo - 1, da, hh, mi, m[6] ? +m[6] : 0) + 9 * 3600 * 1000);
-      y = k.getUTCFullYear(); mo = k.getUTCMonth() + 1; da = k.getUTCDate();
-      hh = k.getUTCHours(); mi = k.getUTCMinutes();
+    if (/(?:Z|[+-]\d{2}:?\d{2})$/.test(s)) {
+      var k = new Date(s);
+      if (!isNaN(k.getTime())) {
+        k = new Date(k.getTime() + 9 * 3600 * 1000);
+        y = k.getUTCFullYear(); mo = k.getUTCMonth() + 1; da = k.getUTCDate();
+        hh = k.getUTCHours(); mi = k.getUTCMinutes();
+      }
     }
     return y + '.' + pad2(mo) + '.' + pad2(da) + ' ' + pad2(hh) + ':' + pad2(mi);
   }
@@ -7747,7 +7751,8 @@
 
   // 개발·자체 점검용 계산 함수 노출(화면 동작에는 영향 없음)
   if (typeof window !== 'undefined' && window) {
-    window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10 };
+    window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10,
+      fmtStampKST: fmtStampKST, asOfStamp: asOfStamp };
   }
 
   document.addEventListener('DOMContentLoaded', boot);

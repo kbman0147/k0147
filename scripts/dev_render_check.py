@@ -252,6 +252,22 @@ var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, nav
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
 
+// 기준 시각 함수 단위 검증(시간대 표기별 이중 가산 여부)
+out.stampProbe = {};
+try {
+  var __sc = (typeof window !== 'undefined' && window.__siCalc) || {};
+  var __f = __sc.fmtStampKST;
+  if (typeof __f === 'function') {
+    out.stampProbe.kstOffset = __f('2026-12-02T11:45:13+09:00');
+    out.stampProbe.utcZ = __f('2026-12-02T02:45:13Z');
+    out.stampProbe.utcOffset = __f('2026-12-02T02:45:13+00:00');
+    out.stampProbe.naive = __f('2026-12-02T11:45:13');
+    out.stampProbe.utcMidnight = __f('2026-12-01T15:30:00Z');
+    var __m0 = DATA.meta || {};
+    out.stampProbe.asOf = __sc.asOfStamp ? __sc.asOfStamp(__m0) : '';
+  }
+} catch (e) { out.errors.push('stampProbe: ' + e); }
+
 // 탭 전환을 실제 클릭 핸들러로 실행
 __tabEls.forEach(function(t){
   var h = (t._h || {}).click;
@@ -1518,19 +1534,33 @@ fetch = function(){ return {
     _ms_core = _ms.split('class="strip-row strip-core"')[-1].split("strip-more")[0]
 
     # 기준 표시가 "2026.12.02 10:40"(년.월.일 시:분·KST)까지 나오는지 확인한다.
+    # 입력에 시간대 표기(Z·±HH:MM)가 있으면 그 표기를 실제 UTC로 읽어 KST로 바꾼다(겹가산 금지).
     def _kst_stamp(iso):
-        _m2 = re.match(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})", iso or "")
+        _s = (iso or "").strip()
+        _m2 = re.match(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?", _s)
         if not _m2:
             return ""
         _y, _mo, _d, _hh, _mi = (int(_m2.group(i)) for i in range(1, 6))
-        if re.search(r"(Z|[+-]\d{2}:?\d{2})$", iso or ""):
+        if re.search(r"(Z|[+-]\d{2}:?\d{2})$", _s):
             import datetime as _dt
-            _t = _dt.datetime(_y, _mo, _d, _hh, _mi) + _dt.timedelta(hours=9)
+            try:
+                _t = _dt.datetime.fromisoformat(_s.replace("Z", "+00:00"))
+            except ValueError:
+                _t = _dt.datetime(_y, _mo, _d, _hh, _mi, tzinfo=_dt.timezone.utc)
+            _t = _t.astimezone(_dt.timezone(_dt.timedelta(hours=9)))
             _y, _mo, _d, _hh, _mi = _t.year, _t.month, _t.day, _t.hour, _t.minute
         return "%04d.%02d.%02d %02d:%02d" % (_y, _mo, _d, _hh, _mi)
 
     _meta0 = json.loads(DATA).get("meta") or {}
     _stamp = _kst_stamp(_meta0.get("generated_at") or _meta0.get("generated_at_utc") or "")
+    # 예전 버그(시간대 표기가 있어도 +9시간을 또 더함)가 냈을 값 − 이 값이 나오면 이중 가산 재발
+    _stamp_double = ""
+    _m3 = re.match(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})", str(_meta0.get("generated_at") or ""))
+    if _m3 and _stamp:
+        import datetime as _dt
+        _d3 = _dt.datetime(*(int(_m3.group(i)) for i in range(1, 6))) + _dt.timedelta(hours=9)
+        _stamp_double = _d3.strftime("%Y.%m.%d %H:%M")
+    _probe = res.get("stampProbe") or {}
 
     # 접힘 검증: 주요 이름이 실제로 HTML 에 있는지
     checks = [
@@ -1560,6 +1590,15 @@ fetch = function(){ return {
         ("시황 단위가 숫자와 한 줄(span.unit)", 'class="unit"' in _ms and 'small class="unit"' not in _ms
             and _ms.count('<span class="unit">') >= 5),
         ("헤더 기준 표시(년.월.일 시:분)", bool(_stamp) and res["html"]["#asofPill"] == "기준 " + _stamp),
+        ("기준 = generated_at의 KST 벽시계(겹가산 없음)", bool(_stamp) and res["html"]["#asofPill"] == "기준 " + _stamp
+            and bool(_stamp_double) and _stamp_double != _stamp
+            and res["html"]["#asofPill"] != "기준 " + _stamp_double),
+        ("fmtStampKST +09:00 입력 그대로", _probe.get("kstOffset") == "2026.12.02 11:45"),
+        ("fmtStampKST UTC(Z) → +9 한 번만", _probe.get("utcZ") == "2026.12.02 11:45"),
+        ("fmtStampKST +00:00 → +9 한 번만", _probe.get("utcOffset") == "2026.12.02 11:45"),
+        ("fmtStampKST 표기 없으면 KST로 그대로", _probe.get("naive") == "2026.12.02 11:45"),
+        ("fmtStampKST 날짜 경계(UTC 12-01 15:30 → 12-02 00:30)", _probe.get("utcMidnight") == "2026.12.02 00:30"),
+        ("fmtStampKST asOfStamp 우선순위(generated_at 우선)", _probe.get("asOf") == _stamp),
         ("시황 스트립 기준 시각", bool(_stamp) and ("기준 " + _stamp) in _ms),
         ("시황 요약 기준 시각", bool(_stamp) and ("기준 " + _stamp) in res["html"]["#marketOpinion"]),
         ("지수 투자의견 기준 시각", bool(_stamp) and ("기준 " + _stamp) in res["html"]["#indexOpinion"]),

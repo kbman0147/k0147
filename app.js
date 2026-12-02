@@ -2283,10 +2283,12 @@
     var sub = function (v) {
       return '예탁금 ' + krrNum(v.dep, 1) + '조 · 시총 ' + krrNum(v.mc, 0) + '조 · ' + krrDateLabel(v.d, 'daily');
     };
+    var prevWord = period === 'daily' ? '전일' : (period === 'weekly' ? '전주' : (period === 'monthly' ? '전월'
+      : (period === 'quarterly' ? '전분기' : '전년')));
     return '<div class="krr-kpis">' +
       card('acc', '시총 대비 고객예탁금', last.dr, dA, sub(last)) +
       card('warn', '시총 대비 신용잔고', last.cr, dB,
-        '신용 ' + krrNum(last.cre, 1) + '조 · 직전 ' + per.label + '단위 대비') +
+        '신용 ' + krrNum(last.cre, 1) + '조 · ' + prevWord + ' 대비') +
       '</div>';
   }
 

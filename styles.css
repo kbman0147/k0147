@@ -2111,7 +2111,9 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 .krr-legend-item b { color: var(--text); font-variant-numeric: tabular-nums; }
 .krr-legend-item em { font-style: normal; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
-.krr-table { font-size: 12.5px; }
+.krr-table { font-size: 12.5px; table-layout: fixed; }
+.krr-table col.c-date { width: 18%; }
+.krr-table th:nth-child(n+2), .krr-table td:nth-child(n+2) { width: 16.4%; }
 .krr-table th, .krr-table td { padding: 6px 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .krr-table th { font-size: 11px; font-weight: 700; color: var(--text-faint); text-align: right; }
 .krr-table th:first-child, .krr-table td:first-child { text-align: left; }

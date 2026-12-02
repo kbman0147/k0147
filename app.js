@@ -2301,7 +2301,9 @@
   }
 
   function krrTableHtml(pts, period, total) {
-    var rows = pts.slice(-40).reverse();
+    // 좁은 화면에서는 카드형으로 펼쳐지므로 줄 수를 줄인다.
+    var cap = krrChartW() <= 640 ? 12 : 40;
+    var rows = pts.slice(-cap).reverse();
     var body = rows.map(function (p, i) {
       var chg = i < rows.length - 1 ? p.dr - rows[i + 1].dr : null;
       return '<tr>' +

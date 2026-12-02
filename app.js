@@ -1578,6 +1578,65 @@
     return { kind: 'neutral', badge: '중립', line: '현물·선물 모두 방향이 없어 <b>관망</b>입니다.' };
   }
 
+  /* 프로그램 — 차익(기계적·베이시스)과 비차익(실수요)의 조합으로 '프로그램 수급의 질'을 판정한다.
+     코스피+코스닥 합계를 쓰고, 방향 폭(SUP_PROG_BAND) 안이면 방향이 없는 것으로 본다. */
+  var SUP_PROG_BAND = 300;   // 억원
+
+  function supProgramJudge(s) {
+    var prog = (s || {}).program || {};
+    var mk = prog.KOSPI || {}, mq = prog.KOSDAQ || {};
+    var n = function (v) { return (v === null || v === undefined || isNaN(Number(v))) ? null : Number(v); };
+    var sum = function (f) {
+      if (n(mk[f]) === null && n(mq[f]) === null) return null;
+      return (n(mk[f]) || 0) + (n(mq[f]) || 0);
+    };
+    var arb = sum('arbitrage'), non = sum('non_arbitrage'), total = sum('total');
+    if (arb === null && non === null) return null;
+    if (total === null) total = (arb || 0) + (non || 0);
+    var a = arb === null ? 0 : arb, na = non === null ? 0 : non;
+    var B = SUP_PROG_BAND;
+    var out;
+    if (na >= B && a >= 0) {
+      out = { kind: 'buy', badge: '수급 양호', title: '실수요 유입 우위',
+        line: '차익 <b>' + supWon(a) + '</b>·비차익 <b>' + supWon(na) + '</b>로 <b>둘 다 순매수</b>입니다. 가격차를 노린 기계적 물량이 아니라 실제 주식을 사는 자금이 들어와 <b>수급의 질이 좋은 편</b>입니다.' };
+    } else if (na >= B) {
+      if (Math.abs(a) <= na)
+        out = { kind: 'buy', badge: '수급 양호', title: '실수요 유입 우위',
+          line: '차익은 <b>' + supWon(a) + '</b> 순매도지만 비차익이 <b>' + supWon(na) + '</b> 순매수로 <b>차익 매도 물량을 흡수</b>했습니다. 실수요가 우위라 수급의 질은 양호합니다.' };
+      else
+        out = { kind: 'neutral', badge: '혼조', title: '실수요 매수 vs 차익 매도',
+          line: '비차익이 <b>' + supWon(na) + '</b> 순매수지만 차익 순매도(<b>' + supWon(a) + '</b>)가 더 커 <b>실수요와 기계적 매도가 맞서는</b> 모양입니다.' };
+    } else if (a >= B) {
+      if (na <= -B)
+        out = { kind: 'neutral', badge: '경계', title: '차익 매수로 버티는 장',
+          line: '차익은 <b>' + supWon(a) + '</b> 순매수지만 비차익이 <b>' + supWon(na) + '</b> 순매도입니다. <b>기계적 물량이 지수를 버티는</b> 모양이라 만기·베이시스가 바뀌면 매물이 빠질 수 있습니다.' };
+      else
+        out = { kind: 'neutral', badge: '되돌림 유의', title: '단기 베이시스 차익 유입',
+          line: '차익 <b>' + supWon(a) + '</b> 순매수가 중심이고 비차익은 <b>' + supWon(na) + '</b>입니다. 실수요가 아니라 <b>베이시스 차익을 노린 단기 물량</b>이라 되돌림에 유의해야 합니다.' };
+    } else if (na <= -B) {
+      out = { kind: 'sell', badge: '수급 부담', title: '패시브·바스켓 이탈',
+        line: '비차익이 <b>' + supWon(na) + '</b> 순매도로 <b>ETF·인덱스 같은 바스켓 자금이 빠지는</b> 구간입니다' +
+          (a > 0 ? ' (차익 순매수 ' + supWon(a) + '가 일부 상쇄)' : '') + '. 수급에 부담으로 작용합니다.' };
+    } else {
+      out = { kind: 'neutral', badge: '중립', title: '프로그램 중립',
+        line: '차익 <b>' + supWon(a) + '</b>·비차익 <b>' + supWon(na) + '</b>로 모두 소폭이라 <b>프로그램만으로는 방향을 정하기 어렵습니다</b>.' };
+    }
+    out.arb = arb; out.non = non; out.total = total;
+    return out;
+  }
+
+  /* 차익거래·비차익거래 뜻과 수급에서 읽는 법 — 접어 두는 참고 가이드. */
+  function supProgramGuideHtml() {
+    return '<div class="pg-guide">' +
+      '<div class="pg-item"><div class="pg-who">⚖️ 차익거래</div>' +
+        '<p>선물·현물 가격차(<b>베이시스</b>)를 노린 <b>기계적 매매</b>입니다. 시장이 좋아서 사는 게 아니며, ' +
+        '만기·베이시스가 바뀌면 <span class="down">언제든 반대 매물</span>로 나올 수 있는 단기 물량입니다.</p></div>' +
+      '<div class="pg-item"><div class="pg-who">💼 비차익거래</div>' +
+        '<p>선물과 무관하게 외국인·기관이 ETF·인덱스 등으로 <b>실제 주식을 사고파는 자금</b>입니다. ' +
+        '<b>진짜 시장 방향성</b>을 보여주는 핵심 지표로, 순매수가 강하면 대형주·지수를 받쳐 줍니다.</p></div>' +
+      '</div>';
+  }
+
   function supActorCard(name, emoji, spotVal, futVal, spotDir, futDir, judge, unitNote) {
     return '<div class="sa-card ' + judge.kind + '">' +
       '<div class="sa-top"><span class="sa-name">' + emoji + ' ' + name + '</span>' +
@@ -1706,14 +1765,17 @@
         ' — 현물과 방향이 엇갈려 단기 흔들림에 주의해야 해요.';
     }
 
-    // 3) 프로그램 + 의미
+    // 3) 프로그램 + 의미 (차익/비차익 구성까지 한 줄로)
     var sent3;
+    var pj = supProgramJudge(s);
     if (progTotal === null) {
       sent3 = '프로그램 매매 자료는 오늘 확정치가 아직 없어요.';
     } else if (progTotal > 0) {
       sent3 = '프로그램 매매는 ' + won(progTotal) + ' 순매수로 지수에 힘을 보태고 있어요.';
+      if (pj) sent3 += ' 비차익 ' + won(pj.non) + '으로 <b>' + pj.title + '</b>입니다.';
     } else if (progTotal < 0) {
       sent3 = '프로그램 매매는 ' + won(progTotal) + ' 순매도로 지수를 살짝 누르고 있어요.';
+      if (pj) sent3 += ' 비차익 ' + won(pj.non) + '으로 <b>' + pj.title + '</b>입니다.';
     } else {
       sent3 = '프로그램 매매는 사고판 금액이 비슷해 방향이 없어요.';
     }
@@ -1780,6 +1842,7 @@
     var spot = s.spot || {};
     var fut = s.futures || {};
     var prog = s.program || {};
+    var pj = supProgramJudge(s);
 
     var html = supplyOpinionHtml(s) +
       '<div class="section-grid">' +
@@ -1804,21 +1867,35 @@
           (fut.contract_month ? '<tr><td>근월물</td><td>' + fut.contract_month + '</td></tr>' : '') +
         '</table>' +
       '</div>' +
-      '<div class="card">' +
-        '<div class="block-title">프로그램 매매 (억원)</div>' +
-        '<table class="mini-table">' +
-          '<tr><td style="color:var(--text-faint)"></td><td style="color:var(--text-faint)">차익</td><td style="color:var(--text-faint)">비차익</td><td style="color:var(--text-faint)">합계</td></tr>' +
-          ['KOSPI', 'KOSDAQ'].map(function (m) {
-            var p = prog[m];
-            if (!p) return '<tr><td>' + m + '</td><td colspan="3">—</td></tr>';
-            return '<tr><td>' + (m === 'KOSPI' ? '코스피' : '코스닥') + '</td>' +
-              '<td class="' + cls(p.arbitrage) + '">' + signed(p.arbitrage) + '</td>' +
-              '<td class="' + cls(p.non_arbitrage) + '">' + signed(p.non_arbitrage) + '</td>' +
-              '<td class="' + cls(p.total) + '">' + signed(p.total) + '</td></tr>';
-          }).join('') +
-        '</table>' +
-        '<div class="hint" style="margin-top:8px">NAVER 금융 · 최신 확정 거래일</div>' +
+    '</div>';
+
+    // 프로그램 매매 — 수급의 질 자동 판정 + 차익/비차익 가이드 (넓은 카드로 따로)
+    html += '<div class="card prog-card">' +
+      '<div class="block-title">프로그램 매매 (억원)</div>' +
+      '<div class="prog-grid">' +
+        (pj ? '<div class="prog-verdict ' + pj.kind + '">' +
+          '<div class="pv-top"><span class="pv-title">⚙️ 프로그램 수급의 질 · ' + pj.title + '</span>' +
+            triPill(pj.kind, pj.badge) + '</div>' +
+          '<p class="pv-line">' + pj.line + '</p>' +
+          '<div class="pv-base">코스피+코스닥 합계 차익 ' + supWon(pj.arb) + ' · 비차익 ' + supWon(pj.non) +
+            ' · 방향 폭 ±' + SUP_PROG_BAND + '억 미만은 중립</div>' +
+          '</div>' : '') +
+        '<div class="prog-side">' +
+          '<table class="mini-table">' +
+            '<tr><td style="color:var(--text-faint)"></td><td style="color:var(--text-faint)">차익</td><td style="color:var(--text-faint)">비차익</td><td style="color:var(--text-faint)">합계</td></tr>' +
+            ['KOSPI', 'KOSDAQ'].map(function (m) {
+              var p = prog[m];
+              if (!p) return '<tr><td>' + m + '</td><td colspan="3">—</td></tr>';
+              return '<tr><td>' + (m === 'KOSPI' ? '코스피' : '코스닥') + '</td>' +
+                '<td class="' + cls(p.arbitrage) + '">' + signed(p.arbitrage) + '</td>' +
+                '<td class="' + cls(p.non_arbitrage) + '">' + signed(p.non_arbitrage) + '</td>' +
+                '<td class="' + cls(p.total) + '">' + signed(p.total) + '</td></tr>';
+            }).join('') +
+          '</table>' +
+          '<div class="hint" style="margin-top:8px">NAVER 금융 · 최신 확정 거래일</div>' +
+        '</div>' +
       '</div>' +
+      foldNote('차익거래 vs 비차익거래 한눈에 보기', supProgramGuideHtml()) +
     '</div>';
 
     // 일별 이력

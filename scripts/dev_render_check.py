@@ -1422,6 +1422,56 @@ try {
   out.soa.restored = sb().indexOf('하락 위험만 방어(헤지)하는') >= 0;
 } catch (e) { out.errors.push('soa: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- ⚙️ 수급 탭: 프로그램 매매(차익·비차익) 수급의 질 판정 ----
+out.prog = {};
+try {
+  var pTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'supply'; })[0];
+  if (pTab && pTab._h && pTab._h.click) pTab._h.click();
+  var pb = function () { return (__els['#supplyBody'] || {})._html || ''; };
+  var reP = function () {
+    var rb = __els['#reloadBtn'] || {};
+    if (rb._h && rb._h.click) rb._h.click();
+    if (pTab && pTab._h && pTab._h.click) pTab._h.click();
+  };
+  out.prog.section = pb().indexOf('프로그램 수급의 질') >= 0;
+  out.prog.verdict = /class="prog-verdict (buy|sell|neutral)"/.test(pb());
+  out.prog.wide = /class="card prog-card"/.test(pb()) && pb().indexOf('class="prog-grid"') >= 0;
+  out.prog.guide = pb().indexOf('차익거래 vs 비차익거래 한눈에 보기') >= 0;
+  var gt = (pb().match(/<details class="note-fold"><summary>ⓘ 차익거래 vs 비차익거래 한눈에 보기<\/summary>[\s\S]*?<\/details>/) || [''])[0];
+  out.prog.guideItems = (gt.match(/class="pg-item"/g) || []).length;
+  out.prog.guideBoth = ['차익거래', '비차익거래', '베이시스', '실제 주식을 사고파는'].filter(function (x) {
+    return gt.indexOf(x) >= 0;
+  }).length;
+  out.prog.today = pb().indexOf('실수요 유입 우위') >= 0 && /class="prog-verdict buy"/.test(pb());
+  out.prog.bad = /undefined|NaN/.test(pb());
+  // 프로그램 값만 바꿔 네 가지 판정이 실제로 바뀌는지
+  var bakP = {
+    ka: DATA.supply.program.KOSPI.arbitrage, kn: DATA.supply.program.KOSPI.non_arbitrage, kt: DATA.supply.program.KOSPI.total,
+    qa: DATA.supply.program.KOSDAQ.arbitrage, qn: DATA.supply.program.KOSDAQ.non_arbitrage, qt: DATA.supply.program.KOSDAQ.total
+  };
+  var setP = function (ka, kn, qa, qn) {
+    DATA.supply.program.KOSPI.arbitrage = ka; DATA.supply.program.KOSPI.non_arbitrage = kn;
+    DATA.supply.program.KOSPI.total = ka + kn;
+    DATA.supply.program.KOSDAQ.arbitrage = qa; DATA.supply.program.KOSDAQ.non_arbitrage = qn;
+    DATA.supply.program.KOSDAQ.total = qa + qn;
+    reP();
+  };
+  setP(120, -3000, -20, -600);
+  out.prog.casePassive = pb().indexOf('패시브·바스켓 이탈') >= 0 && /class="prog-verdict sell"/.test(pb());
+  setP(2400, -120, 300, -40);
+  out.prog.caseBasis = pb().indexOf('단기 베이시스 차익 유입') >= 0 && /class="prog-verdict neutral"/.test(pb());
+  setP(-800, 4200, -60, 500);
+  out.prog.caseDemand = pb().indexOf('차익 매도 물량을 흡수') >= 0 && /class="prog-verdict buy"/.test(pb());
+  setP(80, 90, -10, 20);
+  out.prog.caseNeutral = pb().indexOf('프로그램만으로는 방향을 정하기 어렵습니다') >= 0 && /class="prog-verdict neutral"/.test(pb());
+  DATA.supply.program.KOSPI.arbitrage = bakP.ka; DATA.supply.program.KOSPI.non_arbitrage = bakP.kn;
+  DATA.supply.program.KOSPI.total = bakP.kt;
+  DATA.supply.program.KOSDAQ.arbitrage = bakP.qa; DATA.supply.program.KOSDAQ.non_arbitrage = bakP.qn;
+  DATA.supply.program.KOSDAQ.total = bakP.qt;
+  reP();
+  out.prog.restored = pb().indexOf('실수요 유입 우위') >= 0;
+} catch (e) { out.errors.push('prog: ' + (e && e.stack ? e.stack : e)); }
+
 // ---- 📉 유동성 탭: 시총 대비 예탁금·신용잔고 비중 시계열(일·주·월·분기·연) ----
 out.krr = {};
 try {
@@ -2173,6 +2223,21 @@ fetch = function(){ return {
         ("데이터 원복 후 원래 판정", bool(a.get("restored"))),
         ("주체별 분석 undefined/NaN 없음", not a.get("bad")),
     ]
+    # ---- 수급 탭: 프로그램 매매(차익·비차익) 수급의 질 ----
+    pg = res.get("prog") or {}
+    checks += [
+        ("수급 프로그램 수급의 질 판정", bool(pg.get("section")) and bool(pg.get("verdict"))),
+        ("프로그램 카드 넓게 배치(prog-grid)", bool(pg.get("wide"))),
+        ("차익 vs 비차익 가이드(2항목·키워드 4)", bool(pg.get("guide")) and pg.get("guideItems") == 2
+            and pg.get("guideBoth") == 4),
+        ("오늘 데이터 = 실수요 유입 우위", bool(pg.get("today"))),
+        ("비차익 순매도 = 패시브·바스켓 이탈", bool(pg.get("casePassive"))),
+        ("차익 순매수 위주 = 되돌림 유의", bool(pg.get("caseBasis"))),
+        ("차익 매도 흡수 = 실수요 유입 우위", bool(pg.get("caseDemand"))),
+        ("차익·비차익 모두 소폭 = 중립", bool(pg.get("caseNeutral"))),
+        ("프로그램 데이터 원복", bool(pg.get("restored"))),
+        ("프로그램 판정 undefined/NaN 없음", not pg.get("bad")),
+    ]
     print("\n== 콘텐츠 확인 ==")
     k = res.get("krr") or {}
     checks += [
@@ -2244,6 +2309,7 @@ fetch = function(){ return {
 
     print("\n== 시총 대비 예탁금·신용잔고 비중 ==\n  " + json.dumps(res.get("krr") or {}, ensure_ascii=False))
     print("\n== 수급 주체별 조합 ==\n  " + json.dumps(res.get("soa") or {}, ensure_ascii=False))
+    print("\n== 수급 프로그램 매매 ==\n  " + json.dumps(res.get("prog") or {}, ensure_ascii=False))
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
 

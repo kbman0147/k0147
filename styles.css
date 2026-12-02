@@ -2186,6 +2186,46 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 .sa-mix.buy { border-color: color-mix(in srgb, var(--buy) 45%, var(--line)); }
 .sa-mix.sell { border-color: color-mix(in srgb, var(--sell) 45%, var(--line)); }
 
+/* 프로그램 매매 — 수급의 질 자동 판정 */
+.prog-card { margin-top: 12px; }
+.prog-grid {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px; align-items: start;
+}
+.prog-side .mini-table { margin-top: 0; }
+.prog-verdict {
+  margin: 0; padding: 9px 11px; border-radius: 10px;
+  background: var(--bg-soft); border: 1px solid var(--line); border-left: 3px solid var(--neutral);
+  word-break: keep-all;
+}
+.prog-verdict.buy { border-left-color: var(--buy); border-color: color-mix(in srgb, var(--buy) 38%, var(--line)); }
+.prog-verdict.sell { border-left-color: var(--sell); border-color: color-mix(in srgb, var(--sell) 38%, var(--line)); }
+.pv-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  flex-wrap: wrap; margin-bottom: 5px;
+}
+.pv-title { font-size: 12.5px; font-weight: 800; color: var(--text); }
+.pv-top .tri { font-size: 10.5px; padding: 2px 8px; }
+.pv-line { margin: 0 0 5px; font-size: 11.5px; line-height: 1.6; color: var(--text-dim); }
+.pv-line b { color: var(--text); }
+.pv-base {
+  font-size: 10.5px; color: var(--text-faint); line-height: 1.5;
+  font-variant-numeric: tabular-nums; word-break: keep-all;
+}
+
+/* 차익거래 vs 비차익거래 — 접어 두는 참고 가이드 */
+.pg-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
+.pg-item { border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; background: var(--bg-soft); }
+.pg-who { font-size: 12px; font-weight: 800; color: var(--text); margin-bottom: 4px; }
+.pg-item p { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--text-dim); word-break: keep-all; }
+.pg-item b { color: var(--text); }
+.pg-item .down { color: var(--down); font-weight: 700; }
+
+@media (max-width: 860px) {
+  .prog-grid { grid-template-columns: minmax(0, 1fr); }
+  .pg-guide { grid-template-columns: minmax(0, 1fr); }
+}
+
 .sup-guide-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 4px; }
 .sup-guide-table th, .sup-guide-table td {
   padding: 6px 7px; border-bottom: 1px solid var(--line-soft); text-align: left;

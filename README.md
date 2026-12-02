@@ -21,7 +21,7 @@ stock-platform/
 │   ├── krx_list.json              # 코스피·코스닥 전 상장사 색인 2,773 종목 (72시간 캐시)
 │   ├── etf_list.json              # 국내 상장 ETF 전체 1,191종목 색인(현재가·NAV·설정액·거래대금)
 │   └── liquidity_ratio.json       # 2002~ 일별 고객예탁금·신용잔고·코스피+코스닥 시총(억원) — 시총 대비 비중 시계열
-│                                   #   (같은 내용이 market_data.json.liquidity_ratio 로도 실려 화면은 그쪽을 먼저 씀)
+│                                   #   (수동 실행 시점 스냅샷 · 화면은 market_data.json.liquidity_ratio 를 먼저 읽음)
 ├── scripts/
 │   ├── fetch_data.py              # 시장 데이터 수집기 (표준 라이브러리만 사용)
 │   ├── liquidity_ratio.py         # 시총 대비 예탁금·신용잔고 시계열 생성(네이버 증시자금동향 + KRX 전종목 시총)
@@ -111,8 +111,8 @@ stock-platform/
   (원천: FinanceData/marcap 공개 데이터셋 = 한국거래소 전종목 시세).
 - 시가총액 데이터셋은 보통 1~2영업일 늦게 올라오므로, 비중 시계열은 예탁금·시총이 모두 있는 날짜까지만 표시합니다.
 - 비중 시계열 생성에는 `pyarrow` 가 필요하고(requirements.txt), 없으면 그 시계열만 갱신을 건너뜁니다.
-- 시계열은 자동 갱신 워크플로가 커밋하는 `market_data.json.liquidity_ratio` 에 함께 실리고,
-  같은 내용을 `data/liquidity_ratio.json` 으로도 남깁니다(다른 도구가 읽기 쉽게).
+- 시계열은 자동 갱신 워크플로가 커밋하는 `market_data.json.liquidity_ratio` 에 함께 실려 화면에 바로 반영되고,
+  `data/liquidity_ratio.json` 은 스크립트를 손으로 돌릴 때 남는 같은 내용의 스냅샷입니다(다른 도구가 읽기 쉽게).
 - 국채금리는 채권시장 마감·호가 시점에 따라 지연될 수 있고, 국가별 기준일(asof)이 다를 수 있습니다.
 - 사업자등록번호는 국내 상장사에 한해 DART 기업개황에서 확인된 값만 채웁니다(미국 법인은 해당 없음).
 - **미국 종목 재무**는 SEC XBRL(10-K·10-Q·20-F)에 공시된 태그값만 씁니다. 은행(JPM)처럼 영업이익을

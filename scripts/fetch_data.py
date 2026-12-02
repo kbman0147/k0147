@@ -4272,6 +4272,143 @@ def _kr_sector_block(kind: str, label: str, shown: int,
     }
 
 
+# --------------------------------------------------------------------------------------
+# NAVER 증권 업종·테마 소속 종목 — 히트맵 큐브를 눌렀을 때 보여 주는 기업 리스트
+#   m.stock.naver.com/api/stocks/{industry|theme}/{no}  (시가총액순, pageSize 최대 100)
+#   업종 79개 + 테마 60개(6,700행)를 각 항목의 stocks 에 그대로 담는다.
+#   시장 데이터 자동 갱신 워크플로가 market_data.json 만 커밋하므로, 화면이 따로 받는
+#   파일을 두면 갱신이 끊긴다 — 그래서 본문(item.stocks)에 함께 싣는다.
+# --------------------------------------------------------------------------------------
+
+KR_STOCK_PAGE_SIZE = 100     # 소속 종목 API 한 장 최대 건수
+KR_STOCK_MAX_PAGES = 30      # 한 업종·테마에서 따라갈 최대 장수(안전장치, 최대 3,000종목)
+KR_STOCK_WORKERS = 6         # 동시 요청 수(업종·테마 139개를 20초 안팎에 받는다)
+KR_STOCK_GROUP_KIND = {"i": "industry", "t": "theme"}
+
+
+def _kr_group_stock_row(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """소속 종목 한 행 → 화면용 레코드. 코드·이름이 없으면 버린다(값을 만들어내지 않는다)."""
+    code = str(s.get("itemCode") or "").strip()
+    name = str(s.get("stockName") or "").strip()
+    if not code or not name:
+        return None
+    cap = num(s.get("marketValueRaw"))          # 원 단위 → 억원으로 줄여 싣는다
+    if cap is None:
+        cap_eok = num(s.get("marketValue"))      # 없으면 이미 억원 단위인 값
+    else:
+        cap_eok = cap / 1e8
+    val = num(s.get("accumulatedTradingValueRaw"))
+    price = num(s.get("closePriceRaw"))
+    if price is None:
+        price = num(s.get("closePrice"))
+    return {
+        "code": code,
+        "name": name,
+        "price": rnd(price, 0),
+        "chg": rnd(num(s.get("fluctuationsRatio")), 2),
+        "cap": rnd(cap_eok, 0),
+        "val": rnd(val / 1e8, 0) if val is not None else None,
+        "mkt": ((s.get("stockExchangeType") or {}).get("name") or None),
+    }
+
+
+def _kr_group_stocks(kind: str, code: str) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """한 업종·테마의 소속 종목 전체(시가총액순)와 groupInfo. 실패한 장은 건너뛴다."""
+    rows: List[Dict[str, Any]] = []
+    info: Optional[Dict[str, Any]] = None
+    for page in range(1, KR_STOCK_MAX_PAGES + 1):
+        d = naver_json(f"/stocks/{kind}/{urllib.parse.quote(str(code), safe='')}"
+                       f"?page={page}&pageSize={KR_STOCK_PAGE_SIZE}")
+        if not d:
+            break
+        info = info or d.get("groupInfo")
+        page_rows = d.get("stocks") or []
+        rows.extend(r for r in (_kr_group_stock_row(x) for x in page_rows) if r)
+        total = int(num(d.get("totalCount")) or 0)
+        if not page_rows or (total and len(rows) >= total):
+            break
+    rows.sort(key=lambda r: (-(r.get("cap") or 0), -(r.get("chg") or 0)))
+    return rows, info
+
+
+def collect_kr_sector_stocks(sectors: Dict[str, Any], themes: Dict[str, Any],
+                             prev: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """히트맵에 그리는 업종 79개·테마 60개의 소속 종목 목록(현재가·등락률·시가총액).
+
+    키는 화면 타일과 같은 'i:<업종코드>' / 't:<테마코드>'.
+    한 묶음이라도 받지 못하면 직전 파일의 같은 묶음을 그대로 남겨 화면이 비지 않게 한다.
+    """
+    asof = dt.datetime.now(KST).isoformat(timespec="seconds")
+    targets: Dict[str, Tuple[str, str, str]] = {}
+    for prefix, blk in (("i", sectors), ("t", themes)):
+        for it in (blk or {}).get("items") or []:
+            code = str(it.get("code") or "").strip()
+            if code:
+                targets[prefix + ":" + code] = (KR_STOCK_GROUP_KIND[prefix], code,
+                                                 str(it.get("name") or ""))
+    prev_groups = (prev or {}).get("groups") or {}
+    groups: Dict[str, Any] = {}
+    failed: List[str] = []
+
+    def one(item: Tuple[str, Tuple[str, str, str]]) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        key, (kind, code, _name) = item
+        rows, info = _kr_group_stocks(kind, code)
+        return key, rows, info
+
+    if targets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=KR_STOCK_WORKERS) as ex:
+            for key, rows, info in ex.map(one, targets.items()):
+                name = targets[key][2]
+                if not rows:
+                    failed.append(name or key)
+                    if prev_groups.get(key):           # 직전 수집분 유지(화면이 빈칸이 되지 않게)
+                        groups[key] = dict(prev_groups[key])
+                        groups[key]["stale"] = True
+                    continue
+                info = info or {}
+                groups[key] = {
+                    "name": name,
+                    "total": int(num(info.get("totalCount")) or len(rows)),
+                    "rise": int(num(info.get("riseCount")) or 0),
+                    "fall": int(num(info.get("fallCount")) or 0),
+                    "steady": int(num(info.get("steadyCount")) or 0),
+                    "stocks": rows,
+                }
+    if failed:
+        warn(f"업종·테마 소속 종목을 받지 못한 묶음 {len(failed)}개 :: " + ", ".join(failed[:6]) +
+             (" 외" if len(failed) > 6 else ""))
+    return {
+        "asof": asof,
+        "source": "NAVER 증권 업종·테마 소속 종목 API",
+        "unit": {"price": "원", "chg": "%", "cap": "억원", "val": "억원"},
+        "note": ("업종·테마에 속한 종목을 시가총액순으로 싣습니다. 값은 수집 시점의 시세이고, "
+                 "한 종목이 여러 테마에 들어가면 각 테마에 모두 나옵니다."),
+        "count": len(groups),
+        "rows": sum(len(g.get("stocks") or []) for g in groups.values()),
+        "failed": failed,
+        "groups": groups,
+    }
+
+
+def attach_sector_stocks(sectors: Dict[str, Any], themes: Dict[str, Any],
+                         groups: Dict[str, Any]) -> int:
+    """업종·테마 항목(item)마다 소속 종목 목록을 붙인다. 붙인 묶음 수를 돌려준다."""
+    attached = 0
+    for prefix, blk in (("i", sectors), ("t", themes)):
+        for it in (blk or {}).get("items") or []:
+            g = groups.get(prefix + ":" + str(it.get("code") or ""))
+            if not g:
+                continue
+            it["stocks"] = g.get("stocks") or []
+            it["stock_total"] = g.get("total")
+            attached += 1
+        if blk:
+            blk["stocks_unit"] = {"price": "원", "chg": "%", "cap": "억원", "val": "억원"}
+            blk["stocks_note"] = ("큐브를 누르면 그 업종·테마의 소속 종목(시가총액순)과 현재가·등락률을 보여 줍니다. "
+                                   "한 종목이 여러 테마에 들어가면 각 테마에 모두 나옵니다.")
+    return attached
+
+
 def collect_kr_sectors() -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """국내 업종별·테마별 등락률 블록(업종 79개 전체 · 테마는 시총 상위 60개)."""
     asof = dt.datetime.now(KST).isoformat(timespec="seconds")
@@ -5705,9 +5842,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             meta["sources"].append(
                 {"name": src_name,
                  "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"})
+        # 큐브를 눌렀을 때 보여 줄 소속 종목 목록도 같이 갱신한다(각 항목의 stocks).
+        sector_stocks = collect_kr_sector_stocks(
+            prev_data.get("sectors_kr") or {}, prev_data.get("themes_kr") or {})
+        attach_sector_stocks(prev_data.get("sectors_kr") or {}, prev_data.get("themes_kr") or {},
+                             sector_stocks.get("groups") or {})
+        counts["sector_stocks_groups"] = sector_stocks.get("count", 0)
+        counts["sector_stocks_rows"] = sector_stocks.get("rows", 0)
+        if not any((x or {}).get("name") == sector_stocks["source"] for x in meta.setdefault("sources", [])):
+            meta["sources"].append(
+                {"name": sector_stocks["source"],
+                 "use": "업종·테마 소속 종목 목록·현재가·등락률·시가총액(큐브 클릭 상세)"})
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
-        print(f"[fetch] 업종 {counts['sectors_kr']}개 · 테마 {counts['themes_kr']}개 갱신 "
+        print(f"[fetch] 업종 {counts['sectors_kr']}개 · 테마 {counts['themes_kr']}개 · "
+              f"소속 종목 {sector_stocks.get('count', 0)}묶음 {sector_stocks.get('rows', 0)}행 갱신 "
               f"→ {args.out}")
         return 0
 
@@ -5731,6 +5880,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     strategy = strategy_summary(stocks, indices)
     companies = collect_companies(stocks)
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
+    sector_stocks = collect_kr_sector_stocks(kr_sectors, kr_themes)
+    attach_sector_stocks(kr_sectors, kr_themes, sector_stocks.get("groups") or {})
 
     now_local = dt.datetime.now().astimezone()
     today = now_local.date().isoformat()
@@ -5764,6 +5915,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
                 {"name": "NAVER 증권 업종·테마 랭킹 API",
                  "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"},
+                {"name": "NAVER 증권 업종·테마 소속 종목 API",
+                 "use": "업종·테마 소속 종목 목록·현재가·등락률·시가총액(큐브 클릭 상세)"},
                 {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
                 {"name": "NAVER 일봉(siseJson)", "use": "코스피·코스닥 일봉 OHLCV 보완"},
                 {"name": "한국은행 ECOS OpenAPI", "use": "M2 통화량(평잔, 원계열) 월별"},
@@ -5809,6 +5962,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "bonds": len(bonds["items"]),
                 "sectors_kr": (kr_sectors or {}).get("count", 0),
                 "themes_kr": (kr_themes or {}).get("count", 0),
+                "sector_stocks_groups": sector_stocks.get("count", 0),
+                "sector_stocks_rows": sector_stocks.get("rows", 0),
                 "companies": len(companies["reports"]),
                 "krx_list": (krx.get("counts") or {}).get("total", 0),
                 "supply_spot_markets": sum(1 for v in supply["spot"].values() if v),

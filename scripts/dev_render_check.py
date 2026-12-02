@@ -87,9 +87,14 @@ var document = {
 };
 var __parsed = {};
 var __parseCache = {};
+function __hashStr(s) {
+  var h = 5381, i;
+  for (i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return h;
+}
 function parseEls(sel, html) {
   if (sel === '.tab') return __tabEls;
-  var key = sel + '|' + html.length + '|' + html.slice(0, 40);
+  var key = sel + '|' + html.length + '|' + __hashStr(html);
   if (__parseCache[key]) { __parsed[sel] = __parseCache[key]; return __parseCache[key]; }
   var out = [], m, re, e;
   var attr = null;
@@ -131,6 +136,10 @@ function parseEls(sel, html) {
   else if (sel === '[data-strategy]') attr = 'data-strategy';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-pfcode]' || sel === '#pfSuggest [data-pfcode]') attr = 'data-pfcode';
+  else if (sel === '[data-hmstk]') attr = 'data-hmstk';
+  else if (sel === '[data-hmsort]') attr = 'data-hmsort';
+  else if (sel === '[data-hmmore]') attr = 'data-hmmore';
+  else if (sel === '.hm-tile') attr = 'data-sector';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
     while ((m = re.exec(html))) { e = makeEl(sel + ':' + m[1]); e.setAttribute(attr, m[1]); out.push(e); }
@@ -344,6 +353,73 @@ try {
     return __sc2.hmClass ? __sc2.hmClass(v) : '';
   });
   // 테마 보기로 전환했을 때도 타일·상세가 그려지는지
+  // ===== 큐브(타일) 클릭 → 소속 기업 리스트·등락률 =====
+  out.sectorStocks = {};
+  try {
+    var _secItems = (DATA.sectors_kr || {}).items || [];
+    var _top = _secItems.slice().sort(function (a, b) { return (b.weight_pct || 0) - (a.weight_pct || 0); })[0] || {};
+    out.sectorStocks.group = _top.name;
+    var _tiles = fresh('.hm-tile', '#sectorThemes');
+    out.sectorStocks.tiles = _tiles.length;
+    var _tile = _tiles.filter(function (t) { return t.getAttribute('data-sector') === _top.name; })[0];
+    out.sectorStocks.tileFound = !!_tile;
+    if (_tile && _tile._h && _tile._h.click) _tile._h.click();
+    var _dh = function () { return (__els['#sectorDetail'] || {})._html || ''; };
+    var _rows = function (h) {
+      return (h.match(/class="hm-stk-row/g) || []).length;
+    };
+    var _first = function (h) {
+      var m = h.match(/class="hm-stk-row[^"]*"[^>]*>(?:<span class="hm-stk-n">)([^<]+)/);
+      return m ? m[1] : '';
+    };
+    var h0 = _dh();
+    out.sectorStocks.html = h0;
+    out.sectorStocks.rows = _rows(h0);
+    out.sectorStocks.firstCap = _first(h0);
+    out.sectorStocks.hasList = h0.indexOf('hm-stk-list') >= 0;
+    out.sectorStocks.title = h0.indexOf('소속 종목') >= 0;
+    out.sectorStocks.count = /hm-stk-cnt">([^<]+)</.test(h0) ? h0.match(/hm-stk-cnt">([^<]+)</)[1] : '';
+    out.sectorStocks.samsung = h0.indexOf('삼성전자') >= 0;
+    out.sectorStocks.pct = (h0.match(/class="hm-stk-c (up|down|flat)">[+\-\u2013][\d,.]+%/g) || []).length;
+    out.sectorStocks.prices = (h0.match(/class="hm-stk-p">[\d,]+</g) || []).length;
+    out.sectorStocks.up = (h0.match(/class="hm-stk-c up"/g) || []).length;
+    out.sectorStocks.down = (h0.match(/class="hm-stk-c down"/g) || []).length;
+    out.sectorStocks.sortBtns = (h0.match(/data-hmsort="/g) || []).length;
+    out.sectorStocks.moreBtn = h0.indexOf('data-hmmore') >= 0;
+    out.sectorStocks.moreLabel = /data-hmmore="1">([^<]+)</.test(h0) ? h0.match(/data-hmmore="1">([^<]+)</)[1] : '';
+    out.sectorStocks.naverLinks = (h0.match(/finance\.naver\.com\/item\/main\.naver\?code=/g) || []).length;
+    out.sectorStocks.bad = /\bundefined\b/.test(h0) || /\bNaN\b/.test(h0);
+    // 정렬 전환(시춍순 → 등락률순): 첫 종목이 바뀌고 등락률 내림차승이 되돌는지
+    var _sortChg = fresh('[data-hmsort]', '#sectorDetail').filter(function (b) { return b.getAttribute('data-hmsort') === 'chg'; })[0];
+    out.sectorStocks.sortBtn = !!_sortChg;
+    if (_sortChg && _sortChg._h && _sortChg._h.click) _sortChg._h.click();
+    var h1 = _dh();
+    out.sectorStocks.firstChg = _first(h1);
+    var _chgs = (h1.match(/class="hm-stk-c (?:up|down|flat)">[^<]+</g) || []).map(function (x) {
+      var t = x.replace(/^[^>]*>/, '').replace(/<$/, '');
+      var neg = /^[-\u2013]/.test(t);
+      var v = parseFloat(t.replace(/[^\d.]/g, ''));
+      return isNaN(v) ? NaN : (neg ? -v : v);
+    });
+    out.sectorStocks.chgDesc = _chgs.length > 3 && _chgs.slice(0, -1).every(function (v, i) { return v >= _chgs[i + 1]; });
+    out.sectorStocks.chgList = _chgs.slice(0, 10);
+    // '전짬 보기' → 종목 수가 그 묶음 전체로 늘어난다
+    var _more = fresh('[data-hmmore]', '#sectorDetail')[0];
+    if (_more && _more._h && _more._h.click) _more._h.click();
+    var h2 = _dh();
+    out.sectorStocks.rowsAll = _rows(h2);
+    out.sectorStocks.listScroll = h2.indexOf('hm-stk-list is-open') >= 0;
+    // 플랫폼에 차트가 있는 종목(삼성전자 005930) 클릭 → 차트 탭 이동
+    var _btn = fresh('[data-hmstk]', '#sectorDetail').filter(function (b) { return b.getAttribute('data-hmstk') === '005930'; })[0];
+    out.sectorStocks.chartBtn = !!_btn;
+    if (_btn && _btn._h && _btn._h.click) _btn._h.click();
+    out.sectorStocks.afterClick = (history.state ? history.state.tab : null);
+    out.sectorStocks.target = (history.state && history.state.target) ? history.state.target.key : '';
+    // 업종 탭으로 되돌리고, 항목 초기화(다음 검사에 영향 없게)
+    var backIdx2 = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'indices'; })[0];
+    if (backIdx2 && backIdx2._h && backIdx2._h.click) backIdx2._h.click();
+  } catch (e) { out.errors.push('sectorStocks: ' + (e && e.stack ? e.stack : e)); }
+
   if (__sc2.setSectorView) {
     __sc2.setSectorView('themes');
     var th = (__els['#sectorThemes'] || {})._html || '';
@@ -1732,6 +1808,55 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     }
     """
 
+    STOCK_JS = r"""
+    () => {
+      const box = document.querySelector('#sectorDetail');
+      const rows = [...box.querySelectorAll('.hm-stk-row')];
+      const list = box.querySelector('.hm-stk-list');
+      const br = box.getBoundingClientRect();
+      const lr = list ? list.getBoundingClientRect() : { width: 0 };
+      let over = 0;
+      rows.forEach(r => {
+        const rr = r.getBoundingClientRect();
+        if (rr.right > br.right + 0.6 || rr.left < br.left - 0.6) over++;
+      });
+      const prices = rows.filter(r => r.querySelector('.hm-stk-p')).length;
+      const pcts = rows.filter(r => r.querySelector('.hm-stk-c')).length;
+      const firstCap = rows[0] ? rows[0].textContent.trim().slice(0, 18) : '';
+      const chgBtn = [...box.querySelectorAll('[data-hmsort]')].filter(b => b.getAttribute('data-hmsort') === 'chg')[0];
+      let firstChg = '', chgDesc = false;
+      if (chgBtn) {
+        chgBtn.click();
+        const rows2 = [...box.querySelectorAll('.hm-stk-row')];
+        firstChg = rows2[0] ? rows2[0].textContent.trim().slice(0, 18) : '';
+        const vals = rows2.map(r => {
+          const e = r.querySelector('.hm-stk-c');
+          if (!e) return NaN;
+          const t = e.textContent;
+          const v = parseFloat(t.replace(/[^\d.]/g, ''));
+          return /^[-\u2013]/.test(t) ? -v : v;
+        }).filter(v => !isNaN(v));
+        chgDesc = vals.length > 3 && vals.slice(0, -1).every((v, i) => v >= vals[i + 1]);
+        const capBtn = [...box.querySelectorAll('[data-hmsort]')].filter(b => b.getAttribute('data-hmsort') === 'cap')[0];
+        if (capBtn) capBtn.click();          // 원래 정렬로 되돌린다
+      }
+      const more = box.querySelector('[data-hmmore]');
+      const moreTxt = more ? more.textContent.trim() : '';
+      if (more) more.click();
+      const rowsAll = box.querySelectorAll('.hm-stk-row').length;
+      const scrollY = (() => {
+        const l = box.querySelector('.hm-stk-list');
+        return l ? getComputedStyle(l).overflowY : '';
+      })();
+      return {
+        rows: rows.length, prices, pcts, over,
+        listW: lr.width, boxW: br.width, docScrollW: document.documentElement.scrollWidth,
+        firstCap, firstChg, chgDesc, moreTxt, rowsAll, scrollY,
+        sortedOn: !!chgBtn
+      };
+    }
+    """
+
     HEADER_JS = r"""
     () => {
       const tb = document.querySelector('.topbar').getBoundingClientRect();
@@ -1788,6 +1913,22 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px 업종/테마 전환 버튼 2개", len(hm["tabs"]) == 2 and hm["tabs"][0]["on"]),
                 ]
 
+                # 큐브를 누르면 아래 상세에 소속 종목 리스트(현재가·등락률)가 붙는다
+                pg.locator("#sectorMap .hm-tile").first.click()
+                pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=20000)
+                st = pg.evaluate(STOCK_JS)
+                out += [
+                    (f"{w}px 큐브 클릭 → 소속 종목 {st['rows']}줄(현재가 {st['prices']}·등락률 {st['pcts']})",
+                     st["rows"] >= 20 and st["prices"] >= 20 and st["pcts"] >= 20),
+                    (f"{w}px 소속 종목 가로 넘침 없음(목록 {st['listW']:.0f} ≤ 상세 {st['boxW']:.0f} · 문서 {st['docScrollW']})",
+                     st["over"] == 0 and st["listW"] <= st["boxW"] + 0.6 and st["docScrollW"] <= w + 1),
+                    (f"{w}px 소속 종목 정렬 전환(시총순 '{(st['firstCap'] or '')[:10]}' → 등락률순 '{(st['firstChg'] or '')[:10]}')",
+                     st["sortedOn"] and bool(st["firstCap"]) and st["firstCap"] != st["firstChg"] and st["chgDesc"]),
+                    (f"{w}px 소속 종목 전체 보기('{st['moreTxt']}' → {st['rowsAll']}줄·스크롤 {st['scrollY']})",
+                     st["rowsAll"] > st["rows"] and st["scrollY"] in ("auto", "scroll")),
+                ]
+                pg.locator("#sectorDetail").scroll_into_view_if_needed()
+
                 # 공유 메뉴: 열림 → 링크 복사 → 페이스북/X 주소
                 pg.click("#shareBtn")
                 m = pg.evaluate("""() => {
@@ -1835,13 +1976,52 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             hm = pg.evaluate(HEAT_JS)
             out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
                         hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
+            # 시총 1위 큐브를 눌러 소속 종목 리스트까지 담은 화면을 남긴다
+            pg.locator(f'#sectorMap .hm-tile[data-sector="{expect_top}"]').first.click()
+            pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=20000)
+            st = pg.evaluate(STOCK_JS)
+            out += [
+                (f"1280px 큐브 클릭 → 소속 종목 {st['rows']}줄·정렬 전환·전체 보기",
+                 st["rows"] >= 20 and st["sortedOn"] and st["firstCap"] != st["firstChg"]
+                 and st["rowsAll"] > st["rows"]),
+                (f"1280px 소속 종목 가로 넘침 없음(문서 {st['docScrollW']}px)", st["over"] == 0
+                 and st["listW"] <= st["boxW"] + 0.6),
+            ]
+            ctx.close()
+
+            # (5) 스크린샷 — 카드가 화면 안에 통째로 들어오는 높이에서 찍어야 고정 헤더가 겹치지 않는다
             _module = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))   # stock-platform/
             _shot = _os.path.join(_os.path.dirname(_module), "downloads",
                                   "stock-sectors-themes-20261202.png")
-            try:
-                pg.locator(".hm-card").screenshot(path=_shot)   # 업종·테마 히트맵 화면
-            except Exception:
-                pg.screenshot(path=_shot)
+            _shot2 = _os.path.join(_os.path.dirname(_module), "downloads",
+                                   "stock-sector-stocks-list-20261202.png")
+            ctx = browser.new_context(viewport={"width": 1280, "height": 1800})
+            pg = ctx.new_page()
+            pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+            pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=20000)
+            # 고정 헤더(상단바·탭)가 카드 위에 겹쳐 찍히지 않게 캡처 동안만 감춘다
+            pg.add_style_tag(content=".topbar, .tabs { display: none !important; }")
+
+            def _card_shot(path: str) -> None:
+                # 카드를 화면 안으로 끌어온 뒤, 보이는 그 자리를 그대로 잘라 찍는다
+                pg.evaluate("""() => {
+                  const r = document.querySelector('.hm-card').getBoundingClientRect();
+                  window.scrollBy(0, r.top - 8);
+                }""")
+                pg.wait_for_timeout(120)
+                box = pg.evaluate("""() => {
+                  const r = document.querySelector('.hm-card').getBoundingClientRect();
+                  return { x: Math.max(0, r.left), y: Math.max(0, r.top),
+                           width: Math.min(r.width, innerWidth), height: Math.min(r.height, innerHeight) };
+                }""")
+                pg.screenshot(path=path, clip=box)
+
+            _card_shot(_shot)                                   # 업종·테마 히트맵 화면
+            pg.locator(f'#sectorMap .hm-tile[data-sector="{expect_top}"]').first.click()
+            pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=20000)
+            pg.wait_for_timeout(150)
+            _card_shot(_shot2)                                  # 큐브 → 소속 종목 리스트
             ctx.close()
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
@@ -2486,6 +2666,30 @@ fetch = function(){ return {
                                           for it in (_sec.get("items") or [])[:10])),
     ]
 
+    # ---- 🌡️ 큐브(타일) 클릭 → 소속 기업 리스트·등락률 ----
+    ss = res.get("sectorStocks") or {}
+    _ssitems = [it for it in ((_sec.get("items") or []) + (_thm.get("items") or []))
+                if (it.get("stocks") or [])]
+    _ssrows = sum(len(it.get("stocks") or []) for it in _ssitems)
+    checks += [
+        ("큐브 클릭 → 소속 종목 리스트(종목명·현재가·등락률)",
+         (ss.get("rows") or 0) >= 20 and bool(ss.get("hasList")) and bool(ss.get("title"))
+         and bool(ss.get("samsung")) and (ss.get("prices") or 0) >= 20 and (ss.get("pct") or 0) >= 20),
+        ("소속 종목 등락률 빨강/파랑 구분", (ss.get("up") or 0) > 0 and (ss.get("down") or 0) > 0),
+        ("소속 종목 정렬 전환(시총순 → 등락률순)·등락률 내림차순",
+         (ss.get("sortBtns") or 0) == 2 and bool(ss.get("firstCap")) and ss.get("firstCap") != ss.get("firstChg")
+         and bool(ss.get("chgDesc"))),
+        ("소속 종목 전체 보기(펼침·스크롤·종목 수 증가)",
+         bool(ss.get("moreBtn")) and (ss.get("rowsAll") or 0) > (ss.get("rows") or 0) and bool(ss.get("listScroll"))),
+        ("소속 종목 클릭 → 차트 분석 탭(플랫폼 종목)·네이버 링크(미수록)",
+         ss.get("afterClick") == "chart" and ss.get("target") == "005930" and (ss.get("naverLinks") or 0) > 0),
+        ("소속 종목 리스트 undefined/NaN 없음", not ss.get("bad")),
+        ("소속 종목 데이터 130묶음·6,000행 이상", len(_ssitems) >= 130 and _ssrows >= 6000),
+        ("소속 종목 데이터에 현재가·등락률·시총 값", all(
+            (r.get("price") is not None and r.get("chg") is not None and r.get("cap") is not None)
+            for it in _ssitems[:3] for r in (it.get("stocks") or [])[:10])),
+    ]
+
     # ---- 🔗 헤더 공유 버튼 ----
     sh = res.get("share") or {}
     checks += [
@@ -2682,6 +2886,9 @@ fetch = function(){ return {
     print("  bonds: " + json.dumps(_bd, ensure_ascii=False))
 
     print("\n== 업종·테마 히트맵 ==\n  " + json.dumps(res.get("sectors") or {}, ensure_ascii=False))
+    _ss = dict(res.get("sectorStocks") or {})
+    _ss.pop("html", None)
+    print("\n== 업종·테마 소속 종목(큐브 클릭) ==\n  " + json.dumps(_ss, ensure_ascii=False))
     print("\n== 공유 ==\n  " + json.dumps(res.get("share") or {}, ensure_ascii=False))
 
     print("\n== 🔥 매집 세력 포착 ==")

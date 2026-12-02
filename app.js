@@ -53,7 +53,9 @@
     krrLoading: false,
     krrPeriod: 'daily',      // 그 시계열의 집계 주기(일·주·월·분기·연)
     sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
-    sectorPick: null          // 히트맵에서 고른 업종·테마 이름(아래 상세에 표시)
+    hmSort: 'cap',             // 업종·테마 소속 종목 정렬(cap 시총순 / chg 등락률순)
+    hmAll: false,              // 소속 종목 전체 펼침
+    sectorPick: null           // 히트맵에서 고른 업종·테마 이름(아래 상세에 표시)
   };
 
   // 조건 검색 프리셋 — 화면의 모든 값은 수집된 실데이터(signal/지표)로만 판정한다.
@@ -1377,7 +1379,106 @@
       '<span class="hm-d-chg ' + cls(it.change_pct) + '">' + arrow(it.change_pct) + ' ' + pct(it.change_pct, 2) + '</span>' +
       '</div>' +
       '<div class="hm-d-meta">시가총액 ' + cap + ' · 전체 비중 ' + fmt(it.weight_pct, 1) + '%</div>' +
-      '<div class="hm-d-rows">' + rows.join('') + '</div></div>';
+      '<div class="hm-d-rows">' + rows.join('') + '</div>' +
+      hmStocksHtml(it) +
+      '</div>';
+  }
+
+  /* ---------------------------------------------------------------- 업종·테마 소속 종목
+     큐브를 누르면 그 업종·테마에 속한 기업의 현재가·등락률을 보여 준다.
+     목록은 수집기가 각 업종·테마 항목(item.stocks)에 함께 실어 보낸다(추가 요청 없음). */
+  var HM_STOCK_SHOW = 30;               // 상세에 먼저 보여 줄 종목 수(나머지는 '전체 보기')
+
+  function hmPickItem() {
+    var items = (hmBlock() || {}).items || [];
+    for (var i = 0; i < items.length; i++) if (items[i].name === STATE.sectorPick) return items[i];
+    return items[0] || null;
+  }
+
+  function hmRefreshDetail() {
+    var box = $('#sectorDetail');
+    if (!box) return;
+    var it = hmPickItem();
+    if (!it) return;
+    box.innerHTML = hmDetailHtml(it);
+    hmBindDetail(box);
+  }
+
+  /* 종목 한 줄 — 플랫폼에 차트가 있는 종목은 차트 탭으로, 나머지는 네이버 증권으로 연결한다. */
+  function hmStockRowHtml(s) {
+    var nm = '<span class="hm-stk-n">' + escHtml(s.name) +
+      (s.mkt ? '<i>' + escHtml(s.mkt) + '</i>' : '') + '</span>';
+    var pr = '<span class="hm-stk-p">' + (s.price === null || s.price === undefined ? '—' : fmt(s.price, 0)) + '</span>';
+    var ch = '<span class="hm-stk-c ' + cls(s.chg) + '">' + pct(s.chg, 2) + '</span>';
+    var tip = s.name + ' · 시총 ' + (s.cap ? fmt(s.cap / 10000, 1) + '조원' : '—');
+    if (stockByCode(s.code)) {
+      return '<button type="button" class="hm-stk-row is-chart" data-hmstk="' + escHtml(s.code) + '"' +
+        ' title="' + escHtml(tip + ' · 차트 분석으로 이동') + '">' + nm + pr + ch + '</button>';
+    }
+    return '<a class="hm-stk-row" href="https://finance.naver.com/item/main.naver?code=' +
+      encodeURIComponent(String(s.code)) + '" target="_blank" rel="noopener"' +
+      ' title="' + escHtml(tip + ' · 네이버 증권에서 보기') + '">' + nm + pr + ch + '</a>';
+  }
+
+  function hmStocksHtml(it) {
+    var title = '<span class="hm-stk-title">소속 종목</span>';
+    var all = (it && it.stocks) || [];
+    if (!all.length) {
+      return '<div class="hm-stk"><div class="hm-stk-head">' + title + '</div>' +
+        '<div class="hm-stk-msg">이 업종·테마의 종목 목록이 아직 없습니다. ' +
+        '<a href="https://finance.naver.com/sise/" target="_blank" rel="noopener">네이버 증권</a>에서 볼 수 있고, ' +
+        '다음 수집 때 채워집니다.</div></div>';
+    }
+    var byChg = STATE.hmSort === 'chg';
+    var list = all.slice().sort(function (a, b) {
+      return byChg ? ((b.chg || 0) - (a.chg || 0)) : ((b.cap || 0) - (a.cap || 0));
+    });
+    var shown = STATE.hmAll ? list : list.slice(0, HM_STOCK_SHOW);
+    var sortBtn = function (key, label) {
+      return '<button type="button" class="hm-sort' + (STATE.hmSort === key ? ' is-on' : '') + '"' +
+        ' data-hmsort="' + key + '" aria-pressed="' + (STATE.hmSort === key ? 'true' : 'false') + '">' + label + '</button>';
+    };
+    var cnt = it.stock_total || all.length;
+    return '<div class="hm-stk">' +
+      '<div class="hm-stk-head">' + title +
+        '<em class="hm-stk-cnt">' + fmt(all.length, 0) + '개' +
+        (cnt && cnt !== all.length ? ' / 전체 ' + fmt(cnt, 0) + '개' : '') + '</em>' +
+        '<span class="hm-stk-sort">' + sortBtn('cap', '시총순') + sortBtn('chg', '등락률순') + '</span>' +
+      '</div>' +
+      '<div class="hm-stk-list' + (STATE.hmAll ? ' is-open' : '') + '">' +
+        shown.map(hmStockRowHtml).join('') + '</div>' +
+      (list.length > HM_STOCK_SHOW
+        ? '<button type="button" class="hm-stk-more" data-hmmore="1">' +
+          (STATE.hmAll ? '접기' : '전체 ' + fmt(list.length, 0) + '개 보기') + '</button>'
+        : '') +
+      '</div>';
+  }
+
+  function hmBindDetail(box) {
+    if (!box) return;
+    $$('[data-hmstk]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var code = b.getAttribute('data-hmstk');
+        if (!stockByCode(code)) return;
+        STATE.target = { type: 'stock', key: code };
+        switchTab('chart');
+        pushHistory();
+      });
+    });
+    $$('[data-hmsort]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-hmsort');
+        if (v === STATE.hmSort) return;
+        STATE.hmSort = v; STATE.hmAll = false;
+        hmRefreshDetail();
+      });
+    });
+    $$('[data-hmmore]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.hmAll = !STATE.hmAll;
+        hmRefreshDetail();
+      });
+    });
   }
 
   function hmSummaryHtml(blk, items) {
@@ -1465,20 +1566,17 @@
         if (next === STATE.sectorView) return;
         STATE.sectorView = next;
         STATE.sectorPick = null;
+        STATE.hmAll = false;
         renderSectors();
       });
     });
     $$('.hm-tile', host).forEach(function (t) {
       t.addEventListener('click', function () {
         var name = t.getAttribute('data-sector');
+        if (STATE.sectorPick !== name) STATE.hmAll = false;   // 다른 큐브로 옮기면 '전체 보기'는 접는다
         STATE.sectorPick = name;
         $$('.hm-tile', host).forEach(function (o) { o.classList.toggle('is-sel', o === t); });
-        var box = $('#sectorDetail');
-        if (box) {
-          var pick = null;
-          for (var i2 = 0; i2 < items.length; i2++) { if (items[i2].name === name) pick = items[i2]; }
-          box.innerHTML = hmDetailHtml(pick);
-        }
+        hmRefreshDetail();
       });
     });
   }

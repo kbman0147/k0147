@@ -1214,6 +1214,16 @@
     return out;
   }
 
+  /* ETF 이름으로 듀레이션 성격을 짧게 분류한다(표의 보조 설명). */
+  function bondEtfType(name) {
+    var n = String(name || '');
+    if (/(머니마켓|CD금리|KOFR|단기채|단기)/.test(n)) return '단기금리형';
+    if (/(미국.*(국채|30년|10년)|Treasury|TLT)/i.test(n)) return '미국채';
+    if (/(종합채권|회사채|국고채|국채)/.test(n)) return '종합·국채';
+    if (/채권/.test(n)) return '채권';
+    return '채권형';
+  }
+
   /* ETF 행 → 상세 차트가 있으면 차트 탭, 없으면 보유종목 추가 화면으로 연결. */
   function openEtfLink(code) {
     if (stockByCode(code)) {
@@ -1294,7 +1304,7 @@
       var ret = (e.ret3m === null || e.ret3m === undefined) ? '—' : pct(e.ret3m, 1);
       return '<tr class="bond-etf-row" data-bond-etf="' + e.code + '" tabindex="0" role="button" title="' + e.name + ' — 누르면 ' +
         (e.charted ? '차트·시그널' : '보유종목') + '으로 연결">' +
-        '<td class="name-cell"><b>' + e.name + '</b><small>' + e.code + ' · ' + e.market + ' · ' + (e.charted ? '차트 수록' : 'ETF 목록') + '</small></td>' +
+        '<td class="name-cell"><b>' + e.name + '</b><small>' + e.code + ' · ' + e.market + ' · ' + bondEtfType(e.name) + '</small></td>' +
         '<td class="num">' + fmt(e.price, e.price >= 1000 ? 0 : 2) + '</td>' +
         '<td class="num ' + dir + '">' + pct(e.change_pct, 2) + '</td>' +
         '<td class="num">' + dev + '</td>' +
@@ -1305,7 +1315,7 @@
     }).join('');
 
     html += '<div class="card bond-etf-card">' +
-      '<div class="block-title">🧾 채권 ETF — 장기채·단기채·종합채 대표 상품 ' +
+      '<div class="block-title">📄 채권 ETF — 단기금리형부터 장기채까지 대표 상품 ' +
       '<span class="hint" style="font-weight:400">수집 ' + etfs.length + '종 중 상위 ' + Math.min(14, etfs.length) + '종 · 누르면 차트/보유와 연결</span></div>' +
       '<div class="table-wrap"><table class="paper-table bond-etf-table">' +
       '<thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>NAV괴리</th><th>3개월</th><th>순자산</th><th></th></tr></thead>' +

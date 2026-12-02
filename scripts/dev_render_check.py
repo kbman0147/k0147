@@ -2433,7 +2433,12 @@ fetch = function(){ return {
     # 예전 버그(시간대 표기가 있어도 +9시간을 또 더함)가 냈을 값 − 이 값이 나오면 이중 가산 재발
     _stamp_double = ""
     _m3 = re.match(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})", str(_meta0.get("generated_at") or ""))
-    if _m3 and _stamp:
+    # 겹가산 여부는 "표기 없는 입력과 +9 누적"을 구분해 볼 때만 뜻이 있다.
+    # 입력에 시간대 표기(Z·±HH:MM)가 있으면 올바른 KST 값 자체가 +9와 같아지므로
+    # (UTC 데이터는 늘 그렇다) 이 비교로는 오탐만 나온다. 그 경우는 위 fmtStampKST 프로브가 맡는다.
+    _raw_gen = str(_meta0.get("generated_at") or "")
+    _has_tz = bool(re.search(r"(Z|[+-]\d{2}:?\d{2})$", _raw_gen))
+    if _m3 and _stamp and not _has_tz:
         import datetime as _dt
         _d3 = _dt.datetime(*(int(_m3.group(i)) for i in range(1, 6))) + _dt.timedelta(hours=9)
         _stamp_double = _d3.strftime("%Y.%m.%d %H:%M")
@@ -2471,8 +2476,8 @@ fetch = function(){ return {
             and _ms.count('<span class="unit">') >= 5),
         ("헤더 기준 표시(년.월.일 시:분)", bool(_stamp) and res["html"]["#asofPill"] == "기준 " + _stamp),
         ("기준 = generated_at의 KST 벽시계(겹가산 없음)", bool(_stamp) and res["html"]["#asofPill"] == "기준 " + _stamp
-            and bool(_stamp_double) and _stamp_double != _stamp
-            and res["html"]["#asofPill"] != "기준 " + _stamp_double),
+            and (True if _has_tz else (bool(_stamp_double) and _stamp_double != _stamp
+            and res["html"]["#asofPill"] != "기준 " + _stamp_double))),
         ("fmtStampKST +09:00 입력 그대로", _probe.get("kstOffset") == "2026.12.02 11:45"),
         ("fmtStampKST UTC(Z) → +9 한 번만", _probe.get("utcZ") == "2026.12.02 11:45"),
         ("fmtStampKST +00:00 → +9 한 번만", _probe.get("utcOffset") == "2026.12.02 11:45"),

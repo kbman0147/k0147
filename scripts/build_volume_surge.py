@@ -11,11 +11,12 @@
     python3 scripts/build_volume_surge.py                 # data/market_data.json 갱신
     python3 scripts/build_volume_surge.py --path /tmp/x.json
 
-계산 기준
----------
-* 조건 1: 최근 30영업일 일별 최대 거래량 ÷ 직전 3개월(60영업일) 하루 평균 거래량 ≥ 3.0배
-* 조건 2: 조건 1이면서 최근 30영업일 주가 등락률 < +3.0%
-* 참고   : 최대 배수가 2.0배 이상~3.0배 미만(조건 충족 아님)
+계산 기준 (2026-12-02 최종 확정)
+-------------------------
+* 조건 1: 최근 30영업일 '평균' 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 거래량 ≥ 3.0배
+* 조건 2: 조건 1이면서 최근 30영업일 주가 등락률 ≤ +3.0%
+* 참고  : 조건 미충족 종목 중 30일 평균 배수 상위 10종목(조건 충족 아님)
+* 보조  : 최근 30영업일 일별 최대 거래량 배수는 같이 표기만 한다.
 """
 
 from __future__ import annotations
@@ -56,15 +57,14 @@ def main(argv=None) -> int:
 
     c = summary["counts"]
     print(f"[volume_surge] {args.path} — 유니버스 {c['universe']}종목 / "
-          f"조건1 {c['cond1']} / 조건2 {c['cond2']} / 근접(2~3배) {c['near']} / 기준일 {summary['asof']}")
+          f"조건1 {c['cond1']} / 조건2 {c['cond2']} / 참고(상위10) {c['near']} / 기준일 {summary['asof']}")
     for s in stocks:
         v = s.get("volume_surge") or {}
         if v.get("cond1") or v.get("near"):
             flag = "조건2" if v.get("cond2") else ("조건1" if v.get("cond1") else "참고 ")
             print(f"  {flag} {s.get('name'):<20s} {s.get('code'):<8s} "
-                  f"최대 {v.get('max_vol_ratio')}배 · 30일 평균 {v.get('avg_vol_ratio')}배 · "
-                  f"주가 {v.get('price_change_20d_pct')}% · 폭증일 {v.get('surge_date')} "
-                  f"({v.get('surge_day_change_pct')}%)")
+                  f"30일 평균 {v.get('avg_vol_ratio')}배 · 최대 {v.get('max_vol_ratio')}배 · "
+                  f"주가 {v.get('price_change_recent_pct')}% · 폭증일 {v.get('surge_date')}")
     return 0
 
 

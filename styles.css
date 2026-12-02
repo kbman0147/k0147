@@ -13,8 +13,8 @@
   --text-faint: #66748c;
   --accent: #4f8cff;
   --accent-soft: rgba(79, 140, 255, .14);
-  --up: #ff4d6a;
-  --down: #2ebd85;
+  --up: #f04452;
+  --down: #3b82f6;
   --warn: #ffb020;
   --shadow: 0 8px 24px rgba(0, 0, 0, .35);
   --radius: 14px;
@@ -37,7 +37,7 @@ html[data-theme="light"] {
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, .1);
   --up: #d92d4b;
-  --down: #0a8f63;
+  --down: #2563eb;
   --warn: #b47407;
   --shadow: 0 6px 18px rgba(16, 30, 54, .08);
 }
@@ -182,11 +182,11 @@ main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
   border: 1px solid var(--line); color: var(--text-dim); background: var(--bg-soft);
   white-space: nowrap;
 }
-.badge.sig-5 { color: #fff; background: #2ebd85; border-color: #2ebd85; }
-.badge.sig-4 { color: #0b2d22; background: #7ee0bd; border-color: #7ee0bd; }
+.badge.sig-5 { color: #fff; background: var(--up); border-color: var(--up); }
+.badge.sig-4 { color: var(--up); border-color: color-mix(in srgb, var(--up) 48%, transparent); background: color-mix(in srgb, var(--up) 15%, transparent); }
 .badge.sig-3 { color: var(--text-dim); }
-.badge.sig-2 { color: #fff; background: #f3876a; border-color: #f3876a; }
-.badge.sig-1 { color: #fff; background: #e0455f; border-color: #e0455f; }
+.badge.sig-2 { color: var(--down); border-color: color-mix(in srgb, var(--down) 48%, transparent); background: color-mix(in srgb, var(--down) 15%, transparent); }
+.badge.sig-1 { color: #fff; background: var(--down); border-color: var(--down); }
 .badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
 
 .spark { display: block; width: 100%; height: 34px; margin-top: 8px; overflow: visible; }
@@ -230,7 +230,7 @@ td.name-cell small { display: block; font-weight: 500; color: var(--text-faint);
 .flow-bar { position: relative; height: 18px; background: var(--line-soft); border-radius: 5px; overflow: hidden; }
 .flow-bar i { position: absolute; top: 0; bottom: 0; display: block; border-radius: 4px; }
 .flow-bar i.pos { background: linear-gradient(90deg, rgba(255, 77, 106, .55), var(--up)); }
-.flow-bar i.neg { background: linear-gradient(90deg, var(--down), rgba(46, 189, 133, .5)); }
+.flow-bar i.neg { background: linear-gradient(90deg, var(--down), rgba(59, 130, 246, .5)); }
 .flow-val { text-align: right; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .note {
@@ -521,11 +521,11 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .us-bio-en summary { cursor: pointer; font-size: 12px; color: var(--text-faint); }
 .us-bio-en .hint { margin-top: 6px; font-size: 11.5px; line-height: 1.55; }
 .cons-bar { display: flex; height: 9px; border-radius: 6px; overflow: hidden; margin-top: 10px; background: var(--line-soft); }
-.cons-seg.sc-sb { background: #2ebd85; }
-.cons-seg.sc-b { background: #7ee0bd; }
+.cons-seg.sc-sb { background: var(--up); }
+.cons-seg.sc-b { background: color-mix(in srgb, var(--up) 55%, var(--card)); }
 .cons-seg.sc-h { background: #66748c; }
-.cons-seg.sc-s { background: #f3876a; }
-.cons-seg.sc-ss { background: #e0455f; }
+.cons-seg.sc-s { background: color-mix(in srgb, var(--down) 55%, var(--card)); }
+.cons-seg.sc-ss { background: var(--down); }
 .cons-legend { margin-top: 5px; font-size: 11.5px; }
 .insight-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .insight-grid .block-title { font-size: 13px; margin-bottom: 6px; }
@@ -785,7 +785,7 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
     --line: #c9cdd6; --line-soft: #e3e6ec;
     --text: #111; --text-dim: #333; --text-faint: #666;
     --accent: #1141c8; --accent-soft: #eef2ff;
-    --up: #b4122e; --down: #0a6b4a; --warn: #8a5600;
+    --up: #b4122e; --down: #1d4ed8; --warn: #8a5600;
     --shadow: none;
   }
   html, body { background: #fff !important; }
@@ -1100,8 +1100,8 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 /* ================================================================
    2026-12-01 · 매수·중립·매도 직관화 (차트·시그널 / 시황 스트립 / 수급 의견)
    ================================================================ */
-:root { --buy: #2ebd85; --sell: #ff4d6a; --neutral: #8b97ab; }
-html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; }
+:root { --buy: var(--up); --sell: var(--down); --neutral: #8b97ab; }
+html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b879b; }
 
 /* ---- 매수/중립/매도 3단계 배지 ---- */
 .tri {
@@ -1898,4 +1898,103 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .bond-lines li { grid-template-columns: 1fr; gap: 1px; }
   .bond-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .br-value b { font-size: 19px; }
+}
+
+/* ================================================================
+   2026-12-02 · 10개 탭 전수 점검
+   ① 모바일(≤768px) 목록형 표 → 카드 (가로 스크롤 없이 전체 수치 노출)
+   ② 넘치는 표는 확실히 좌우 스와이프 + 안내 문구
+   ③ 버튼·배지·수치 1줄 정렬
+   ④ 숫자 색 통일(플러스=빨강 / 마이너스=파랑) — 토큰은 :root 의 --up·--down
+   ================================================================ */
+
+/* ---- ③ 1줄 정렬: 잘게 쪼개져 두 줄이 되던 버튼·배지·수치 ---- */
+.badge, .chip, .mini-btn, .tri, .tab, .rise-flag, .rise-sub, .preset-sep, .strat-badge,
+.cnt-chip, .dday, .paper-side, .scr-act, .cal-nation, .mkt-seg-btn small, .kv-key {
+  white-space: nowrap;
+}
+.num, .rise-mult, .rise-day, .rise-score-cell, .paper-table td.num, .pf-table td.num,
+.br-chg, .bs-value, .tc-val, .idx-chg, .n-change, .value-big {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- ② 넘치는 표: 터치 스와이프 보장 + 안내 ---- */
+.table-wrap { max-width: 100%; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.table-wrap::-webkit-scrollbar { height: 6px; }
+.table-wrap::-webkit-scrollbar-thumb { background: var(--line); border-radius: 999px; }
+.table-scroll-hint { display: none; }
+
+@media (max-width: 768px) {
+  .table-scroll-hint {
+    display: flex; justify-content: flex-end; margin: 4px 2px 0;
+    font-size: 10.5px; color: var(--text-faint); letter-spacing: -.01em;
+  }
+
+  /* ---- ① 목록형 표 → 카드 ---- */
+  table.m-cards { display: block; width: 100%; border-collapse: separate; }
+  table.m-cards thead { display: none; }
+  table.m-cards tbody { display: block; }
+  table.m-cards tr {
+    position: relative;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 3px 12px; align-items: baseline;
+    border: 1px solid var(--line); border-radius: 12px;
+    padding: 9px 11px 10px; margin: 0 0 8px; background: var(--card);
+  }
+  table.m-cards tbody tr:last-child { margin-bottom: 0; }
+  table.m-cards td {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
+    padding: 1px 0; border: 0; text-align: right; white-space: nowrap;
+    font-size: 12.5px; min-width: 0;
+  }
+  table.m-cards td::before {
+    content: attr(data-label);
+    flex: 0 1 auto; min-width: 0;
+    color: var(--text-faint); font-size: 10.5px; font-weight: 600;
+    text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  table.m-cards td.m-title {
+    grid-column: 1 / -1; display: block; text-align: left;
+    font-weight: 700; font-size: 13.5px; line-height: 1.45;
+    white-space: normal; word-break: keep-all;
+    padding: 0 26px 6px 0; margin-bottom: 3px; border-bottom: 1px dashed var(--line-soft);
+  }
+  table.m-cards td.m-title::before { content: none; }
+  table.m-cards td.m-title small {
+    display: block; margin-top: 2px; font-size: 10.5px; font-weight: 500; color: var(--text-faint);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  table.m-cards td.m-wide,
+  table.m-cards td.scr-reason,
+  table.m-cards td.rise-day,
+  table.m-cards td[colspan] {
+    grid-column: 1 / -1; white-space: normal; text-align: left; word-break: keep-all; line-height: 1.5;
+  }
+  table.m-cards td.m-wide::before, table.m-cards td.scr-reason::before { margin-right: 8px; }
+  table.m-cards td.scr-act {
+    grid-column: 1 / -1; justify-content: flex-end; padding-top: 4px;
+  }
+  table.m-cards td.scr-act::before { content: none; }
+  table.m-cards td.m-fav {
+    position: absolute; top: 7px; right: 9px; padding: 0; display: block;
+  }
+  table.m-cards td.m-fav::before { content: none; }
+  table.m-cards td.m-hide { display: none; }
+
+  /* 카드 안에서는 표 테두리를 다시 그리지 않는다 */
+  .table-wrap.m-cards-wrap,
+  .table-wrap:has(table.m-cards) { border: 0; background: transparent; border-radius: 0; }
+
+  /* ---- ④ 색 통일 보정: 카드 안 숫자도 같은 규칙 ---- */
+  table.m-cards .up { color: var(--up); }
+  table.m-cards .down { color: var(--down); }
+}
+
+/* ---- ③ 좁은 화면에서 두 줄로 꺾이던 상단·배지 보정 ---- */
+.tabs .tab { white-space: nowrap; }
+.tri, .badge, .pill { flex: 0 0 auto; }
+.badge.form-10k { color: var(--text); background: var(--line-soft); border-color: var(--line); }
+@media (max-width: 430px) {
+  .liquidity-card .card-name, .card-name { overflow-wrap: anywhere; }
 }

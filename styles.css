@@ -105,8 +105,8 @@ button { font-family: inherit; }
    데스크톱: 9개 탭을 같은 폭의 한 줄로(가운데 정렬). 좁아지면 3×3 균등 그리드. */
 .tabs {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
   /* 본문(최대 1280px)과 같은 폭을 넘지 않게 좌우 여백을 넓혀 가운데 정렬한다. */
   padding: 7px max(18px, calc((100% - 1280px) / 2)) 8px;
   position: sticky; top: var(--topbar-h); z-index: 20;
@@ -120,6 +120,7 @@ button { font-family: inherit; }
   color: var(--text-dim); font-size: 13px; font-weight: 600; cursor: pointer;
   transition: .15s; text-align: center;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: inline-grid; place-items: center;
 }
 .tab:hover { color: var(--text); background: var(--card); }
 .tab.is-active {
@@ -127,8 +128,7 @@ button { font-family: inherit; }
   box-shadow: 0 4px 14px rgba(79, 140, 255, .3);
 }
 html[data-theme="light"] .tab.is-active { color: #fff; }
-/* 좁은 화면용 짧은 이름 — 넓은 화면에서는 정식 이름을 쓴다. */
-.tab .lab-short { display: none; }
+/* 탭이 10개라 넓은 화면에서도 짧은 이름을 쓴다. 전체 이름은 aria-label·화면 제목에 남긴다. */
 
 main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
 .panel-head { margin: 6px 0 14px; }
@@ -745,22 +745,23 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .paper-side.buy { color: var(--buy); background: color-mix(in srgb, var(--buy) 14%, transparent); }
 .paper-side.sell { color: var(--sell); background: color-mix(in srgb, var(--sell) 14%, transparent); }
 
-@media (max-width: 1299px) {
-  .tab .lab-long { display: none; }
-  .tab .lab-short { display: inline; }
-}
-
-@media (max-width: 1099px) {
+/* 탭이 10개 — 좁은 화면에서는 줄바꿈 대신 가로 1줄 스와이프 바로 둔다.
+   세로 공간은 한 줄만 차지하고, 활성 탭은 app.js 가 가운데로 스크롤한다. */
+@media (max-width: 1199px) {
   .tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px;
-    padding: 7px max(12px, calc((100% - 640px) / 2)) 8px;
+    display: flex; flex-wrap: nowrap; justify-content: flex-start;
+    gap: 6px; padding: 7px 12px 8px;
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
   }
-  /* 3×3 격자임이 한눈에 보이도록 탭을 엷은 타일로 둔다. */
+  .tabs::-webkit-scrollbar { display: none; }
   .tab {
-    font-size: 12.5px; padding: 6px 4px;
+    flex: 0 0 auto; display: inline-block;
+    padding: 7px 13px; font-size: 12.5px;
     border-color: var(--line-soft);
     background: color-mix(in srgb, var(--card) 55%, transparent);
-    border-radius: 10px;
   }
   .tab.is-active { border-color: transparent; }
 }
@@ -902,8 +903,8 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   .top-actions { gap: 4px; }
   .pill { font-size: 10.5px; padding: 3px 7px; }
   .icon-btn { width: 28px; height: 28px; font-size: 13px; border-radius: 8px; }
-  .tabs { padding: 6px 10px 7px; gap: 4px; }
-  .tab { font-size: 11.5px; padding: 5px 3px; line-height: 1.3; }
+  .tabs { padding: 6px 9px 7px; gap: 5px; }
+  .tab { font-size: 11.5px; padding: 6px 11px; line-height: 1.3; }
   main { padding: 12px 13px 32px; }
   .grid-cards { grid-template-columns: minmax(0, 1fr); }
   .price { font-size: 20px; }
@@ -1791,4 +1792,110 @@ html[data-theme="light"] { --buy: #0a8f63; --sell: #d92d4b; --neutral: #7b879b; 
   .strat-trend { padding: 7px 10px; }
   .strat-trend small { flex: 1 1 100%; }
   .strat-badge { display: block; margin: 2px 0 0; width: fit-content; }
+}
+
+/* ---------- 주요 지수 투자의견 요약 (지수 탭) ---------- */
+.io-box { margin: 0 0 14px; border-left: 3px solid var(--line); }
+.io-box.buy { border-left-color: var(--buy); }
+.io-box.sell { border-left-color: var(--sell); }
+.io-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.io-verdict { font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
+.io-box.buy .io-verdict { color: var(--buy); }
+.io-box.sell .io-verdict { color: var(--sell); }
+.io-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.io-chip {
+  font-size: 11.5px; color: var(--text-dim);
+  border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px;
+  background: var(--bg-soft); white-space: nowrap;
+}
+.io-chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+.io-tip { margin: 9px 0 0; font-size: 12.5px; color: var(--text-dim); line-height: 1.62; }
+.io-regions { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.io-region {
+  display: grid; grid-template-columns: 96px auto 1fr; align-items: center; gap: 8px;
+  padding: 7px 9px; background: var(--bg-soft);
+  border: 1px solid var(--line-soft); border-radius: 9px;
+}
+.io-rlabel { font-size: 12px; white-space: nowrap; }
+.io-line { font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+@media (max-width: 680px) {
+  .io-verdict { font-size: 19px; }
+  .io-region { grid-template-columns: auto auto; }
+  .io-line { grid-column: 1 / -1; }
+}
+
+/* ---------- 채권·금리 탭 ---------- */
+.bond-opinion { margin: 0 0 14px; border-left: 3px solid var(--line); }
+.bond-opinion.warn { border-left-color: var(--warn); }
+.bond-opinion.cool { border-left-color: var(--accent); }
+.bond-opinion.good { border-left-color: var(--buy); }
+.bo-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.bo-verdict { font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin-top: 2px; }
+.bond-opinion.warn .bo-verdict { color: var(--warn); }
+.bond-opinion.cool .bo-verdict { color: var(--accent); }
+.bond-opinion.good .bo-verdict { color: var(--buy); }
+.bond-stance {
+  font-size: 11.5px; font-weight: 700; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--text-dim); background: var(--bg-soft); white-space: nowrap;
+}
+.bond-stance.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.bond-stance.cool { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.bond-stance.good { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 45%, transparent); background: color-mix(in srgb, var(--buy) 12%, transparent); }
+.bond-lines { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 7px; }
+.bond-lines li { display: grid; grid-template-columns: 82px 1fr; gap: 8px; font-size: 12.5px; line-height: 1.62; color: var(--text-dim); }
+.bond-lines b { font-size: 12px; color: var(--text); }
+
+.bond-rates { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); margin: 0 0 14px; }
+.bond-rate {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 10px 12px; box-shadow: var(--shadow);
+}
+.br-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
+.br-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-tenor { color: var(--text-faint); font-size: 10.5px; flex: 0 0 auto; }
+.br-value { margin-top: 2px; font-variant-numeric: tabular-nums; }
+.br-value b { font-size: 21px; font-weight: 800; }
+.br-value small { font-size: 11px; color: var(--text-faint); margin-left: 2px; }
+.br-chg { font-size: 11.5px; font-weight: 700; }
+.br-chg.up { color: var(--up); }
+.br-chg.down { color: var(--down); }
+.br-chg.flat { color: var(--text-faint); }
+.br-off { margin-top: 3px; font-size: 10.5px; color: var(--text-faint); }
+
+.bond-spread-card, .bond-curve-card, .bond-etf-card { margin: 0 0 14px; }
+.bond-spreads { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+.bond-spread { background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 10px 12px; }
+.bs-name { font-size: 11.5px; color: var(--text-dim); line-height: 1.45; }
+.bs-value { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.bs-value small { font-size: 11px; margin-left: 2px; color: var(--text-faint); font-weight: 600; }
+.bs-value.up { color: var(--up); }
+.bs-value.down { color: var(--down); }
+.bs-value.flat { color: var(--text-dim); }
+.bs-note { margin: 5px 0 0; font-size: 11.5px; color: var(--text-faint); line-height: 1.55; word-break: keep-all; }
+
+.curve-wrap { margin: 4px 0 6px; }
+.yield-curve { display: block; width: 100%; max-width: 520px; height: auto; margin: 0 auto; }
+.yc-axis { font-size: 9.5px; fill: var(--text-faint); }
+.yc-val { font-size: 11px; font-weight: 700; fill: var(--text); }
+
+.bond-others { margin: 0 0 14px; }
+.bond-others > summary {
+  font-size: 12px; color: var(--text-dim); cursor: pointer; padding: 6px 0; list-style: none;
+}
+.bond-others > summary::-webkit-details-marker { display: none; }
+.bond-others > summary::before { content: '▸ '; }
+.bond-others[open] > summary::before { content: '▾ '; }
+
+.bond-etf-card .table-wrap { border: 0; background: transparent; border-radius: 0; }
+.bond-etf-table th { cursor: default; }
+.bond-etf-table td, .bond-etf-table th { padding: 7px 9px; }
+.bond-etf-table .name-cell { max-width: 260px; }
+.bond-etf-row { cursor: pointer; }
+.bond-etf-row td.go { color: var(--accent); font-weight: 700; }
+
+@media (max-width: 560px) {
+  .bo-verdict { font-size: 19px; }
+  .bond-lines li { grid-template-columns: 1fr; gap: 1px; }
+  .bond-rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .br-value b { font-size: 19px; }
 }

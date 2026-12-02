@@ -322,8 +322,9 @@
     initTheme();
     bindTabs();
     syncTopbarHeight();
+    centerActiveTab(false);
     if (typeof window !== 'undefined' && window.addEventListener) {
-      window.addEventListener('resize', function () { syncTopbarHeight(); applyMetaLine(); });
+      window.addEventListener('resize', function () { syncTopbarHeight(); applyMetaLine(); centerActiveTab(false); });
     }
     STATE.favs = loadFavs();
     STATE.portfolio = loadPortfolio();
@@ -337,7 +338,7 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'supply', 'liquidity', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'];
+  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'];
 
   function histObj() { return (typeof history !== 'undefined') ? history : null; }
 
@@ -454,7 +455,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -485,6 +486,21 @@
     });
   }
 
+  /* 탭 바가 좁아 가로로 넘칠 때(모바일) 활성 탭이 가운데 오도록 스크롤한다. */
+  function centerActiveTab(smooth) {
+    var bar = $('.tabs');
+    if (!bar || typeof bar.scrollWidth !== 'number') return;
+    if (bar.scrollWidth <= bar.clientWidth + 2) return;
+    var btn = null;
+    $$('.tab').forEach(function (b) { if (!btn && b.getAttribute('data-tab') === STATE.tab) btn = b; });
+    if (!btn || typeof btn.offsetLeft !== 'number' || typeof btn.offsetWidth !== 'number') return;
+    var left = btn.offsetLeft - (bar.clientWidth - btn.offsetWidth) / 2;
+    if (!isFinite(left)) return;
+    left = Math.max(0, Math.min(left, bar.scrollWidth - bar.clientWidth));
+    if (bar.scrollTo) { try { bar.scrollTo({ left: left, behavior: smooth ? 'smooth' : 'auto' }); } catch (e) { bar.scrollLeft = left; } }
+    else bar.scrollLeft = left;
+  }
+
   function switchTab(tab) {
     var prev = STATE.tab;
     STATE.tab = tab;
@@ -493,16 +509,18 @@
       b.classList.toggle('is-active', on);
       if (b.setAttribute) b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    ['indices', 'supply', 'liquidity', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper'].forEach(function (t) {
+    TAB_LIST.forEach(function (t) {
       var p = $('#panel-' + t);
       if (p) p.hidden = (t !== tab);
     });
     if (tab === 'rising' && STATE.data) renderRising();
+    if (tab === 'bonds' && STATE.data) renderBonds();
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
     if (tab === 'company') { loadKrx(); renderCompany(); }
     fitCharts();
+    centerActiveTab();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (tab !== prev) pushHistory();
   }
@@ -562,6 +580,7 @@
     renderIndices();
     renderSupply();
     renderLiquidity();
+    renderBonds();
     renderScreener();
     renderRising();
     if (STATE.tab === 'chart') renderChartTab();
@@ -863,11 +882,107 @@
       '</div>';
   }
 
+  /* ---- 지수 탭: 주요 지수 투자의견 요약 (지역 필터 칩 위) ----
+     지수 카드가 보여 주는 MA20·MA200·RSI·기술적 신호를 그룹별로 묶어
+     "지금 지수를 어떻게 대할지" 한 장으로 정리한다. 오늘 등락률(위쪽 시황 카드)과는
+     성격이 달라 제목에도 근거를 적어 둔다. */
+  function indexOpinionHtml(d) {
+    var idx = (d || {}).indices || [];
+    if (!idx.length) return '';
+    var num = function (v) { return (typeof v === 'number' && isFinite(v)) ? v : null; };
+    var ma200 = function (x) { return num((x.ma_position_pct || {}).ma200); };
+    var ma20 = function (x) { return num((x.ma_position_pct || {}).ma20); };
+    var sigNorm = function (x) {
+      var s = x.signal || {};
+      if (num(s.score) !== null) return Math.max(-1, Math.min(1, s.score / 4));
+      if (num(s.grade) !== null) return (s.grade - 3) / 2;
+      return 0;
+    };
+    var stats = function (list) {
+      var n = list.length || 1;
+      var sigAvg = list.reduce(function (a, x) { return a + sigNorm(x); }, 0) / n;
+      var above = list.filter(function (x) { var v = ma200(x); return v !== null && v > 0; }).length;
+      var rs = list.filter(function (x) { return num(x.rsi14) !== null; });
+      var rsi = rs.length ? rs.reduce(function (a, x) { return a + x.rsi14; }, 0) / rs.length : null;
+      var up = list.filter(function (x) { return num(x.change_pct) !== null && x.change_pct > 0; }).length;
+      var buy = list.filter(function (x) { return ((x.signal || {}).grade || 3) >= 4; }).length;
+      var sell = list.filter(function (x) { var g = (x.signal || {}).grade; return g === 1 || g === 2; }).length;
+      var score = 0.5 * sigAvg + 0.3 * ((above / n) * 2 - 1) +
+        0.2 * (rsi === null ? 0 : Math.max(-1, Math.min(1, (rsi - 50) / 20)));
+      return { n: list.length, sigAvg: sigAvg, above: above, rsi: rsi, up: up,
+               buy: buy, sell: sell, score: score };
+    };
+    var level = function (score) {
+      if (score >= 0.5) return { kind: 'buy', short: '강세', text: '강세 · 비중 확대', act: '눌리면 분할 매수' };
+      if (score >= 0.18) return { kind: 'buy', short: '매수 우위', text: '매수 우위 · 분할 매수', act: '눌릴 때 나눠 담기' };
+      if (score > -0.18) return { kind: 'neutral', short: '중립', text: '중립 · 분할 접근', act: '방향 확인 뒤 소량 분할' };
+      if (score > -0.5) return { kind: 'sell', short: '약세 우위', text: '약세 우위 · 비중 축소', act: '비중 줄이고 반등은 차익 실현' };
+      return { kind: 'sell', short: '위험', text: '위험 · 현금 확보', act: '신규 매수 멈추고 손절선 점검' };
+    };
+    var TIPS = {
+      buy: '장기 추세(MA200)가 살아 있어 눌림은 기회입니다. 다만 RSI가 70을 넘는 과열 구간이면 한 번에 담지 말고 나눠 담으세요.',
+      neutral: '방향이 아직 정해지지 않았습니다. 지수는 소량씩 분할하고, 종목은 실적·수급이 받쳐 주는 것만 고르세요.',
+      sell: '지수가 장기 추세선(MA200) 아래에 머물러 반등이 제한적입니다. 비중을 줄이고 현금 비중을 높이며 손절선을 다시 정하세요.'
+    };
+
+    var all = stats(idx);
+    var lv = level(all.score);
+    var groups = [
+      { label: '🇰🇷 국내', markets: ['KR'], names: ['KOSPI', 'KOSDAQ'], fallback: '코스피·코스닥' },
+      { label: '🇺🇸 미국', markets: ['US'], names: ['NASDAQ', 'SP500', 'NDX', 'SOX'], fallback: '미국 4개 지수' },
+      { label: '🌏 아시아·유럽', markets: ['JP', 'CN', 'HK', 'EU', 'IN'], names: ['N225', 'SSEC', 'HSI', 'STOXX50E', 'NIFTY'], fallback: '아시아·유럽 5개 지수' }
+    ];
+    var byKey = {};
+    idx.forEach(function (x) { byKey[x.key] = x; });
+
+    var rows = groups.map(function (g) {
+      var list = idx.filter(function (x) { return g.markets.indexOf(x.market) >= 0; });
+      if (!list.length) return '';
+      var st = stats(list);
+      var gl = level(st.score);
+      var where = st.above === st.n ? '전부 MA200 위'
+        : (st.above === 0 ? '전부 MA200 아래' : 'MA200 위 ' + st.above + '/' + st.n);
+      var rsiTxt = st.rsi === null ? '' : ' · RSI ' + fmt(st.rsi, 1);
+      var main = g.names.filter(function (k) { return byKey[k]; }).slice(0, 3)
+        .map(function (k) { return byKey[k].name; }).join('·') || g.fallback;
+      return '<li class="io-region">' +
+        '<b class="io-rlabel">' + g.label + '</b>' +
+        triPill(gl.kind, gl.short, 'sm') +
+        '<span class="io-line">' + main + ' ' + where + rsiTxt +
+        (st.sell ? ' · 매도 신호 ' + st.sell + '개' : '') +
+        ' → ' + gl.act + '</span>' +
+        '</li>';
+    }).join('');
+
+    return '<div class="card io-box ' + lv.kind + '">' +
+      '<div class="io-head">' +
+      '<div><div class="vh-kicker">📊 주요 지수 투자의견 요약' +
+      '<span>MA200·RSI·기술적 신호 기준 · 오늘 등락과 별개 · 기준 ' + fmtBizDate(((d || {}).meta || {}).data_date || '') + '</span></div>' +
+      '<div class="io-verdict">' + lv.text + '</div></div>' +
+      triPill(lv.kind, lv.text, 'lg') +
+      '</div>' +
+      '<div class="io-chips">' +
+      '<span class="io-chip">오늘 <b>' + all.up + '</b>/' + all.n + ' 상승</span>' +
+      '<span class="io-chip">MA200 위 <b>' + all.above + '</b> · 아래 <b>' + (all.n - all.above) + '</b></span>' +
+      '<span class="io-chip">매수 신호 <b>' + all.buy + '</b></span>' +
+      '<span class="io-chip">매도 신호 <b>' + all.sell + '</b></span>' +
+      (all.rsi === null ? '' : '<span class="io-chip">평균 RSI <b>' + fmt(all.rsi, 1) + '</b></span>') +
+      '</div>' +
+      '<p class="io-tip">' + TIPS[lv.kind] + '</p>' +
+      '<ul class="io-regions">' + rows + '</ul>' +
+      foldNote('계산 기준', '지수 판정은 <b>이동평균선(MA200·MA20)·RSI·기술적 신호 점수</b>를 함께 본 값입니다. ' +
+        '등락률(오늘 하루)만으로 판단하지 않으므로 위쪽 <b>오늘의 시황</b>과 방향이 다를 수 있습니다. ' +
+        '기준일·수집 시각이 지수마다 다를 수 있고, 투자 판단의 책임은 본인에게 있습니다.') +
+      '</div>';
+  }
+
   function renderIndices() {
     var d = STATE.data, list = d.indices || [];
     renderMarketStrip();
     var mo = $('#marketOpinion');
     if (mo) mo.innerHTML = marketOpinionHtml(d);
+    var io = $('#indexOpinion');
+    if (io) io.innerHTML = indexOpinionHtml(d);
     var cal = $('#marketCalendar');
     if (cal) cal.innerHTML = calendarCardHtml();
     var regions = (d.meta && d.meta.regions) || [];
@@ -932,6 +1047,275 @@
       };
       el.addEventListener('click', go);
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    });
+  }
+
+  /* ---------------------------------------------------------------- 채권·금리 탭 */
+  function bondByKey(k) {
+    var list = (((STATE.data || {}).bonds || {}).items) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === k) return list[i];
+    return null;
+  }
+  function bondSpreadByKey(k) {
+    var list = (((STATE.data || {}).bonds || {}).spreads) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === k) return list[i];
+    return null;
+  }
+  function bondVal(x) { return (x && typeof x.value === 'number' && isFinite(x.value)) ? x.value : null; }
+  function bpTxt(bp, d) {
+    if (bp === null || bp === undefined || !isFinite(bp)) return '—';
+    return (bp > 0 ? '+' : '') + fmt(bp, d === undefined ? 1 : d) + 'bp';
+  }
+
+  /* 듀레이션(만기) 관점의 한 줄 의견 — 금리 수준·곡선 모양만으로 판단한다. */
+  function bondStance() {
+    var us2 = bondVal(bondByKey('US2Y')), us10 = bondVal(bondByKey('US10Y'));
+    var us30 = bondVal(bondByKey('US30Y')), kr10 = bondVal(bondByKey('KR10Y'));
+    var slope = (us10 !== null && us2 !== null) ? us10 - us2 : null;
+    var longSpread = (us30 !== null && us10 !== null) ? us30 - us10 : null;
+    var krUs = (kr10 !== null && us10 !== null) ? kr10 - us10 : null;
+    var kind, text, dur;
+    if (slope !== null && slope < -0.05) {
+      kind = 'cool'; text = '경기둔화 신호 · 장기채 분할 매수';
+      dur = '장단기 금리가 역전된 구간입니다. 경기가 둔화되면 금리가 내려 장기채 가격이 오르므로, 중·장기채를 나눠 담는 쪽이 유리합니다(단, 역전이 오래가면 경기 침체 신호로도 봅니다).';
+    } else if ((us10 !== null && us10 >= 4.5) || (us30 !== null && us30 >= 5.2)) {
+      kind = 'warn'; text = '장기금리 부담 · 단기채 우위';
+      dur = '미국 10년 금리가 높은 수준입니다. 금리가 조금만 더 오르면 장기채 가격이 크게 흔들리므로 1~3년 단기채·CD·KOFR형으로 만기를 짧게 가져가는 편이 안전합니다.';
+    } else if (us10 !== null && us10 <= 3.6) {
+      kind = 'good'; text = '금리 하락 여지 · 중·장기채 유리';
+      dur = '금리가 낮은 구간이라 금리가 더 내려갈 때 장기채의 자본차익이 커집니다. 다만 이미 많이 올랐다면 분할로 담으세요.';
+    } else {
+      kind = 'neutral'; text = '금리 중립 · 만기 짧게';
+      dur = '금리가 중간 수준이라 방향 베팅보다 3~5년 중기채 중심의 만기 관리가 무난합니다.';
+    }
+    return { us2: us2, us10: us10, us30: us30, kr10: kr10, slope: slope,
+             longSpread: longSpread, krUs: krUs, kind: kind, text: text, dur: dur };
+  }
+
+  function bondOpinionHtml() {
+    var d = STATE.data || {};
+    var b = d.bonds || {};
+    if (!(b.items || []).length) return '';
+    var st = bondStance();
+    var us10 = bondByKey('US10Y'), kr10 = bondByKey('KR10Y'), us2 = bondByKey('US2Y'), us30 = bondByKey('US30Y');
+    var bp10 = us10 ? us10.bp : null;
+    var sp102 = bondSpreadByKey('US_10Y_2Y');
+    var spKrUs = bondSpreadByKey('KR_US_10Y');
+    var curve = st.slope === null ? '' : (st.slope > 0.05 ? '정상(우상향)' : (st.slope < -0.05 ? '역전(우하향)' : '평탄화'));
+
+    var line1 = '<b>듀레이션</b><span>미 10년 ' + fmt(st.us10, 2) + '% · ' + '국고 10년 ' + fmt(st.kr10, 2) + '%' +
+      (st.slope === null ? '' : ' · 10Y-2Y ' + (st.slope > 0 ? '+' : '') + fmt(st.slope, 2) + '%p(' + curve + ')') +
+      ' — ' + st.dur + '</span>';
+    var line2 = '<b>환율·한미차</b><span>' + (st.krUs === null ? '한·미 10년 금리 비교 자료가 없습니다.' :
+      '한미 10년 금리차 ' + (st.krUs > 0 ? '+' : '') + fmt(st.krUs, 2) + '%p — ' + (st.krUs < 0
+        ? '미국 금리가 더 높아 원화 자산에서 빠져나가기 쉬운 환경입니다. 미국채 ETF는 환노출(미국채)과 환해지(H) 상품을 구분하세요.'
+        : '한국 금리가 더 높아 원화 강세·외국인 자금 유입에 우호적인 환경입니다.')) + '</span>';
+    var line3 = '<b>주식시장</b><span>' + (bp10 === null ? '' :
+      '10년 금리 전일 대비 ' + bpTxt(bp10) + ' — ' + (bp10 > 1
+        ? '금리 상승은 성장주(기술·바이오) 밸류에이션에 부담, 은행·보험·배당주에는 우호적입니다. 금리가 빠르게 오르면 지수도 흔들릴 수 있어 추격 매수는 조심하세요.'
+        : bp10 < -1
+          ? '금리 하락은 성장주·리츠에 우호적입니다. 다만 경기 둔화 때문이라면 지수 전체는 약할 수 있습니다.'
+          : '금리 변화가 작아 주식시장에 미치는 영향도 제한적입니다. 종목별 실적·수급을 더 중시하세요.')) + '</span>';
+
+    return '<div class="card bond-opinion ' + st.kind + '">' +
+      '<div class="bo-head">' +
+      '<div><div class="vh-kicker">🏦 채권·금리 투자의견 요약' +
+      '<span>금리 수준·곡선 모양 기준 · 기준 ' + fmtBizDate((d.meta || {}).data_date || '') + '</span></div>' +
+      '<div class="bo-verdict">' + st.text + '</div></div>' +
+      '<span class="bond-stance ' + st.kind + '">' + st.text + '</span>' +
+      '</div>' +
+      '<div class="io-chips">' +
+      (us10 ? '<span class="io-chip">미 10년 <b>' + fmt(us10.value, 2) + '%</b> ' + bpTxt(us10.bp) + '</span>' : '') +
+      (kr10 ? '<span class="io-chip">국고 10년 <b>' + fmt(kr10.value, 2) + '%</b> ' + bpTxt(kr10.bp) + '</span>' : '') +
+      (sp102 ? '<span class="io-chip">10Y-2Y <b>' + (sp102.value > 0 ? '+' : '') + fmt(sp102.value, 2) + '%p</b></span>' : '') +
+      (spKrUs ? '<span class="io-chip">한미차 <b>' + (spKrUs.value > 0 ? '+' : '') + fmt(spKrUs.value, 2) + '%p</b></span>' : '') +
+      '</div>' +
+      '<ul class="bond-lines"><li>' + line1 + '</li><li>' + line2 + '</li><li>' + line3 + '</li></ul>' +
+      '</div>';
+  }
+
+  /* 미국 국채 만기별 수익률 곡선(2Y → 10Y → 30Y) — 역전/정상화를 한눈에. */
+  function yieldCurveSvg(pts) {
+    if (!pts.length) return '';
+    var W = 360, H = 172, L = 36, R = 14, T = 24, B = 32;
+    var vals = pts.map(function (p) { return p.v; });
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    var pad = Math.max(0.12, (mx - mn) * 0.75);
+    var lo = Math.floor((mn - pad) * 10) / 10, hi = Math.ceil((mx + pad) * 10) / 10;
+    if (hi - lo < 0.4) { hi = lo + 0.4; }
+    var px = function (i) { return pts.length === 1 ? (L + (W - R) / 2) : L + (W - L - R) * i / (pts.length - 1); };
+    var py = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
+    var inverted = vals[vals.length - 1] < vals[0];
+    var col = inverted ? 'var(--warn)' : 'var(--accent)';
+    var grid = '';
+    for (var g = 0; g <= 2; g++) {
+      var gv = lo + (hi - lo) * g / 2, gy = py(gv);
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>' +
+        '<text x="' + (L - 6) + '" y="' + (gy + 3.5).toFixed(1) + '" text-anchor="end" class="yc-axis">' + gv.toFixed(1) + '</text>';
+    }
+    var line = pts.map(function (p, i) { return px(i).toFixed(1) + ',' + py(p.v).toFixed(1); }).join(' ');
+    var dots = pts.map(function (p, i) {
+      var cx = px(i), cy = py(p.v);
+      return '<circle class="curve-dot" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="4" fill="' + col + '"/>' +
+        '<text x="' + cx.toFixed(1) + '" y="' + (cy - 10).toFixed(1) + '" text-anchor="middle" class="yc-val">' + p.v.toFixed(2) + '%</text>' +
+        '<text x="' + cx.toFixed(1) + '" y="' + (H - B + 18) + '" text-anchor="middle" class="yc-axis">' + p.label + '</text>';
+    }).join('');
+    return '<svg class="yield-curve" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="미국 국채 수익률 곡선">' +
+      grid + '<polyline points="' + line + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
+      dots + '</svg>';
+  }
+
+  function bondRateCard(x) {
+    if (!x) return '';
+    var bp = x.bp, dir = bp > 0 ? 'up' : (bp < 0 ? 'down' : 'flat');
+    var off = x.official ? '공식 ' + fmt(x.official.value, 2) + '% · ' + (x.official.asof || '') : '';
+    return '<div class="bond-rate ' + dir + '">' +
+      '<div class="br-top"><span class="br-name">' + x.name + '</span>' +
+      '<span class="br-tenor">' + (x.tenor || '') + '</span></div>' +
+      '<div class="br-value"><b>' + fmt(x.value, 3) + '</b><small>%</small></div>' +
+      '<div class="br-chg ' + dir + '">' + arrow(bp) + ' ' + fmt(Math.abs(bp || 0), 1) + 'bp</div>' +
+      (off ? '<div class="br-off">' + off + '</div>' : '') +
+      '</div>';
+  }
+
+  /* 채권 ETF — 수집된 ETF 목록에서 채권·금리 키워드로 고른다. */
+  function bondEtfRows() {
+    var d = STATE.data || {};
+    var seen = {}, out = [];
+    (d.stocks || []).forEach(function (s) {
+      if (!isEtfAsset(s)) return;
+      if (!/(국채|Treasury|채권|Bond)/i.test(String(s.name || ''))) return;
+      if (seen[s.code]) return;
+      seen[s.code] = 1;
+      out.push({ code: s.code, name: s.name, market: s.market || 'US', price: s.close,
+                 change_pct: s.change_pct, charted: true });
+    });
+    ((d.etf_list || {}).items || []).forEach(function (e) {
+      var code = String(e.code || ''), nm = String(e.name || '');
+      if (!code || seen[code]) return;
+      if (!(e.category === '채권·금리' || /(채권|국고채|회사채|미국채|단기채|종합채|CD금리|KOFR|머니마켓)/.test(nm))) return;
+      seen[code] = 1;
+      out.push({ code: code, name: nm, market: e.market || 'KR', price: e.price,
+                 change_pct: e.change_pct, nav: e.nav, deviation_pct: e.deviation_pct,
+                 aum: e.aum_krw, ret3m: e.return_3m, charted: !!stockByCode(code) });
+    });
+    out.sort(function (a, b) {
+      var ca = a.charted ? 0 : 1, cb = b.charted ? 0 : 1;
+      if (ca !== cb) return ca - cb;
+      return (b.aum || 0) - (a.aum || 0);
+    });
+    return out;
+  }
+
+  /* ETF 행 → 상세 차트가 있으면 차트 탭, 없으면 보유종목 추가 화면으로 연결. */
+  function openEtfLink(code) {
+    if (stockByCode(code)) {
+      STATE.target = { type: 'stock', key: code };
+      switchTab('chart');
+      return;
+    }
+    var e = etfByCode(code);
+    if (e) {
+      STATE.pfCode = code; STATE.pfQuery = e.name || code; STATE.pfEdit = '';
+      STATE.pfMsg = (e.name || code) + ' — 상세 차트가 없는 ETF라 보유종목 평가·타이밍 계산으로 연결했습니다. 평균 매수가와 수량을 넣어 주세요.';
+      switchTab('portfolio');
+      return;
+    }
+    STATE.pfMsg = code + ' 는 아직 시세가 수집되지 않았습니다.';
+    switchTab('portfolio');
+  }
+
+  function renderBonds() {
+    var d = STATE.data || {};
+    var box = $('#bondsBody');
+    if (!box) return;
+    var b = d.bonds || {};
+    var items = b.items || [];
+    if (!items.length) {
+      box.innerHTML = '<div class="skeleton">채권 데이터가 없습니다.</div>';
+      return;
+    }
+    var us2 = bondByKey('US2Y'), us10 = bondByKey('US10Y'), us30 = bondByKey('US30Y'), kr10 = bondByKey('KR10Y');
+    var others = items.filter(function (x) { return ['US2Y', 'US10Y', 'US30Y', 'KR10Y'].indexOf(x.key) < 0; });
+    var pts = [];
+    if (us2) pts.push({ label: '2년', v: us2.value });
+    if (us10) pts.push({ label: '10년', v: us10.value });
+    if (us30) pts.push({ label: '30년', v: us30.value });
+    var st = bondStance();
+    var curveState = st.slope === null ? '—'
+      : (st.slope > 0.05 ? '정상(우상향) — 경기 확장 기대가 유지되는 모습' :
+        (st.slope < -0.05 ? '역전(우하향) — 경기 둔화·금리 인하 기대' : '평탄화 — 방향을 기다리는 구간'));
+
+    var html = bondOpinionHtml();
+
+    html += '<div class="panel-head"><h2>한·미 국채 금리</h2>' +
+      '<p class="hint">전일 대비 bp(0.01%p) 변동 · 카드를 누르면 30년 추이를 봅니다.</p></div>' +
+      '<div class="bond-rates">' + bondRateCard(us2) + bondRateCard(us10) + bondRateCard(us30) + bondRateCard(kr10) + '</div>';
+
+    var spreads = (b.spreads || []);
+    if (spreads.length) {
+      html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드) — 만기·국가 사이의 온도차</div>' +
+        '<div class="bond-spreads">' + spreads.map(function (sp) {
+          var dir = sp.bp > 0 ? 'up' : (sp.bp < 0 ? 'down' : 'flat');
+          return '<div class="bond-spread">' +
+            '<div class="bs-name">' + sp.name + '</div>' +
+            '<div class="bs-value ' + dir + '">' + (sp.value > 0 ? '+' : '') + fmt(sp.value, 3) + '<small>%p</small></div>' +
+            '<p class="bs-note">' + (sp.interpretation || '') + '</p></div>';
+        }).join('') + '</div></div>';
+    }
+
+    if (pts.length >= 2) {
+      html += '<div class="card bond-curve-card">' +
+        '<div class="block-title">📈 미국 국채 수익률 곡선(2년 → 10년 → 30년) <span class="hint" style="font-weight:400">' +
+        curveState + '</span></div>' +
+        '<div class="curve-wrap">' + yieldCurveSvg(pts) + '</div>' +
+        '<p class="hint">곡선이 우상향이면 정상(장기물에 기간 프리미엄), 우하향이면 역전(경기 둔화 신호)입니다. ' +
+        '단기물(2년)은 정책금리 기대, 장기물(10·30년)은 성장·물가·재정 기대를 반영합니다.</p>' +
+        '</div>';
+    }
+
+    if (others.length) {
+      html += '<details class="bond-others"><summary>다른 나라 국채 금리 ' + others.length + '개 보기</summary>' +
+        '<div class="bond-rates">' + others.map(bondRateCard).join('') + '</div></details>';
+    }
+
+    var etfs = bondEtfRows();
+    var rows = etfs.slice(0, 14).map(function (e) {
+      var dir = cls(e.change_pct);
+      var dev = (e.deviation_pct === null || e.deviation_pct === undefined) ? '—' : pct(e.deviation_pct, 2);
+      var aum = e.aum ? fmt(e.aum / 100000000, 0) + '억' : '—';
+      var ret = (e.ret3m === null || e.ret3m === undefined) ? '—' : pct(e.ret3m, 1);
+      return '<tr class="bond-etf-row" data-bond-etf="' + e.code + '" tabindex="0" role="button" title="' + e.name + ' — 누르면 ' +
+        (e.charted ? '차트·시그널' : '보유종목') + '으로 연결">' +
+        '<td class="name-cell"><b>' + e.name + '</b><small>' + e.code + ' · ' + e.market + ' · ' + (e.charted ? '차트 수록' : 'ETF 목록') + '</small></td>' +
+        '<td class="num">' + fmt(e.price, e.price >= 1000 ? 0 : 2) + '</td>' +
+        '<td class="num ' + dir + '">' + pct(e.change_pct, 2) + '</td>' +
+        '<td class="num">' + dev + '</td>' +
+        '<td class="num">' + ret + '</td>' +
+        '<td class="num">' + aum + '</td>' +
+        '<td class="num go">' + (e.charted ? '차트 →' : '보유 →') + '</td>' +
+        '</tr>';
+    }).join('');
+
+    html += '<div class="card bond-etf-card">' +
+      '<div class="block-title">🧾 채권 ETF — 장기채·단기채·종합채 대표 상품 ' +
+      '<span class="hint" style="font-weight:400">수집 ' + etfs.length + '종 중 상위 ' + Math.min(14, etfs.length) + '종 · 누르면 차트/보유와 연결</span></div>' +
+      '<div class="table-wrap"><table class="paper-table bond-etf-table">' +
+      '<thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>NAV괴리</th><th>3개월</th><th>순자산</th><th></th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="7">채권 ETF 목록이 없습니다.</td></tr>') + '</tbody></table></div>' +
+      '<p class="hint">TLT는 미국 20년 이상 장기채, ACE 미국30년국채액티브(H)는 환헤지형입니다. 듀레이션이 길수록 금리 변화에 민감합니다.</p>' +
+      '</div>';
+
+    html += foldNote('데이터 기준·한계', (b.note || '') +
+      ((b.limits || []).length ? '<br>· ' + (b.limits || []).join('<br>· ') : '') +
+      ((b.sources || []).length ? '<br>출처: ' + (b.sources || []).map(function (s) { return s.name + ' — ' + s.use; }).join(' / ') : ''));
+
+    box.innerHTML = html;
+    $$('[data-bond-etf]', box).forEach(function (tr) {
+      var go = function () { openEtfLink(tr.getAttribute('data-bond-etf')); };
+      tr.addEventListener('click', go);
+      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     });
   }
 

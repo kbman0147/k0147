@@ -58,7 +58,7 @@ function elFor(sel) {
 }
 
 // 탭 버튼 9개
-['indices','supply','liquidity','screener','rising','chart','portfolio','company','paper'].forEach(function(t){
+['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -118,6 +118,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfcopy]') attr = 'data-pfcopy';
   else if (sel === '[data-dartopen]') attr = 'data-dartopen';
   else if (sel === '[data-pfexport]') attr = 'data-pfexport';
+  else if (sel === '[data-bond-etf]') attr = 'data-bond-etf';
   else if (sel === '[data-pfimport]') attr = 'data-pfimport';
   else if (sel === '[data-pfapply]') attr = 'data-pfapply';
   else if (sel === '[data-pftcancel]') attr = 'data-pftcancel';
@@ -239,7 +240,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexGrid','#supplyBody','#liquidityBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -255,6 +256,68 @@ out.afterTabs = {
   screener: __els['#screenBody'] ? __els['#screenBody']._html : '',
   rising: __els['#risingBody'] ? __els['#risingBody']._html : ''
 };
+
+// ---- 주요 지수 투자의견 요약(지수 탭) ----
+out.indexOpinion = {};
+try {
+  var ioh = (__els['#indexOpinion'] || {})._html || '';
+  out.indexOpinion.html = ioh;
+  out.indexOpinion.head = ioh.indexOf('주요 지수 투자의견 요약') >= 0;
+  out.indexOpinion.verdict = /class="io-verdict">[^<]{2,}</.test(ioh);
+  out.indexOpinion.badges = (ioh.match(/class="tri /g) || []).length;
+  out.indexOpinion.regions = (ioh.match(/class="io-region"/g) || []).length;
+  out.indexOpinion.kr = ioh.indexOf('국내') >= 0;
+  out.indexOpinion.us = ioh.indexOf('미국') >= 0;
+  out.indexOpinion.world = ioh.indexOf('아시아·유럽') >= 0;
+  out.indexOpinion.chips = (ioh.match(/class="io-chip"/g) || []).length;
+  out.indexOpinion.ma200 = ioh.indexOf('MA200 위') >= 0;
+  out.indexOpinion.act = (ioh.match(/→ /g) || []).length;
+  out.indexOpinion.bad = /\bundefined\b/.test(ioh) || /\bNaN\b/.test(ioh);
+} catch (e) { out.errors.push('indexOpinion: ' + e); }
+
+// ---- 🏦 채권 탭 ----
+out.bonds = {};
+try {
+  var bTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'bonds'; })[0];
+  if (bTab && bTab._h && bTab._h.click) bTab._h.click();
+  var bh = function(){ return (__els['#bondsBody'] || {})._html || ''; };
+  out.bonds.hash = (history.state ? history.state.tab : null);
+  out.bonds.html = bh();
+  var bHtml = bh();
+  var linesHtml = (bHtml.split('class="bond-lines"')[1] || '').split('</ul>')[0];
+  out.bonds.opinion = bHtml.indexOf('채권·금리 투자의견 요약') >= 0;
+  out.bonds.lines = (linesHtml.match(/<li>/g) || []).length;
+  out.bonds.lineDuration = linesHtml.indexOf('듀레이션') >= 0;
+  out.bonds.lineFx = linesHtml.indexOf('환율') >= 0;
+  out.bonds.lineEquity = linesHtml.indexOf('주식시장') >= 0;
+  out.bonds.stance = /class="bond-stance (warn|cool|good|neutral)"/.test(bHtml);
+  out.bonds.rateCards = (bHtml.match(/class="bond-rate /g) || []).length;
+  out.bonds.kr10 = bHtml.indexOf('국고채 10년') >= 0 || bHtml.indexOf('국고 10년') >= 0;
+  out.bonds.us2 = bHtml.indexOf('미 국채 2년') >= 0;
+  out.bonds.us10 = bHtml.indexOf('미 국채 10년') >= 0;
+  out.bonds.us30 = bHtml.indexOf('미 국채 30년') >= 0;
+  out.bonds.bp = (bHtml.match(/class="br-chg (up|down|flat)"/g) || []).length;
+  out.bonds.spreads = (bHtml.match(/class="bond-spread"/g) || []).length;
+  out.bonds.spread102 = bHtml.indexOf('장단기 금리차') >= 0;
+  out.bonds.krUs = bHtml.indexOf('한미 금리차') >= 0;
+  out.bonds.curve = bHtml.indexOf('class="yield-curve"') >= 0 && (bHtml.match(/curve-dot/g) || []).length >= 3;
+  out.bonds.curveTenors = bHtml.indexOf('>2년<') >= 0 && bHtml.indexOf('>10년<') >= 0 && bHtml.indexOf('>30년<') >= 0;
+  out.bonds.etfRows = (bHtml.match(/bond-etf-row/g) || []).length;
+  out.bonds.tlt = bHtml.indexOf('TLT') >= 0;
+  out.bonds.etfTable = bHtml.indexOf('bond-etf-table') >= 0;
+  out.bonds.bad = /\bundefined\b/.test(bHtml) || /\bNaN\b/.test(bHtml);
+  // ETF 행 클릭 → 차트 또는 보유종목 탭으로 연결
+  var bondLinks = fresh('[data-bond-etf]', '#bondsBody');
+  out.bonds.linkCount = bondLinks.length;
+  if (bondLinks.length && bondLinks[0]._h && bondLinks[0]._h.click) {
+    out.bonds.clickCode = bondLinks[0].getAttribute('data-bond-etf');
+    try { bondLinks[0]._h.click(); } catch(e) { out.errors.push('bond etf click: ' + e); }
+    out.bonds.afterClick = (history.state ? history.state.tab : null);
+  }
+  // 지수 탭으로 되돌린다
+  var backIdx = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'indices'; })[0];
+  if (backIdx && backIdx._h && backIdx._h.click) backIdx._h.click();
+} catch (e) { out.errors.push('bonds: ' + e); }
 
 // ---- 🔥 매집 세력 포착: 조건 1/2 전환 · 시장 필터 · 참고 분리 · 종목 이동 ----
 out.rise = {};
@@ -1699,7 +1762,9 @@ fetch = function(){ return {
         ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
         ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
             and 'id="panel-rising"' in INDEX_HTML
-            and INDEX_HTML.count("🔥 매집 세력 포착") >= 2),
+            and '>🔥 매집 포착<' in INDEX_HTML          # 탭이 10개라 탭 이름은 짧게
+            and 'aria-label="매집 세력 포착"' in INDEX_HTML
+            and "🔥 매집 세력 포착" in INDEX_HTML),      # 화면 제목은 전체 이름
         ("매집 세력 기준 30영업일·직전 3개월", vs_rule.get("recent_days") == 30 and vs_rule.get("base_days") == 60),
         ("매집 세력 주가 조건 < +3%", all(
             (s.get("volume_surge") or {}).get("price_change_recent_pct") < 3.0
@@ -1791,6 +1856,37 @@ fetch = function(){ return {
     ]
 
 
+    # ---- 주요 지수 투자의견 요약 · 🏦 채권 탭 ----
+    iop = res.get("indexOpinion") or {}
+    bd = res.get("bonds") or {}
+    checks += [
+        ("주요 지수 투자의견 요약 박스", bool(iop.get("head")) and bool(iop.get("verdict"))),
+        ("지수 의견 배지(종합 + 지역별)", (iop.get("badges") or 0) >= 4),
+        ("지수 의견 국내·미국·아시아 3줄", (iop.get("regions") or 0) == 3 and bool(iop.get("kr"))
+            and bool(iop.get("us")) and bool(iop.get("world"))),
+        ("지수 의견 근거 칩(MA200·신호 분포)", (iop.get("chips") or 0) >= 4 and bool(iop.get("ma200"))),
+        ("지수 의견 지역별 실행 문장", (iop.get("act") or 0) >= 3),
+        ("지수 의견 undefined/NaN 없음", not iop.get("bad")),
+        ("지역 필터 칩보다 위에 지수 의견", INDEX_HTML.find('id="indexOpinion"') >= 0
+            and INDEX_HTML.find('id="indexOpinion"') < INDEX_HTML.find('id="indexRegions"')),
+        ("🏦 채권 탭 버튼·패널", 'data-tab="bonds"' in INDEX_HTML and 'id="panel-bonds"' in INDEX_HTML
+            and 'id="bondsBody"' in INDEX_HTML),
+        ("채권 탭 전환·렌더", bd.get("hash") == "bonds" and bool(bd.get("opinion"))),
+        ("채권 투자의견 3줄(듀레이션·환율·주식)", (bd.get("lines") or 0) == 3
+            and bool(bd.get("lineDuration")) and bool(bd.get("lineFx")) and bool(bd.get("lineEquity"))),
+        ("채권 투자의견 배지", bool(bd.get("stance"))),
+        ("한·미 국채 금리 카드 4개 이상", (bd.get("rateCards") or 0) >= 4
+            and bool(bd.get("kr10")) and bool(bd.get("us2")) and bool(bd.get("us10")) and bool(bd.get("us30"))),
+        ("전일 대비 bp 표시", (bd.get("bp") or 0) >= 4),
+        ("금리차 카드(10Y-2Y·한미차)", (bd.get("spreads") or 0) >= 2
+            and bool(bd.get("spread102")) and bool(bd.get("krUs"))),
+        ("미국 수익률 곡선 SVG(2·10·30년)", bool(bd.get("curve")) and bool(bd.get("curveTenors"))),
+        ("채권 ETF 표·TLT", bool(bd.get("etfTable")) and (bd.get("etfRows") or 0) >= 5 and bool(bd.get("tlt"))),
+        ("채권 ETF 클릭 연결(차트/보유)", (bd.get("linkCount") or 0) >= 5
+            and bd.get("afterClick") in ("chart", "portfolio")),
+        ("채권 탭 undefined/NaN 없음", not bd.get("bad")),
+    ]
+
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -1844,6 +1940,14 @@ fetch = function(){ return {
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
+
+    print("\n== 주요 지수 투자의견 요약 · 채권 탭 ==")
+    _iop = dict(res.get("indexOpinion") or {})
+    _iop.pop("html", None)
+    print("  indexOpinion: " + json.dumps(_iop, ensure_ascii=False))
+    _bd = dict(res.get("bonds") or {})
+    _bd.pop("html", None)
+    print("  bonds: " + json.dumps(_bd, ensure_ascii=False))
 
     print("\n== 🔥 매집 세력 포착 ==")
     rv = dict(res.get("rise") or {})

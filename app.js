@@ -52,6 +52,10 @@
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
     krrPeriod: 'daily',      // 그 시계열의 집계 주기(일·주·월·분기·연)
+    mx: null,                // 국고채금리·물가·유가·시총 시계열(data/macro_series.json, 지연 로드)
+    mxLoading: false,
+    mxPeriod: 'monthly',     // 그 시계열의 집계 단위(일·주·월·연)
+    mxOff: {},               // 범례에서 꺼 둔 지표
     sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
@@ -1918,6 +1922,9 @@
       '<p class="hint">전일 대비 bp(0.01%p) 변동 · 카드를 누르면 30년 추이를 봅니다.</p></div>' +
       '<div class="bond-rates">' + bondRateCard(us2) + bondRateCard(us10) + bondRateCard(us30) + bondRateCard(kr10) + '</div>';
 
+    // 국고채금리·물가·유가·시총 장기 시계열 — 시계열이 도착하면 그 카드만 다시 그린다.
+    html += '<div id="mxHost">' + mxCardHtml() + '</div>';
+
     var spreads = (b.spreads || []);
     if (spreads.length) {
       html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드) — 만기·국가 사이의 온도차</div>' +
@@ -1977,6 +1984,7 @@
       ((b.sources || []).length ? '<br>출처: ' + (b.sources || []).map(function (s) { return s.name + ' — ' + s.use; }).join(' / ') : ''));
 
     box.innerHTML = html;
+    mxLoad();
     $$('[data-bond-etf]', box).forEach(function (tr) {
       var go = function () { openEtfLink(tr.getAttribute('data-bond-etf')); };
       tr.addEventListener('click', go);
@@ -3060,6 +3068,453 @@
       dotA.setAttribute('opacity', '0');
       dotB.setAttribute('opacity', '0');
       if (tip) tip.hidden = true;
+    }
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  /* ================================================================ 국채금리·물가·유가·시총 장기 시계열
+     채권 탭 — 네 변수를 한 그래프에 겹쳐 본다.
+       · 왼쪽 % 축 : 국고채 10년 금리(%) + 소비자물가 상승률(%)
+       · 오른쪽 축 : 국내 시가총액(조원, 영역) · WTI 유가($/배럴, 선)
+     · 자료: data/macro_series.json (2002-05~월별 / 최근 3년 일별)
+     · 일·주·월·연 네 단위로 묶어 본다. 물가는 월 1회 발표 지표라 일·주에서는 직전 발표치를 유지한다. */
+
+  var MX_PERIODS = [
+    { id: 'daily', label: '일', desc: '거래일 값' },
+    { id: 'weekly', label: '주', desc: '그 주 마지막 거래일' },
+    { id: 'monthly', label: '월', desc: '금리·물가·유가 월평균 · 시총 월 마지막 거래일' },
+    { id: 'yearly', label: '연', desc: '금리·물가·유가 연평균 · 시총 연말' }
+  ];
+  var MX_LIMIT = { daily: 260, weekly: 156, monthly: 9999, yearly: 9999 };
+  var MX_TABLE = { daily: 30, weekly: 26, monthly: 36, yearly: 9999 };
+  var MX_DEFS = [
+    { k: 'yield10', name: '국고채 10년', short: '금리', unit: '%', axis: 'pct', digits: 2 },
+    { k: 'cpi_yoy', name: '소비자물가', short: '물가', unit: '%', axis: 'pct', digits: 2 },
+    { k: 'wti', name: 'WTI 유가', short: '유가', unit: '$', axis: 'wti', digits: 2 },
+    { k: 'mcap', name: '국내 시가총액', short: '시총', unit: '조', axis: 'mcap', digits: 0 }
+  ];
+
+  function mxDef(k) {
+    for (var i = 0; i < MX_DEFS.length; i++) if (MX_DEFS[i].k === k) return MX_DEFS[i];
+    return MX_DEFS[0];
+  }
+
+  function mxPeriodMeta(id) {
+    for (var i = 0; i < MX_PERIODS.length; i++) if (MX_PERIODS[i].id === id) return MX_PERIODS[i];
+    return MX_PERIODS[2];
+  }
+
+  function mxNum(v, d) { return (v === null || v === undefined) ? '—' : fmt(v, d); }
+
+  /* 기간별 행 만들기 — 모든 행은 {d:'YYYYMMDD', y, c, w, m} (없는 값은 null). */
+  function mxRows(period) {
+    var M = STATE.mx || {};
+    var out = [], i, r;
+    if (period === 'daily' || period === 'weekly') {
+      var d = M.daily || {}, dates = d.dates || [];
+      for (i = 0; i < dates.length; i++) {
+        r = { d: String(dates[i]).replace(/-/g, ''), y: d.yield10[i], c: d.cpi_yoy[i], w: d.wti[i], m: d.mcap[i] };
+        if (r.y === null && r.c === null && r.w === null && r.m === null) continue;
+        out.push(r);
+      }
+      if (period === 'weekly') {
+        var wout = [], lastKey = null;
+        for (i = 0; i < out.length; i++) {
+          var k = krrKey(out[i].d, 'weekly');
+          if (k === lastKey) wout[wout.length - 1] = out[i];
+          else { wout.push(out[i]); lastKey = k; }
+        }
+        out = wout;
+      }
+      return out;
+    }
+    var s = M.series || {};
+    if (period === 'yearly') {
+      var years = [], by = {};
+      (s.months || []).forEach(function (mo, j) {
+        var y = String(mo).slice(0, 4);
+        var row = { d: y + '0101', y: s.yield10[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
+        if (!by[y]) { by[y] = { d: y + '0101', ys: [], cs: [], ws: [], m: null }; years.push(y); }
+        var b = by[y];
+        if (row.y !== null && row.y !== undefined) b.ys.push(row.y);
+        if (row.c !== null && row.c !== undefined) b.cs.push(row.c);
+        if (row.w !== null && row.w !== undefined) b.ws.push(row.w);
+        if (row.m !== null && row.m !== undefined) b.m = row.m;      // 연말 = 그 해 마지막 달 값
+      });
+      var avg = function (a) { return a.length ? Math.round(a.reduce(function (x, y2) { return x + y2; }, 0) / a.length * 100) / 100 : null; };
+      return years.map(function (y) {
+        var b = by[y];
+        return { d: b.d, y: avg(b.ys), c: avg(b.cs), w: avg(b.ws), m: b.m };
+      });
+    }
+    (s.months || []).forEach(function (mo, j) {
+      r = { d: String(mo).replace(/-/g, '') + '01', y: s.yield10[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
+      if (r.y === null && r.c === null && r.w === null && r.m === null) return;
+      out.push(r);
+    });
+    return out;
+  }
+
+  function mxLabel(d, period, narrow) {
+    if (period === 'yearly') return d.slice(0, 4);
+    if (period === 'monthly') return (narrow ? d.slice(2, 4) : d.slice(0, 4)) + '.' + d.slice(4, 6);
+    return (narrow ? d.slice(2, 4) : d.slice(0, 4)) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
+  }
+
+  function mxChartW() {
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w <= 640 ? 400 : 780;
+  }
+
+  function mxOn(k) { return !(STATE.mxOff && STATE.mxOff[k]); }
+
+  function mxRange(vals) {
+    var got = vals.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    if (!got.length) return [0, 1];
+    var mn = Math.min.apply(null, got), mx = Math.max.apply(null, got);
+    if (mx - mn < 0.2) { var mid = (mn + mx) / 2; mn = mid - 0.1; mx = mid + 0.1; }
+    var pad = (mx - mn) * 0.1;
+    return [Math.max(0, mn - pad), mx + pad];
+  }
+
+  function mxRange0(vals) {
+    var got = vals.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    var mx = got.length ? Math.max.apply(null, got) : 1;
+    return [0, mx * 1.08];
+  }
+
+  /* 선 하나를 그리는 path — 값이 없는 구간은 끊고 다음 값부터 새로 긋는다. */
+  function mxPath(vals, px, py) {
+    var out = '', pen = false;
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i];
+      if (v === null || v === undefined) { pen = false; continue; }
+      out += (pen ? 'L' : 'M') + px(i).toFixed(1) + ',' + py(v).toFixed(1);
+      pen = true;
+    }
+    return out;
+  }
+
+  function mxAreaPath(vals, px, py, baseY) {
+    var first = -1, last = -1, i;
+    for (i = 0; i < vals.length; i++) if (vals[i] !== null && vals[i] !== undefined) { if (first < 0) first = i; last = i; }
+    if (first < 0) return '';
+    var d = 'M' + px(first).toFixed(1) + ',' + baseY.toFixed(1);
+    for (i = first; i <= last; i++) {
+      var v = vals[i];
+      if (v === null || v === undefined) continue;
+      d += 'L' + px(i).toFixed(1) + ',' + py(v).toFixed(1);
+    }
+    d += 'L' + px(last).toFixed(1) + ',' + baseY.toFixed(1) + 'Z';
+    return d;
+  }
+
+  function mxSvg(rows, period) {
+    if (!rows || rows.length < 2) return '<div class="note">표시할 시계열이 부족합니다.</div>';
+    var W = mxChartW(), H = W <= 640 ? 240 : 280;
+    var narrow = W <= 640;
+    var L = narrow ? 34 : 40, R = narrow ? 62 : 74, T = 14, B = 24;
+    var plotW = W - L - R, plotH = H - T - B;
+    STATE.mxW = W; STATE.mxH = H;
+    var n = rows.length;
+    var px = function (i) { return L + plotW * (n === 1 ? 0.5 : i / (n - 1)); };
+
+    var ys = rows.map(function (r) { return r.y; });
+    var cs = rows.map(function (r) { return r.c; });
+    var ws = rows.map(function (r) { return r.w; });
+    var ms = rows.map(function (r) { return r.m; });
+    var pr = mxRange(ys.concat(cs));
+    var wr = mxRange0(ws);
+    var mr = mxRange0(ms);
+    var pyP = function (v) { return T + plotH * (1 - (v - pr[0]) / (pr[1] - pr[0])); };
+    var pyW = function (v) { return T + plotH * (1 - (v - wr[0]) / (wr[1] - wr[0])); };
+    var pyM = function (v) { return T + plotH * (1 - (v - mr[0]) / (mr[1] - mr[0])); };
+    var baseY = T + plotH;
+
+    // 격자 + 왼쪽 % 축 + 오른쪽 두 축(시총·유가)
+    var grid = '', g, gy, wCol = R - (narrow ? 30 : 38);
+    for (g = 0; g <= 3; g++) {
+      gy = T + plotH * g / 3;
+      var pv = pr[1] - (pr[1] - pr[0]) * g / 3;
+      var mv = mr[1] - (mr[1] - mr[0]) * g / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>' +
+        '<text x="' + (L - 6) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end" class="mx-axis">' + pv.toFixed(1) + '</text>' +
+        '<text x="' + (W - R + 5) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="start" class="mx-axis mcap">' + fmt(mv, 0) + '</text>';
+    }
+    for (g = 0; g <= 2; g++) {
+      var wv = wr[1] - (wr[1] - wr[0]) * g / 2;
+      grid += '<text x="' + (W - R + 5 + wCol) + '" y="' + (T + plotH * g / 2 + 3.4).toFixed(1) +
+        '" text-anchor="start" class="mx-axis wti">' + fmt(wv, 0) + '</text>';
+    }
+
+    // x축 눈금 4~5개
+    var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
+    for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+      return '<text x="' + px(idx).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="' + anchor +
+        '" class="mx-axis">' + mxLabel(rows[idx].d, period, narrow) + '</text>';
+    }).join('');
+
+    var area = mxOn('mcap') ? '<path class="mx-area" d="' + mxAreaPath(ms, px, pyM, baseY) + '"/>' +
+      '<path class="mx-line mcap" d="' + mxPath(ms, px, pyM) + '"/>' : '';
+    var lineY = mxOn('yield10') ? '<path class="mx-line yield" d="' + mxPath(ys, px, pyP) + '"/>' : '';
+    var lineC = mxOn('cpi_yoy') ? '<path class="mx-line cpi" d="' + mxPath(cs, px, pyP) + '"/>' : '';
+    var lineW = mxOn('wti') ? '<path class="mx-line wti" d="' + mxPath(ws, px, pyW) + '"/>' : '';
+
+    // 마지막 값 점
+    var lastI = -1, dots = '';
+    for (var q = n - 1; q >= 0; q--) { if (rows[q].y !== null || rows[q].m !== null) { lastI = q; break; } }
+    if (lastI >= 0) {
+      var lst = rows[lastI];
+      if (mxOn('yield10') && lst.y !== null) dots += '<circle class="mx-last yield" cx="' + px(lastI).toFixed(1) + '" cy="' + pyP(lst.y).toFixed(1) + '" r="3.4"/>';
+      if (mxOn('cpi_yoy') && lst.c !== null) dots += '<circle class="mx-last cpi" cx="' + px(lastI).toFixed(1) + '" cy="' + pyP(lst.c).toFixed(1) + '" r="3.4"/>';
+      if (mxOn('wti') && lst.w !== null) dots += '<circle class="mx-last wti" cx="' + px(lastI).toFixed(1) + '" cy="' + pyW(lst.w).toFixed(1) + '" r="3.4"/>';
+    }
+
+    return '<svg class="mx-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" ' +
+        'aria-label="국고채 10년 금리·소비자물가 상승률·WTI 유가·국내 시가총액 장기 시계열">' +
+      '<defs><linearGradient id="mxAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0%" stop-color="#4f8cff" stop-opacity="0.28"/>' +
+      '<stop offset="100%" stop-color="#4f8cff" stop-opacity="0.02"/></linearGradient></defs>' +
+      grid + area + lineW + lineC + lineY + xlab + dots +
+      '<line class="mx-cross" x1="0" y1="' + T + '" x2="0" y2="' + baseY + '" stroke="var(--text-faint)" ' +
+        'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      '<circle class="mx-hdot yield" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="mx-hdot cpi" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="mx-hdot wti" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<rect class="mx-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  /* 마지막으로 값이 있던 지점 — 물가처럼 최근 달이 아직 비어 있는 계열도 실제 최신치를 보여 준다. */
+  function mxLastVal(rows, key) {
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined) return { v: v, d: rows[i].d, i: i };
+    }
+    return { v: null, d: null, i: -1 };
+  }
+
+  function mxPrevVal(rows, key, before) {
+    for (var i = before - 1; i >= 0; i--) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  }
+
+  function mxKpis(rows, period) {
+    if (!rows.length) return '';
+    var lastRow = rows[rows.length - 1];
+    var word = period === 'daily' ? '전거래일' : (period === 'weekly' ? '전주' : (period === 'monthly' ? '전월' : '전년'));
+    var rY = mxLastVal(rows, 'y'), rC = mxLastVal(rows, 'c');
+    var real = (rY.v !== null && rC.v !== null) ? rY.v - rC.v : null;
+    var cards = MX_DEFS.map(function (def) {
+      var key = def.k === 'yield10' ? 'y' : (def.k === 'cpi_yoy' ? 'c' : (def.k === 'wti' ? 'w' : 'm'));
+      var lv = mxLastVal(rows, key);
+      var pv = lv.i > 0 ? mxPrevVal(rows, key, lv.i) : null;
+      var chg = (pv === null || lv.v === null) ? null : lv.v - pv;
+      var unit = def.k === 'mcap' ? '조원' : (def.k === 'wti' ? '$' : '%');
+      var digits = def.k === 'mcap' ? 0 : 2;
+      var dp = def.k === 'mcap' ? 1 : 2;
+      var stale = (lv.d && lastRow.d && lv.d !== lastRow.d)
+        ? ' · ' + (period === 'monthly' ? Number(lv.d.slice(4, 6)) + '월' : mxLabel(lv.d, period)) + ' 기준' : '';
+      return '<div class="mx-kpi ' + def.k + (mxOn(def.k) ? '' : ' off') + '" data-mxkpi="' + def.k + '">' +
+        '<div class="mx-kpi-top"><i class="mx-dot ' + def.k + '"></i><span>' + def.name + '</span></div>' +
+        '<div class="mx-kpi-val">' + mxNum(lv.v, digits) + '<small>' + unit + '</small>' +
+        (chg === null ? '' : '<em class="' + cls(chg) + '">' + (chg > 0 ? '+' : '') + fmt(chg, dp) +
+          (def.k === 'mcap' ? '조' : (def.k === 'wti' ? '$' : '%p')) + '</em>') + '</div>' +
+        '<div class="mx-kpi-sub">' + word + ' 대비' + stale +
+          (real !== null && def.k === 'cpi_yoy' ? ' · 실질금리 ' + (real > 0 ? '+' : '') + fmt(real, 2) + '%p' : '') +
+        '</div></div>';
+    }).join('');
+    return '<div class="mx-kpis">' + cards + '</div>';
+  }
+
+  function mxTableHtml(rows, period) {
+    var cap = MX_TABLE[period] || 36;
+    var shown = rows.slice(-cap).reverse();
+    var body = shown.map(function (r) {
+      var real = (r.y !== null && r.y !== undefined && r.c !== null && r.c !== undefined) ? r.y - r.c : null;
+      return '<tr>' +
+        '<td class="mx-d">' + mxLabel(r.d, period) + '</td>' +
+        '<td>' + mxNum(r.y, 2) + '</td>' +
+        '<td>' + mxNum(r.c, 2) + '</td>' +
+        '<td class="' + (real === null ? '' : cls(real)) + '"><b>' + (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2)) + '</b></td>' +
+        '<td>' + mxNum(r.w, 2) + '</td>' +
+        '<td>' + mxNum(r.m, 0) + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="table-wrap"><table class="mx-table">' +
+      '<thead><tr><th>기간</th><th>국고채 10년(%)</th><th>물가 상승률(%)</th><th>실질금리(%p)</th>' +
+      '<th>WTI 유가($)</th><th>시가총액(조원)</th></tr></thead>' +
+      '<tbody>' + (body || '<tr><td colspan="6">표시할 값이 없습니다.</td></tr>') + '</tbody></table></div>' +
+      '<div class="hint">최근 ' + shown.length + '개 표시 · 전체 ' + rows.length + '개 (' +
+        (period === 'daily' || period === 'weekly' ? '일·주 단위는 최근 3년' : '2002년 5월부터') + ')</div>';
+  }
+
+  function mxCardHtml() {
+    var M = STATE.mx;
+    if (!M) {
+      return '<div class="card mx-card"><div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
+        '<div class="note">시계열(data/macro_series.json)을 불러오는 중입니다.</div></div>';
+    }
+    var period = STATE.mxPeriod || 'monthly';
+    var meta = mxPeriodMeta(period);
+    var rows = mxRows(period);
+    if (!rows.length) {
+      return '<div class="card mx-card"><div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
+        '<div class="note">시계열을 만들지 못했습니다. (원천: 한국은행 ECOS · FRED · Yahoo CL=F · 한국거래소)</div></div>';
+    }
+    var shown = rows.slice(-(MX_LIMIT[period] || rows.length));
+    var seg = MX_PERIODS.map(function (p) {
+      return '<button class="mx-seg-btn' + (p.id === period ? ' on' : '') + '" role="tab" data-mx="' + p.id +
+        '" aria-selected="' + (p.id === period ? 'true' : 'false') + '" title="' + p.desc + '">' + p.label + '</button>';
+    }).join('');
+    var last = shown[shown.length - 1];
+    var legend = MX_DEFS.map(function (def) {
+      var key = def.k === 'yield10' ? 'y' : (def.k === 'cpi_yoy' ? 'c' : (def.k === 'wti' ? 'w' : 'm'));
+      var lv = mxLastVal(shown, key);
+      var unit = def.k === 'mcap' ? '조' : (def.k === 'wti' ? '$' : '%');
+      return '<button type="button" class="mx-legend-item ' + def.k + (mxOn(def.k) ? '' : ' off') + '" data-mxleg="' + def.k +
+        '" aria-pressed="' + (mxOn(def.k) ? 'true' : 'false') + '" title="눌러서 이 선을 켜고 끕니다">' +
+        '<i class="mx-dot ' + def.k + '"></i><span>' + def.name + '</span> <b>' + mxNum(lv.v, def.k === 'mcap' ? 0 : 2) + unit + '</b></button>';
+    }).join('');
+
+    return '<div class="card mx-card">' +
+      '<div class="mx-head">' +
+      '<div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열' +
+      ' <span class="hint" style="font-weight:400">' + mxLabel(shown[0].d, period) + ' ~ ' +
+      mxLabel(last.d, period) + ' · ' + meta.desc + '</span></div>' +
+      '<div class="mx-seg" role="tablist" aria-label="집계 단위">' + seg + '</div>' +
+      '</div>' +
+      mxKpis(shown, period) +
+      '<div class="mx-chart-wrap">' + mxSvg(shown, period) + '<div class="mx-tip" hidden></div></div>' +
+      '<div class="mx-legend" role="group" aria-label="지표 켜기/끄기">' + legend + '</div>' +
+      '<p class="hint mx-basis">왼쪽 축은 %(국고채 10년·물가), 오른쪽 두 축은 시가총액(조원)과 WTI 유가($/배럴)입니다. ' +
+      '범례를 누르면 그 선을 켜고 끕니다. 물가는 월 1회 발표 지표라 일·주 단위에서는 직전 발표치를 유지합니다.</p>' +
+      mxTableHtml(shown, period) +
+      foldNote('시계열 기준·출처·한계', (M.note || '') +
+        '<p class="mx-basis">' + (M.basis || '') + '</p>' +
+        ((M.limits || []).length ? '<ul>' + M.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
+        ((M.sources || []).length ? '<p>출처: ' + M.sources.map(function (s) { return s.name + ' — ' + s.use; }).join(' / ') + '</p>' : '')) +
+      '</div>';
+  }
+
+  function mxRenderHost() {
+    var host = $('#mxHost');
+    if (!host) return;
+    host.innerHTML = mxCardHtml();
+    bindMx();
+  }
+
+  function mxLoad() {
+    if (!STATE.mx && STATE.data && STATE.data.macro_series) {
+      STATE.mx = STATE.data.macro_series;
+      mxRenderHost();
+      return;
+    }
+    if (STATE.mx || STATE.mxLoading) { if (STATE.mx) mxRenderHost(); return; }
+    STATE.mxLoading = true;
+    fetch('data/macro_series.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { STATE.mx = d || null; STATE.mxLoading = false; mxRenderHost(); })
+      .catch(function () { STATE.mxLoading = false; });
+  }
+
+  /* 단위 전환 · 범례 켜기/끄기 · 크로스헤어 */
+  function bindMx() {
+    var host = $('#mxHost');
+    if (!host) return;
+    var btns = host.querySelectorAll('[data-mx]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.mxPeriod = btn.getAttribute('data-mx');
+          mxRenderHost();
+        });
+      })(btns[i]);
+    }
+    var legs = host.querySelectorAll('[data-mxleg]');
+    for (var j = 0; j < legs.length; j++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var k = btn.getAttribute('data-mxleg');
+          STATE.mxOff = STATE.mxOff || {};
+          var onCount = MX_DEFS.filter(function (d) { return mxOn(d.k); }).length;
+          if (!STATE.mxOff[k] && onCount <= 1) return;      // 마지막 하나는 끄지 않는다
+          STATE.mxOff[k] = !STATE.mxOff[k];
+          mxRenderHost();
+        });
+      })(legs[j]);
+    }
+
+    var svg = host.querySelector('.mx-chart');
+    var tip = host.querySelector('.mx-tip');
+    if (!svg || !tip) return;
+    var period = STATE.mxPeriod || 'monthly';
+    var rows = mxRows(period).slice(-(MX_LIMIT[period] || 1e9));
+    var n = rows.length;
+    if (n < 2) return;
+    var W = STATE.mxW || mxChartW(), H = STATE.mxH || 280;
+    var narrow = W <= 640;
+    var L = narrow ? 34 : 40, R = narrow ? 62 : 74, T = 14, B = 24;
+    var plotW = W - L - R, plotH = H - T - B;
+    var ys = rows.map(function (r) { return r.y; });
+    var cs = rows.map(function (r) { return r.c; });
+    var ws = rows.map(function (r) { return r.w; });
+    var pr = mxRange(ys.concat(cs)), wr = mxRange0(ws);
+    var pyP = function (v) { return T + plotH * (1 - (v - pr[0]) / (pr[1] - pr[0])); };
+    var pyW = function (v) { return T + plotH * (1 - (v - wr[0]) / (wr[1] - wr[0])); };
+    var px = function (idx) { return L + plotW * idx / (n - 1); };
+    var cross = svg.querySelector('.mx-cross');
+    var dotY = svg.querySelector('.mx-hdot.yield');
+    var dotC = svg.querySelector('.mx-hdot.cpi');
+    var dotW = svg.querySelector('.mx-hdot.wti');
+
+    function put(el, idx, val, py) {
+      if (!el) return;
+      if (val === null || val === undefined) { el.setAttribute('opacity', '0'); return; }
+      el.setAttribute('cx', px(idx).toFixed(1));
+      el.setAttribute('cy', py(val).toFixed(1));
+      el.setAttribute('opacity', '1');
+    }
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * W;
+      var idx = Math.round((vx - L) / plotW * (n - 1));
+      idx = Math.max(0, Math.min(n - 1, idx));
+      var r = rows[idx];
+      var x = px(idx).toFixed(1);
+      if (cross) { cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1'); }
+      if (mxOn('yield10')) put(dotY, idx, r.y, pyP); else if (dotY) dotY.setAttribute('opacity', '0');
+      if (mxOn('cpi_yoy')) put(dotC, idx, r.c, pyP); else if (dotC) dotC.setAttribute('opacity', '0');
+      if (mxOn('wti')) put(dotW, idx, r.w, pyW); else if (dotW) dotW.setAttribute('opacity', '0');
+      var real = (r.y !== null && r.y !== undefined && r.c !== null && r.c !== undefined) ? r.y - r.c : null;
+      tip.hidden = false;
+      tip.innerHTML = '<b>' + mxLabel(r.d, period) + '</b>' +
+        '<span class="yield">국고채 10년 <b>' + mxNum(r.y, 2) + '%</b></span>' +
+        '<span class="cpi">물가 상승률 <b>' + mxNum(r.c, 2) + '%</b></span>' +
+        '<span class="dim">실질금리 ' + (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2) + '%p') + '</span>' +
+        '<span class="wti">WTI 유가 <b>' + (r.w === null ? '—' : '$' + fmt(r.w, 2)) + '</b></span>' +
+        '<span class="mcap">시가총액 <b>' + mxNum(r.m, 0) + '조원</b></span>';
+      var left = px(idx) / W * rect.width;
+      left = Math.max(80, Math.min(rect.width - 80, left));
+      tip.style.left = left + 'px';
+    }
+    function leave() {
+      if (cross) cross.setAttribute('opacity', '0');
+      [dotY, dotC, dotW].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
+      tip.hidden = true;
     }
     svg.addEventListener('mousemove', move);
     svg.addEventListener('touchstart', move, { passive: true });

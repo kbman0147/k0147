@@ -23,6 +23,9 @@
 10) Yahoo quoteSummary calendarEvents : 실적 발표일·배당락일·배당 지급일(제공되지 않으면 비움)
 11) NAVER 증권 업종·테마 랭킹 API   : 국내 업종 79개·테마 266개의 등락률·시총·상승/하락 종목수·주도주
                                      (지수·시황 탭의 업종·테마 히트맵 트리맵)
+12) 한국은행 ECOS 817Y002 / FRED    : 국고채(10년) 금리 — 일별(최근 3년, ECOS)·월평균(2000-10~, FRED OECD)
+13) FRED WTISPLC / Yahoo CL=F      : WTI 유가 — 월평균·일봉 (채권 탭 장기 시계열)
+14) ECOS 901Y009                    : 소비자물가지수 총지수 → 전년동월비(%) 계산
 
 원칙
 ----
@@ -6158,6 +6161,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             warn("시총 대비 예탁금·신용잔고 시계열을 갱신하지 못했습니다(기존 파일 유지)")
     except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
         warn(f"시총 대비 유동성 시계열 생성 실패 — {_e}")
+
+    # 장기 거시 시계열(국고채 10년·소비자물가·WTI·시총) — 채권 탭의 일·주·월·연 그래프.
+    # 시총은 위 liquidity_ratio 결과를 그대로 쓰고, 금리·물가·유가는 ECOS·FRED·Yahoo 에서 받는다.
+    macro_path = os.path.join(data_dir, "macro_series.json")
+    try:
+        import macro_series as _macro           # scripts/ 디렉터리(이 파일과 같은 위치)
+        _m = _macro.build(data.get("liquidity_ratio"))
+        if _m and _m.get("count"):
+            with open(macro_path, "w", encoding="utf-8") as f:
+                json.dump(_m, f, ensure_ascii=False, separators=(",", ":"))
+            data["meta"]["counts"]["macro_months"] = _m.get("count")
+            data["meta"]["counts"]["macro_days"] = _m.get("daily_count")
+            data["macro_series"] = _m
+        else:
+            warn("장기 거시 시계열을 만들지 못했습니다(기존 파일 유지)")
+    except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"장기 거시 시계열 생성 실패 — {_e}")
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

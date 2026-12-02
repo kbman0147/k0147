@@ -491,6 +491,38 @@ try {
     try { bondLinks[0]._h.click(); } catch(e) { out.errors.push('bond etf click: ' + e); }
     out.bonds.afterClick = (history.state ? history.state.tab : null);
   }
+  // 국고채금리·물가·유가·시총 장기 시계열(채권 탭) — mxHost 카드 구조
+  out.macro = {};
+  var mx = (__els['#mxHost'] || {})._html || '';
+  out.macro.bytes = mx.length;
+  out.macro.card = mx.indexOf('국고채금리 · 물가 · 유가 · 시가총액 장기 시계열') >= 0;
+  out.macro.segs = (mx.match(/data-mx="(daily|weekly|monthly|yearly)"/g) || []).length;
+  out.macro.defaultOn = mx.indexOf('class="mx-seg-btn on" role="tab" data-mx="monthly"') >= 0;
+  out.macro.kpis = (mx.match(/class="mx-kpi /g) || []).length;
+  out.macro.lines = (mx.match(/class="mx-line /g) || []).length;
+  out.macro.area = mx.indexOf('class="mx-area"') >= 0;
+  out.macro.legend = (mx.match(/data-mxleg=/g) || []).length;
+  out.macro.axisPct = mx.indexOf('class="mx-chart"') >= 0 && (mx.match(/class="mx-axis"/g) || []).length >= 8;
+  out.macro.axisRight = (mx.match(/class="mx-axis mcap"/g) || []).length >= 4
+      && (mx.match(/class="mx-axis wti"/g) || []).length >= 3;
+  out.macro.tip = mx.indexOf('class="mx-tip"') >= 0;
+  out.macro.cols = (mx.match(/<th>/g) || []).length;
+  out.macro.real = mx.indexOf('실질금리') >= 0;
+  out.macro.rows = (mx.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1;
+  out.macro.cpiNote = mx.indexOf('직전 발표치') >= 0;
+  out.macro.sources = mx.indexOf('ECOS') >= 0 && mx.indexOf('FRED') >= 0 && mx.indexOf('CL=F') >= 0;
+  out.macro.bad = /\bundefined\b/.test(mx) || /\bNaN\b/.test(mx);
+  out.macro.series = (function () {
+    var M = (DATA || {}).macro_series || {};
+    var s = M.series || {}, d = M.daily || {};
+    return { months: (s.months || []).length, counts: ['yield10', 'cpi_yoy', 'wti', 'mcap']
+      .map(function (k) { return (s[k] || []).filter(function (v) { return v !== null; }).length; }),
+      days: (d.dates || []).length,
+      dayCounts: ['yield10', 'cpi_yoy', 'wti', 'mcap']
+        .map(function (k) { return (d[k] || []).filter(function (v) { return v !== null; }).length; }),
+      first: (s.months || [])[0], asof: (s.months || [])[(s.months || []).length - 1] };
+  })();
+
   // 지수 탭으로 되돌린다
   var backIdx = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'indices'; })[0];
   if (backIdx && backIdx._h && backIdx._h.click) backIdx._h.click();
@@ -1802,6 +1834,38 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     }
     """
 
+    MX_JS = r"""
+    () => {
+      const card = document.querySelector('.mx-card');
+      const svg = document.querySelector('.mx-chart');
+      if (!card || !svg) return null;
+      const cr = card.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+      const kp = document.querySelector('.mx-kpis');
+      const segs = [...document.querySelectorAll('[data-mx]')];
+      const lines = [...document.querySelectorAll('.mx-chart .mx-line')];
+      return {
+        vw: innerWidth, docW: document.documentElement.scrollWidth,
+        cardW: cr.width, cardRight: cr.right, svgW: sr.width, svgH: sr.height,
+        segs: segs.map(b => b.getAttribute('data-mx')),
+        segLabel: segs.map(b => b.textContent.trim()),
+        on: segs.filter(b => b.classList.contains('on')).map(b => b.getAttribute('data-mx')),
+        segNowrap: segs.every(b => getComputedStyle(b).whiteSpace === 'nowrap'),
+        segRows: [...new Set(segs.map(b => Math.round(b.getBoundingClientRect().top)))].length,
+        lines: lines.length, paths: lines.map(p => (p.getAttribute('d') || '').slice(0, 1)),
+        badPath: lines.filter(p => /NaN|undefined|null/.test(p.getAttribute('d') || '')).length,
+        kpis: document.querySelectorAll('.mx-kpi').length,
+        kpiCols: kp ? getComputedStyle(kp).gridTemplateColumns.split(' ').length : 0,
+        legend: document.querySelectorAll('[data-mxleg]').length,
+        legendOff: document.querySelectorAll('[data-mxleg].off').length,
+        rows: document.querySelectorAll('.mx-table tbody tr').length,
+        first: (document.querySelector('.mx-table tbody tr td') || {}).textContent || '',
+        cols: document.querySelectorAll('.mx-table thead th').length,
+        bad: /\bundefined\b|\bNaN\b/.test(card.innerHTML),
+        tip: !!document.querySelector('.mx-tip')
+      };
+    }
+    """
+
     HEAT_JS = r"""
     () => {
       const map = document.querySelector('#sectorMap');
@@ -2010,6 +2074,21 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and any("twitter.com/intent/tweet" in u for u in urls)
                      and any("kbman0147.github.io%2Fk0147" in u for u in urls)),
                 ]
+
+                # (4-b) 🏦 채권 탭 — 국고채금리·물가·유가·시총 장기 시계열(월 기본)
+                pg.locator('#tab-bonds').click()
+                pg.wait_for_selector('.mx-chart', timeout=30000)
+                pg.wait_for_timeout(200)
+                mxm = pg.evaluate(MX_JS) or {}
+                out += [
+                    (f"{w}px 시계열 카드: 선 {mxm.get('lines')}개 · KPI {mxm.get('kpis')}개 · 범례 {mxm.get('legend')}개",
+                     mxm.get("lines") == 4 and mxm.get("kpis") == 4 and mxm.get("legend") == 4
+                     and not mxm.get("bad") and mxm.get("badPath") == 0),
+                    (f"{w}px 시계열 카드 가로 넘침 없음(카드 {mxm.get('cardW', 0):.0f} ≤ 화면 {mxm.get('vw')} · 문서 {mxm.get('docW')})",
+                     (mxm.get("cardRight") or 0) <= (mxm.get("vw") or 0) + 0.5
+                     and (mxm.get("docW") or 0) <= (mxm.get("vw") or 0) + 1),
+                    (f"{w}px 시계열 KPI 2열 배치", mxm.get("kpiCols") == 2),
+                ]
                 ctx.close()
 
             # (4) 데스크톱은 기존 10칸 한 줄 유지
@@ -2033,6 +2112,52 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 (f"1280px 소속 종목 가로 넘침 없음(문서 {st['docScrollW']}px)", st["over"] == 0
                  and st["listW"] <= st["boxW"] + 0.6),
             ]
+
+            # (4-c) 🏦 채권 탭 — 국고채금리·물가·유가·시총 시계열의 일·주·월·연 전환(데스크톱)
+            pg.locator('#tab-bonds').click()
+            pg.wait_for_selector('.mx-chart', timeout=30000)
+            pg.wait_for_timeout(200)
+            mx0 = pg.evaluate(MX_JS) or {}
+            out += [
+                (f"1280px 시계열 전환 버튼 {len(mx0.get('segs') or [])}개({'·'.join(mx0.get('segLabel') or [])}) 한 줄",
+                 len(mx0.get("segs") or []) == 4 and (mx0.get("segLabel") or []) == ["일", "주", "월", "연"]
+                 and bool(mx0.get("segNowrap")) and mx0.get("segRows") == 1),
+                (f"1280px 시계열 KPI 4열 · 선 4개 · 범례 4개",
+                 mx0.get("kpiCols") == 4 and mx0.get("lines") == 4 and mx0.get("legend") == 4
+                 and mx0.get("kpis") == 4 and not mx0.get("bad")),
+                (f"1280px 시계열 표 {mx0.get('cols')}열 · 첫 행 '{mx0.get('first')}'",
+                 mx0.get("cols") == 6 and bool(mx0.get("first"))),
+            ]
+            _need = {"daily": (30, 10, "일"), "weekly": (26, 10, "주"),
+                     "monthly": (36, 7, "월"), "yearly": (25, 4, "연")}
+            for _pid, (_rows, _len, _lab) in _need.items():
+                pg.locator(f'[data-mx="{_pid}"]').click()
+                pg.wait_for_timeout(220)
+                st = pg.evaluate(MX_JS) or {}
+                _first = str(st.get("first") or "")
+                _fmt_ok = (len(_first) >= _len and _first[:4].isdigit())
+                out.append((f"1280px '{_lab}' 전환 → 표 {st.get('rows')}행 · 첫 행 '{_first}' · 선 {st.get('lines')}개",
+                            st.get("rows") == _rows and st.get("on") == [_pid]
+                            and st.get("lines") == 4 and _fmt_ok))
+            # 범례 켜기/끄기
+            pg.locator('[data-mxleg="wti"]').click()
+            pg.wait_for_timeout(200)
+            off = pg.evaluate(MX_JS) or {}
+            pg.locator('[data-mxleg="wti"]').click()
+            pg.wait_for_timeout(200)
+            back = pg.evaluate(MX_JS) or {}
+            out.append((f"범례 클릭 → 유가선 끔(선 {off.get('lines')}개·off {off.get('legendOff')}) → 되살림({back.get('lines')}개)",
+                        off.get("lines") == 3 and off.get("legendOff") == 1 and back.get("lines") == 4))
+            # 크로스헤어 툴팁 — 네 지표가 한 번에 보이는지
+            _box = pg.evaluate("""() => { const r = document.querySelector('.mx-chart').getBoundingClientRect();
+              return { x: r.x, y: r.y, w: r.width, h: r.height }; }""")
+            pg.mouse.move(_box["x"] + _box["w"] * 0.55, _box["y"] + _box["h"] * 0.5)
+            pg.wait_for_timeout(250)
+            tip = pg.evaluate("""() => { const t = document.querySelector('.mx-tip');
+              return { hidden: t.hidden, text: t.textContent.replace(/\\s+/g, ' ').trim() }; }""")
+            out.append(("크로스헤어 툴팁에 금리·물가·유가·시총 동시 표시",
+                        (not tip["hidden"]) and all(k in tip["text"] for k in ("국고채 10년", "물가", "WTI", "시가총액"))))
+            pg.mouse.move(5, 5)
             ctx.close()
 
             # (5) 스크린샷 — 카드가 화면 안에 통째로 들어오는 높이에서 찍어야 고정 헤더가 겹치지 않는다
@@ -2068,6 +2193,33 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=20000)
             pg.wait_for_timeout(150)
             _card_shot(_shot2)                                  # 큐브 → 소속 종목 리스트
+            ctx.close()
+
+            # (5-b) 🏦 채권 탭 — 국고채금리·물가·유가·시총 네 변수 시계열 화면
+            _shot3 = _os.path.join(_os.path.dirname(_module), "downloads",
+                                   "stock-macro-yield-cpi-mcap-20261202.png")
+            ctx = browser.new_context(viewport={"width": 1280, "height": 1500})
+            pg = ctx.new_page()
+            pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            pg.locator('#tab-bonds').click()
+            pg.wait_for_selector(".mx-chart", timeout=30000)
+            pg.wait_for_timeout(300)
+            pg.add_style_tag(content=".topbar, .tabs { display: none !important; }")
+            pg.evaluate("""() => {
+              const r = document.querySelector('.mx-card').getBoundingClientRect();
+              window.scrollBy(0, r.top - 8);
+            }""")
+            pg.wait_for_timeout(150)
+            _mbox = pg.evaluate("""() => {
+              const r = document.querySelector('.mx-card').getBoundingClientRect();
+              return { x: Math.max(0, r.left), y: Math.max(0, r.top),
+                       width: Math.min(r.width, innerWidth),
+                       height: Math.min(r.height, innerHeight) };
+            }""")
+            pg.screenshot(path=_shot3, clip=_mbox)
+            _shot_ok = _os.path.exists(_shot3) and _os.path.getsize(_shot3) > 20000
+            out.append((f"스크린샷 저장: {_os.path.basename(_shot3)}"
+                        f"({_os.path.getsize(_shot3) // 1024 if _os.path.exists(_shot3) else 0} KB)", _shot_ok))
             ctx.close()
 
             # ---------------------------------------------------------------- (6) 전 화면 버튼 실클릭 점검
@@ -2980,6 +3132,29 @@ fetch = function(){ return {
         ("채권 ETF 클릭 연결(차트/보유)", (bd.get("linkCount") or 0) >= 5
             and bd.get("afterClick") in ("chart", "portfolio")),
         ("채권 탭 undefined/NaN 없음", not bd.get("bad")),
+    ]
+
+    # ---- 📊 국고채금리·물가·유가·시총 장기 시계열(채권 탭 카드) ----
+    mc = res.get("macro") or {}
+    ms = mc.get("series") or {}
+    _mcounts = ms.get("counts") or [0, 0, 0, 0]
+    _mdays = ms.get("dayCounts") or [0, 0, 0, 0]
+    checks += [
+        ("장기 시계열 카드(국고채금리·물가·유가·시총)", bool(mc.get("card"))),
+        ("일·주·월·연 4개 전환 버튼", (mc.get("segs") or 0) == 4 and bool(mc.get("defaultOn"))),
+        ("지표 4계열 선 + 시총 영역", (mc.get("lines") or 0) == 4 and bool(mc.get("area"))),
+        ("범례 4개 켜기/끄기 버튼", (mc.get("legend") or 0) == 4),
+        ("왼쪽 % 축 + 오른쪽 시총·유가 두 축", bool(mc.get("axisPct")) and bool(mc.get("axisRight"))),
+        ("KPI 카드 4개(금리·물가·유가·시총)", (mc.get("kpis") or 0) == 4),
+        ("상세 표 6열(기간·금리·물가·실질금리·유가·시총)", (mc.get("cols") or 0) == 6 and bool(mc.get("real"))),
+        ("상세 표 36개월 기본", (mc.get("rows") or 0) >= 12),
+        ("크로스헤어 툴팁 자리", bool(mc.get("tip"))),
+        ("물가는 일·주에서 직전 발표치 유지 안내", bool(mc.get("cpiNote"))),
+        ("수집 출처(ECOS·FRED·CL=F) 표기", bool(mc.get("sources"))),
+        ("시계열 월별 2002~2026 · 4계열 290개월 이상", ms.get("months", 0) >= 290
+            and min(_mcounts) >= 280 and str(ms.get("first")) [:4] == "2002"),
+        ("시계열 일별 4계열 700일 이상", (ms.get("days") or 0) >= 700 and min(_mdays) >= 650),
+        ("장기 시계열 undefined/NaN 없음", not mc.get("bad")),
     ]
 
     # ---- 📊 업종별·테마별 등락 히트맵(트리맵) ----

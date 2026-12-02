@@ -5700,9 +5700,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         counts = meta.setdefault("counts", {})
         counts["sectors_kr"] = (prev_data.get("sectors_kr") or {}).get("count", 0)
         counts["themes_kr"] = (prev_data.get("themes_kr") or {}).get("count", 0)
-        meta.setdefault("sources", []).append(
-            {"name": "NAVER 증권 업종·테마 랭킹 API",
-             "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"})
+        src_name = "NAVER 증권 업종·테마 랭킹 API"
+        if not any((x or {}).get("name") == src_name for x in meta.setdefault("sources", [])):
+            meta["sources"].append(
+                {"name": src_name,
+                 "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"})
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
         print(f"[fetch] 업종 {counts['sectors_kr']}개 · 테마 {counts['themes_kr']}개 갱신 "

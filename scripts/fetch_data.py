@@ -5201,6 +5201,10 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 held |= {t.get("code") for t in team["trades"]
                          if t.get("side") == "sell" and t.get("date") == bd}
                 cands = _paper_candidates(key, stocks, held, c10map, primap)
+                # 새 종가가 들어온 시장의 종목만 신규 매수한다(다른 시장 종목은 그 시장 종가가 확정될 때 산다).
+                # 장중 수집이 그 시장의 장중 현재가로 다른 시장 종목을 사지 않도록 하는 가드.
+                cands = [c for c in cands
+                         if ((c.get("s") or {}).get("market") or "KR") == market]
                 def _strict(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     """팀 기준을 만족하는 후보(차트 점수 기준 + B팀은 우선순위 기준)."""
                     sel = [c for c in items if c["score"] >= cfg["min_score"]] if cfg["min_score"] else list(items)

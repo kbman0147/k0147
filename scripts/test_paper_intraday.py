@@ -95,6 +95,15 @@ for k in fd.PAPER_TEAMS:
     check(f"{k}: last_bar KR 이 오늘로 확정 갱신", team["last_bar"].get("KR") == DAY, team["last_bar"])
     dates = [d["date"] for d in team["daily"]]
     check(f"{k}: 일별 스냅샷이 날짜별 1건", len(dates) == len(set(dates)), dates)
+    # 모든 체결은 '자기 시장의 확정된 봉' 날짜로만 기록되어야 한다.
+    bad = [t for t in team["trades"]
+           if not fd._bar_is_final(t.get("market") or "KR", str(t.get("date")), runs[-1])]
+    check(f"{k}: 체결은 자기 시장의 확정 봉으로만 기록", not bad, bad)
+    # 체결일이 자기 시장의 마지막 봉 날짜와 다르면 = 다른 시장 봉으로 체결된 것(교차 매매)
+    cross = [t for t in team["trades"]
+             if str(t.get("date")) != team["last_bar"].get(t.get("market") or "KR")
+             and str(t.get("date")) > PREV_DAY]
+    check(f"{k}: 시장이 다른 봉으로 체결된 건 없음", not cross, cross)
 
 # 16:00 이후 재실행(예: 수동 실행)해도 체결이 늘지 않아야 한다.
 before = {k: len(state["teams"][k]["trades"]) for k in fd.PAPER_TEAMS}

@@ -29,6 +29,14 @@
       doc.head.appendChild(st);
       var th = q.get('theme') || 'dark';
       doc.documentElement.setAttribute('data-theme', th);
+      // ?y=680 — 안쪽 문서를 그만큼 내려 표 부분을 화면에 담는다(스크린샷용).
+      var y = parseInt(q.get('y') || '0', 10);
+      if (y > 0) {
+        var doScroll = function () { try { doc.documentElement.scrollTop = y; doc.body.scrollTop = y; } catch (e) {} };
+        doScroll();
+        setTimeout(doScroll, 400);
+        setTimeout(doScroll, 1200);
+      }
     } catch (e) {}
   });
   document.body.appendChild(f);

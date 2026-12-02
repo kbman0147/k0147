@@ -5929,6 +5929,40 @@ def load_previous(path: str) -> Dict[str, Any]:
         return {}
 
 
+def attach_us_spread(data: Dict[str, Any], data_dir: str) -> bool:
+    """미국 장단기 금리차(10Y−2Y) vs S&P 500·코스피 시계열을 `data` 안에 싣는다.
+
+    채권 탭의 역전 구간 그래프용이다. FRED T10Y2Y 일별 + Yahoo ^GSPC·^KS11 일별에서
+    받아 월별은 일별에서 접는다. 수집이 실패하면 직전에 저장해 둔 파일을 그대로 싣는다
+    (부가 데이터라 전체 수집을 막지 않는다).
+    """
+    path = os.path.join(data_dir, "us_spread_series.json")
+    try:
+        import us_spread_series as _us      # scripts/ 디렉터리(이 파일과 같은 위치)
+        built = _us.build()
+        if built and built.get("count") and built.get("daily_count"):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(built, f, ensure_ascii=False, separators=(",", ":"))
+            data["us_spread_series"] = built
+        else:
+            warn("미국 장단기 금리차 시계열을 만들지 못했습니다(기존 파일 유지)")
+    except Exception as _e:                   # noqa: BLE001
+        warn(f"미국 장단기 금리차 시계열 생성 실패 — {_e}")
+    if not data.get("us_spread_series") and os.path.exists(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data["us_spread_series"] = json.load(f)
+            warn("미국 장단기 금리차 시계열은 직전 저장본을 그대로 실었습니다(이번 수집 실패)")
+        except Exception:                    # noqa: BLE001
+            pass
+    cur = data.get("us_spread_series") or {}
+    counts = data.setdefault("meta", {}).setdefault("counts", {})
+    counts["us_spread_months"] = cur.get("count")
+    counts["us_spread_days"] = cur.get("daily_count")
+    counts["us_spread_inverted_months"] = cur.get("inverted_months")
+    return bool(cur.get("count"))
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     global VERBOSE, DART_API_KEY
     here = os.path.dirname(os.path.abspath(__file__))
@@ -6189,6 +6223,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             warn("장기 거시 시계열은 직전 저장본을 그대로 실었습니다(이번 수집 실패)")
         except Exception:                    # noqa: BLE001
             pass
+
+    # 미국 장단기 금리차(10Y−2Y) vs S&P 500·코스피 — 채권 탭의 역전 구간 그래프.
+    # FRED T10Y2Y 일별 + Yahoo ^GSPC·^KS11 일별에서 받는다(월별은 일별에서 접는다).
+    attach_us_spread(data, data_dir)
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

@@ -130,6 +130,9 @@ function parseEls(sel, html) {
   else if (sel === '[data-dartopen]') attr = 'data-dartopen';
   else if (sel === '[data-pfexport]') attr = 'data-pfexport';
   else if (sel === '[data-bond-etf]') attr = 'data-bond-etf';
+  else if (sel === '[data-us]') attr = 'data-us';
+  else if (sel === '[data-usleg]') attr = 'data-usleg';
+  else if (sel === '[data-usmode]') attr = 'data-usmode';
   else if (sel === '[data-pfimport]') attr = 'data-pfimport';
   else if (sel === '[data-pfapply]') attr = 'data-pfapply';
   else if (sel === '[data-pftcancel]') attr = 'data-pftcancel';
@@ -521,6 +524,112 @@ try {
       dayCounts: ['yield10', 'cpi_yoy', 'wti', 'mcap']
         .map(function (k) { return (d[k] || []).filter(function (v) { return v !== null; }).length; }),
       first: (s.months || [])[0], asof: (s.months || [])[(s.months || []).length - 1] };
+  })();
+
+  // 미국 장단기 금리차(10Y−2Y) vs S&P 500·코스피 —채권 탭 두 번째 시계열 카드(out.us)
+  out.usspread = {};
+  var us = (__els['#usHost'] || {})._html || '';
+  out.usspread.bytes = us.length;
+  out.usspread.card = us.indexOf('미국 장단기 금리차(10Y−2Y) vs 주가(S&P 500 · 코스피)') >= 0;
+  out.usspread.segs = (us.match(/data-us="(daily|weekly|monthly|yearly)"/g) || []).length;
+  out.usspread.defaultOn = us.indexOf('class="mx-seg-btn on" role="tab" data-us="monthly"') >= 0;
+  out.usspread.modes = (us.match(/data-usmode="(base|actual)"/g) || []).length;
+  out.usspread.modeOn = us.indexOf('class="us-mode-btn on" data-usmode="base"') >= 0;
+  out.usspread.lines = (us.match(/class="us-line /g) || []).length;
+  out.usspread.legend = (us.match(/data-usleg=/g) || []).length;
+  out.usspread.kpis = (us.match(/class="us-kpi /g) || []).length;
+  out.usspread.badges = (us.match(/class="us-badge (inv|narrow|normal)"/g) || []).length;
+  out.usspread.zero = us.indexOf('class="us-zero"') >= 0 && us.indexOf('0.00%p') >= 0;
+  out.usspread.bands = (us.match(/class="us-inv-band"/g) || []).length;
+  out.usspread.bandLab = us.indexOf('class="us-inv-lab"') >= 0;
+  out.usspread.axisL = (us.match(/class="us-axis spread"/g) || []).length;
+  out.usspread.axisR = (us.match(/class="us-axis idx"/g) || []).length;
+  out.usspread.tip = us.indexOf('class="us-tip"') >= 0;
+  out.usspread.cols = (us.match(/<th>/g) || []).length;
+  out.usspread.status = us.indexOf('역전') >= 0 && us.indexOf('축소') >= 0;
+  out.usspread.read = us.indexOf('6~18개월') >= 0;
+  out.usspread.sources = us.indexOf('T10Y2Y') >= 0 && us.indexOf('^GSPC') >= 0 && us.indexOf('^KS11') >= 0;
+  out.usspread.rows = (us.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1;
+  out.usspread.bad = /\bundefined\b/.test(us) || /\bNaN\b/.test(us);
+  out.usspread.series = (function () {
+    var U = (DATA || {}).us_spread_series || {};
+    var s = U.series || {}, d = U.daily || {};
+    var sm = s.spread || [], sp = s.sp500 || [], sk = s.kospi || [];
+    var neg = 0, minV = null, maxV = null;
+    for (var i = 0; i < sm.length; i++) {
+      if (sm[i] === null || sm[i] === undefined) continue;
+      if (sm[i] < 0) neg++;
+      if (minV === null || sm[i] < minV) minV = sm[i];
+      if (maxV === null || sm[i] > maxV) maxV = sm[i];
+    }
+    return {
+      months: (s.months || []).length,
+      counts: [sm, sp, sk].map(function (a) { return a.filter(function (v) { return v !== null; }).length; }),
+      days: (d.dates || []).length,
+      dayCounts: [(d.spread || []), (d.sp500 || []), (d.kospi || [])]
+        .map(function (a) { return a.filter(function (v) { return v !== null; }).length; }),
+      first: (s.months || [])[0], asof: (s.months || [])[(s.months || []).length - 1],
+      asofDay: d.dates ? d.dates[(d.dates || []).length - 1] : '',
+      neg: neg, minV: minV, maxV: maxV,
+      inverted: U.inverted_months || 0,
+      ok: (U.series || {}).spread && (U.daily || {}).spread
+    };
+  })();
+  // 카드 안에서 단위·모드·범례 버튼을 실제로 눌러 본다
+  (function () {
+    var seg = fresh('[data-us]', '#usHost');
+    out.usspread.clickSegs = seg.length;
+    out.usspread.segLabels = seg.map(function (b) { return b.getAttribute('data-us'); });
+    var byId = {};
+    seg.forEach(function (b) { byId[b.getAttribute('data-us')] = b; });
+    var ubody = function () { return (__els['#usHost'] || {})._html || ''; };
+    out.usspread.switch = {};
+    ['daily', 'weekly', 'yearly', 'monthly'].forEach(function (pid) {
+      try {
+        byId[pid]._h.click();
+        var h = ubody();
+        out.usspread.switch[pid] = {
+          on: h.indexOf('class="mx-seg-btn on" role="tab" data-us="' + pid + '"') >= 0,
+          rows: (h.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1,
+          lines: (h.match(/class="us-line /g) || []).length,
+          bad: /\bundefined\b|\bNaN\b/.test(h)
+        };
+      } catch (e) { out.errors.push('us switch ' + pid + ': ' + e); }
+    });
+    var modes = fresh('[data-usmode]', '#usHost');
+    out.usspread.modeCount = modes.length;
+    try {
+      var act = null;
+      modes.forEach(function (b) { if (b.getAttribute('data-usmode') === 'actual') act = b; });
+      if (act && act._h && act._h.click) {
+        act._h.click();
+        var h2 = ubody();
+        out.usspread.actualOn = h2.indexOf('class="us-mode-btn on" data-usmode="actual"') >= 0;
+        out.usspread.actualAxis = (h2.match(/class="us-axis idx">([^<]+)</g) || []).slice(-1)[0] || '';
+        out.usspread.actualBad = /\bundefined\b|\bNaN\b/.test(h2);
+        // 되돌린다
+        var baseB = null;
+        fresh('[data-usmode]', '#usHost').forEach(function (b) { if (b.getAttribute('data-usmode') === 'base') baseB = b; });
+        if (baseB && baseB._h && baseB._h.click) baseB._h.click();
+        out.usspread.baseBack = (__els['#usHost'] || {})._html.indexOf('class="us-mode-btn on" data-usmode="base"') >= 0;
+      }
+    } catch (e) { out.errors.push('us mode: ' + e); }
+    var legs = fresh('[data-usleg]', '#usHost');
+    out.usspread.legCount = legs.length;
+    try {
+      var spLeg = null;
+      legs.forEach(function (b) { if (b.getAttribute('data-usleg') === 'sp500') spLeg = b; });
+      if (spLeg && spLeg._h && spLeg._h.click) {
+        spLeg._h.click();
+        var h3 = ubody();
+        out.usspread.offLines = (h3.match(/class="us-line /g) || []).length;
+        out.usspread.offLegend = (h3.match(/data-usleg="sp500" class="us-legend-item sp500 off"|class="us-legend-item sp500 off"/g) || []).length;
+        var spBack = null;
+        fresh('[data-usleg]', '#usHost').forEach(function (b) { if (b.getAttribute('data-usleg') === 'sp500') spBack = b; });
+        if (spBack && spBack._h && spBack._h.click) spBack._h.click();
+        out.usspread.onLines = ((__els['#usHost'] || {})._html.match(/class="us-line /g) || []).length;
+      }
+    } catch (e) { out.errors.push('us legend: ' + e); }
   })();
 
   // 지수 탭으로 되돌린다
@@ -1866,6 +1975,46 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     }
     """
 
+    US_JS = r"""
+    () => {
+      const card = document.querySelector('.us-card');
+      const svg = document.querySelector('.us-chart');
+      if (!card || !svg) return null;
+      const cr = card.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+      const kp = document.querySelector('.us-kpis');
+      const segs = [...document.querySelectorAll('[data-us]')];
+      const lines = [...document.querySelectorAll('.us-chart .us-line')];
+      const modes = [...document.querySelectorAll('[data-usmode]')];
+      return {
+        vw: innerWidth, docW: document.documentElement.scrollWidth,
+        cardW: cr.width, cardRight: cr.right, svgW: sr.width, svgH: sr.height,
+        segs: segs.map(b => b.getAttribute('data-us')),
+        segLabel: segs.map(b => b.textContent.trim()),
+        on: segs.filter(b => b.classList.contains('on')).map(b => b.getAttribute('data-us')),
+        segNowrap: segs.every(b => getComputedStyle(b).whiteSpace === 'nowrap'),
+        segRows: [...new Set(segs.map(b => Math.round(b.getBoundingClientRect().top)))].length,
+        modes: modes.map(b => b.getAttribute('data-usmode')),
+        modeOn: modes.filter(b => b.classList.contains('on')).map(b => b.getAttribute('data-usmode')),
+        lines: lines.length, paths: lines.map(p => (p.getAttribute('d') || '').slice(0, 1)),
+        badPath: lines.filter(p => /NaN|undefined|null/.test(p.getAttribute('d') || '')).length,
+        bands: document.querySelectorAll('.us-inv-band').length,
+        invLabels: document.querySelectorAll('.us-inv-lab').length,
+        zero: !!document.querySelector('.us-zero'),
+        kpis: document.querySelectorAll('.us-kpi').length,
+        kpiCols: kp ? getComputedStyle(kp).gridTemplateColumns.split(' ').length : 0,
+        badges: [...document.querySelectorAll('.us-badge')].map(b => b.textContent.trim()),
+        legend: document.querySelectorAll('[data-usleg]').length,
+        legendOff: document.querySelectorAll('[data-usleg].off').length,
+        rows: document.querySelectorAll('.us-table tbody tr').length,
+        first: (document.querySelector('.us-table tbody tr td') || {}).textContent || '',
+        cols: document.querySelectorAll('.us-table thead th').length,
+        statuses: [...document.querySelectorAll('.us-table td.us-st')].slice(0, 4).map(t => t.textContent.trim()),
+        bad: /\bundefined\b|\bNaN\b/.test(card.innerHTML),
+        tip: !!document.querySelector('.us-tip')
+      };
+    }
+    """
+
     HEAT_JS = r"""
     () => {
       const map = document.querySelector('#sectorMap');
@@ -2089,6 +2238,25 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and (mxm.get("docW") or 0) <= (mxm.get("vw") or 0) + 1),
                     (f"{w}px 시계열 KPI 2열 배치", mxm.get("kpiCols") == 2),
                 ]
+                # (4-b-2) 같은 채권 탭 — 미국 장단기 금리차 vs S&P 500·코스피(모바일)
+                pg.wait_for_selector('.us-chart', timeout=30000)
+                pg.wait_for_timeout(200)
+                usm = pg.evaluate(US_JS) or {}
+                out += [
+                    (f"{w}px 금리차 vs 주가 카드: 선 {usm.get('lines')}개 · KPI {usm.get('kpis')}개 · "
+                     f"역전끔 {usm.get('bands')}개 · 범례 {usm.get('legend')}개",
+                     usm.get("lines") == 3 and usm.get("kpis") == 3 and (usm.get("bands") or 0) >= 3
+                     and (usm.get("legend") or 0) == 3 and not usm.get("bad") and usm.get("badPath") == 0),
+                    (f"{w}px 금리차 카드 가로 넘침 없음(카드 {usm.get('cardW', 0):.0f} ≤ 화면 {usm.get('vw')} · 문서 {usm.get('docW')})",
+                     (usm.get("cardRight") or 0) <= (usm.get("vw") or 0) + 0.5
+                     and (usm.get("docW") or 0) <= (usm.get("vw") or 0) + 1),
+                    (f"{w}px 금리차 카드 KPI 2열 배치(금리차 카드는 폭 전체)", usm.get("kpiCols") == 2),
+                    (f"{w}px 금리차 카드 전환 버튼 {len(usm.get('segLabel') or [])}개 한 줄",
+                     len(usm.get("segs") or []) == 4 and (usm.get("segLabel") or []) == ["일", "주", "월", "연"]
+                     and bool(usm.get("segNowrap")) and usm.get("segRows") == 1),
+                    (f"{w}px 금리차 카드 0.00%p 기준선·상태 배지 {usm.get('badges')}",
+                     bool(usm.get("zero")) and len(usm.get("badges") or []) >= 1),
+                ]
                 ctx.close()
 
             # (4) 데스크톱은 기존 10칸 한 줄 유지
@@ -2158,6 +2326,66 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("크로스헤어 툴팁에 금리·물가·유가·시총 동시 표시",
                         (not tip["hidden"]) and all(k in tip["text"] for k in ("국고채 10년", "물가", "WTI", "시가총액"))))
             pg.mouse.move(5, 5)
+
+            # (4-d) 🏻 채권 탭 — 미국 장단기 금리차 vs S&P 500·코스피의 일·주·월·연·모드·범례·툴팁(데스크톱)
+            pg.wait_for_selector('.us-chart', timeout=30000)
+            pg.wait_for_timeout(200)
+            us0 = pg.evaluate(US_JS) or {}
+            out += [
+                (f"1280px 금리차 카드: 선 3개 · KPI 3개 · 역전끔 {us0.get('bands')}개 · 표 {us0.get('cols')}열",
+                 us0.get("lines") == 3 and us0.get("kpis") == 3 and (us0.get("bands") or 0) >= 3
+                 and us0.get("cols") == 5 and not us0.get("bad") and us0.get("badPath") == 0),
+                (f"1280px 금리차 카드 KPI 3열 · 상태 배지 {us0.get('badges')}",
+                 us0.get("kpiCols") == 3 and len(us0.get("badges") or []) >= 1),
+                (f"1280px 금리차 카드 지수 표시 전환 {us0.get('modes')}(기본 {us0.get('modeOn')})",
+                 (us0.get("modes") or []) == ["base", "actual"] and (us0.get("modeOn") or []) == ["base"]),
+            ]
+            _uneed = {"daily": (30, 10), "weekly": (30, 10), "monthly": (36, 7), "yearly": (25, 4)}
+            for _pid, (_rows, _len) in _uneed.items():
+                pg.locator(f'[data-us="{_pid}"]').click()
+                pg.wait_for_timeout(220)
+                st = pg.evaluate(US_JS) or {}
+                _first = str(st.get("first") or "")
+                _fmt_ok = (len(_first) >= _len and _first[:2].isdigit())
+                _rows_ok = (st.get("rows") or 0) >= _rows if _pid == "yearly" else st.get("rows") == _rows
+                out.append((f"1280px 금리차 '{_pid}' 전환 → 표 {st.get('rows')}행 · 첫 행 '{_first}' · 선 {st.get('lines')}개",
+                            _rows_ok and st.get("on") == [_pid]
+                            and st.get("lines") == 3 and _fmt_ok))
+            # 지수 표시 전환 — 기준=100 → 실제 지수(우측 축 숫자가 지수값으로 바뀐다)
+            pg.locator('[data-usmode="actual"]').click()
+            pg.wait_for_timeout(220)
+            act = pg.evaluate("""() => {
+              const ax = [...document.querySelectorAll('.us-axis:not(.spread)')].map(t => t.textContent.trim());
+              const on = [...document.querySelectorAll('[data-usmode].on')].map(b => b.getAttribute('data-usmode'));
+              return { axes: ax, on: on, lines: document.querySelectorAll('.us-chart .us-line').length,
+                       bad: /\\bundefined\\b|\\bNaN\\b/.test(document.querySelector('.us-card').innerHTML) };
+            }""") or {}
+            pg.locator('[data-usmode="base"]').click()
+            pg.wait_for_timeout(220)
+            bak = pg.evaluate(US_JS) or {}
+            out.append((f"1280px '실제 지수' 전환 → 우측 축 {act.get('axes', [])[:3]}",
+                        act.get("on") == ["actual"] and act.get("lines") == 3 and not act.get("bad")
+                        and any("," in a for a in (act.get("axes") or []))
+                        and (bak.get("modeOn") or []) == ["base"]))
+            # 범례 켜기/끄기
+            pg.locator('[data-usleg="kospi"]').click()
+            pg.wait_for_timeout(200)
+            uoff = pg.evaluate(US_JS) or {}
+            pg.locator('[data-usleg="kospi"]').click()
+            pg.wait_for_timeout(200)
+            uback = pg.evaluate(US_JS) or {}
+            out.append((f"금리차 카드 범례 클릭 → 코스피선 끔(선 {uoff.get('lines')}개·off {uoff.get('legendOff')}) → 되살림({uback.get('lines')}개)",
+                        uoff.get("lines") == 2 and uoff.get("legendOff") == 1 and uback.get("lines") == 3))
+            # 크로스헤어 툴팁 — 금리차·S&P 500·코스피가 한 번에, 지수는 실제 값으로
+            _ubox = pg.evaluate("""() => { const r = document.querySelector('.us-chart').getBoundingClientRect();
+              return { x: r.x, y: r.y, w: r.width, h: r.height }; }""")
+            pg.mouse.move(_ubox["x"] + _ubox["w"] * 0.6, _ubox["y"] + _ubox["h"] * 0.5)
+            pg.wait_for_timeout(250)
+            utip = pg.evaluate("""() => { const t = document.querySelector('.us-tip');
+              return { hidden: t.hidden, text: t.textContent.replace(/\\s+/g, ' ').trim() }; }""")
+            out.append((f"금리차 카드 툴팁: '{utip['text'][:70]}'",
+                        (not utip["hidden"]) and all(k in utip["text"] for k in ("10Y−2Y", "S&P 500", "코스피"))))
+            pg.mouse.move(5, 5)
             ctx.close()
 
             # (5) 스크린샷 — 카드가 화면 안에 통째로 들어오는 높이에서 찍어야 고정 헤더가 겹치지 않는다
@@ -2220,6 +2448,25 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             _shot_ok = _os.path.exists(_shot3) and _os.path.getsize(_shot3) > 20000
             out.append((f"스크린샷 저장: {_os.path.basename(_shot3)}"
                         f"({_os.path.getsize(_shot3) // 1024 if _os.path.exists(_shot3) else 0} KB)", _shot_ok))
+            ctx.close()
+
+            # (5-c) 🏻 채권 탭 — 미국 장단기 금리차 vs S&P 500·코스피 카드(요청된 스크린샷)
+            _shot4 = _os.path.join(_os.path.dirname(_module), "downloads",
+                                   "stock-us-spread-vs-stocks-20261202.png")
+            ctx = browser.new_context(viewport={"width": 1280, "height": 2100})
+            pg = ctx.new_page()
+            pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            pg.locator('#tab-bonds').click()
+            pg.wait_for_selector(".us-chart", timeout=30000)
+            pg.wait_for_timeout(350)
+            # 고정 헤더가 카드 위에 겹쳐 찍히지 않게 캐쳘 동안만 감춘다
+            pg.add_style_tag(content=".topbar, .tabs { display: none !important; }")
+            pg.locator('.us-card').scroll_into_view_if_needed()
+            pg.wait_for_timeout(150)
+            pg.locator('.us-card').screenshot(path=_shot4)
+            _shot4_ok = _os.path.exists(_shot4) and _os.path.getsize(_shot4) > 20000
+            out.append((f"스크린샷 저장: {_os.path.basename(_shot4)}"
+                        f"({_os.path.getsize(_shot4) // 1024 if _os.path.exists(_shot4) else 0} KB)", _shot4_ok))
             ctx.close()
 
             # ---------------------------------------------------------------- (6) 전 화면 버튼 실클릭 점검
@@ -3155,6 +3402,40 @@ fetch = function(){ return {
             and min(_mcounts) >= 280 and str(ms.get("first")) [:4] == "2002"),
         ("시계열 일별 4계열 700일 이상", (ms.get("days") or 0) >= 700 and min(_mdays) >= 650),
         ("장기 시계열 undefined/NaN 없음", not mc.get("bad")),
+    ]
+
+    # ---- 📉 미국 장단기 금리차 vs S&P 500·코스피 (채권 탭 두 번째 시계열 카드) ----
+    usr = res.get("usspread") or {}
+    uss = usr.get("series") or {}
+    _ucounts = uss.get("counts") or [0, 0, 0]
+    _udays = uss.get("dayCounts") or [0, 0, 0]
+    _usw = usr.get("switch") or {}
+    checks += [
+        ("금리차 vs 주가 카드(미국 10Y−2Y · S&P 500 · 코스피)", bool(usr.get("card"))),
+        ("금리차 카드 일·주·월·연 4개 전환 버튼(기본 월)", (usr.get("segs") or 0) == 4 and bool(usr.get("defaultOn"))
+         and (usr.get("segLabels") or []) == ["daily", "weekly", "monthly", "yearly"]),
+        ("금리차 카드 지수 표시 전환(기준=100 / 실제 지수)",
+         (usr.get("modes") or 0) == 2 and bool(usr.get("modeOn")) and bool(usr.get("actualOn"))
+         and bool(usr.get("baseBack")) and not usr.get("actualBad")),
+        ("0.00%p 점선 기준선 + 역전 구간 붉은 띠", bool(usr.get("zero")) and (usr.get("bands") or 0) >= 3),
+        ("역전 구간 '역전' 라벨", bool(usr.get("bandLab"))),
+        ("왼쪽 %p 축 + 오른쪽 지수 축", (usr.get("axisL") or 0) >= 4 and (usr.get("axisR") or 0) >= 4),
+        ("계열 3개 선 · 범례 3개 · 범례 토글(3→2→3)", (usr.get("lines") or 0) == 3 and (usr.get("legend") or 0) == 3
+         and usr.get("offLines") == 2 and usr.get("onLines") == 3),
+        ("KPI 3개(금리차 상태 배지 · S&P 500 · 코스피)", (usr.get("kpis") or 0) == 3 and (usr.get("badges") or 0) >= 1),
+        ("상세 표 5열(기간·금리차·상태·S&P 500·코스피)", (usr.get("cols") or 0) == 5 and bool(usr.get("status"))),
+        ("크로스헤어 툴팁 자리", bool(usr.get("tip"))),
+        ("역전·역전 해소 해설 1줄", bool(usr.get("read"))),
+        ("수집 출처(FRED T10Y2Y · Yahoo ^GSPC·^KS11) 표기", bool(usr.get("sources"))),
+        ("단위 전환 일·주·월·연 모두 표·선 유지", all((_usw.get(k) or {}).get("on") and (int((_usw.get(k) or {}).get("rows") or 0) >= 5)
+            and (int((_usw.get(k) or {}).get("lines") or 0) == 3) and not (_usw.get(k) or {}).get("bad")
+            for k in ("daily", "weekly", "monthly", "yearly"))),
+        ("금리차 월별 2000~2026 · 3계열 300개월 이상", (uss.get("months") or 0) >= 300 and min(_ucounts) >= 290
+         and str(uss.get("first"))[:4] == "2000"),
+        ("금리차 일별 3계열 1,100일 이상(최근 5년)", (uss.get("days") or 0) >= 1100 and min(_udays) >= 1100),
+        ("금리차 값이 실제 역전 구간 포함", (uss.get("neg") or 0) >= 6
+         and (uss.get("inverted") or 0) >= 6 and (uss.get("minV") or 0) < -0.5 and (uss.get("maxV") or 0) > 1.5),
+        ("금리차 카드 undefined/NaN 없음", not usr.get("bad")),
     ]
 
     # ---- 📊 업종별·테마별 등락 히트맵(트리맵) ----

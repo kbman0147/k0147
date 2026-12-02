@@ -56,6 +56,11 @@
     mxLoading: false,
     mxPeriod: 'monthly',     // 그 시계열의 집계 단위(일·주·월·연)
     mxOff: {},               // 범례에서 꺼 둔 지표
+    us: null,                // 미국 장단기 금리차 vs S&P 500·코스피(data/us_spread_series.json, 지연 로드)
+    usLoading: false,
+    usPeriod: 'monthly',     // 그 카드의 집계 단위(일·주·월·연)
+    usOff: {},               // 범례에서 꺼 둔 계열
+    usMode: 'base',          // 오른쪽 지수 축 — base(기준=100) / actual(실제 지수)
     sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
@@ -1925,6 +1930,9 @@
     // 국고채금리·물가·유가·시총 장기 시계열 — 시계열이 도착하면 그 카드만 다시 그린다.
     html += '<div id="mxHost">' + mxCardHtml() + '</div>';
 
+    // 미국 장단기 금리차 vs S&P 500·코스피 — 역전 구간을 주가와 겹쳐 본다.
+    html += '<div id="usHost">' + usCardHtml() + '</div>';
+
     var spreads = (b.spreads || []);
     if (spreads.length) {
       html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드) — 만기·국가 사이의 온도차</div>' +
@@ -1985,6 +1993,7 @@
 
     box.innerHTML = html;
     mxLoad();
+    usLoad();
     $$('[data-bond-etf]', box).forEach(function (tr) {
       var go = function () { openEtfLink(tr.getAttribute('data-bond-etf')); };
       tr.addEventListener('click', go);
@@ -3514,6 +3523,552 @@
     function leave() {
       if (cross) cross.setAttribute('opacity', '0');
       [dotY, dotC, dotW].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
+      tip.hidden = true;
+    }
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  /* ================================================================ 미국 장단기 금리차 vs 주가
+     채권 탭 — 미국 국채 10년−2년 금리차(왼쪽 %p 축)와 S&P 500·코스피(오른쪽 지수 축)를 한 그래프에.
+       · 0.00%p 점선 기준선 + 역전(0 미만) 구간은 붉은 띠로 강조
+       · 오른쪽 지수 축은 기본 '기준=100' 정규화, '실제 지수'로 전환 가능(툴팁·표는 언제나 실제 값)
+     · 자료: data/us_spread_series.json (2000-01~월별 / 최근 5년 일별)
+     · 일·주·월·연 네 단위로 묶어 본다. 주 단위는 그 주 마지막 미국 거래일 값이다. */
+
+  var US_TITLE = '📉 미국 장단기 금리차(10Y−2Y) vs 주가(S&P 500 · 코스피)';
+  var US_PERIODS = [
+    { id: 'daily', label: '일', desc: '미국 거래일 값' },
+    { id: 'weekly', label: '주', desc: '그 주 마지막 거래일' },
+    { id: 'monthly', label: '월', desc: '금리차 월평균 · 지수 월 마지막 거래일' },
+    { id: 'yearly', label: '연', desc: '금리차 연평균 · 지수 연말' }
+  ];
+  var US_LIMIT = { daily: 520, weekly: 280, monthly: 9999, yearly: 9999 };
+  var US_TABLE = { daily: 30, weekly: 30, monthly: 36, yearly: 9999 };
+  var US_DEFS = [
+    { k: 'spread', row: 's', name: '미국 10Y−2Y', short: '금리차', unit: '%p', digits: 2 },
+    { k: 'sp500', row: 'p', name: 'S&P 500', short: 'S&P 500', unit: '', digits: 2 },
+    { k: 'kospi', row: 'k', name: '코스피', short: '코스피', unit: '', digits: 2 }
+  ];
+
+  function usPeriodMeta(id) {
+    for (var i = 0; i < US_PERIODS.length; i++) if (US_PERIODS[i].id === id) return US_PERIODS[i];
+    return US_PERIODS[2];
+  }
+
+  function usDef(k) {
+    for (var i = 0; i < US_DEFS.length; i++) if (US_DEFS[i].k === k) return US_DEFS[i];
+    return US_DEFS[0];
+  }
+
+  function usOn(k) { return !(STATE.usOff && STATE.usOff[k]); }
+
+  /* 0선을 기준으로 상태를 나눈다 — 역전(<0) · 축소(0~0.5%p) · 정상(0.5%p 이상) */
+  function usStatus(v) {
+    if (v === null || v === undefined || !isFinite(v)) return { key: 'na', label: '—' };
+    if (v < 0) return { key: 'inv', label: '역전' };
+    if (v < 0.5) return { key: 'narrow', label: '축소' };
+    return { key: 'normal', label: '정상' };
+  }
+
+  /* 기간별 행 만들기 — 모든 행은 {d:'YYYYMMDD', s(금리차), p(S&P 500), k(코스피)} (없는 값은 null). */
+  function usRows(period) {
+    var M = STATE.us || {};
+    var out = [], i, r;
+    if (period === 'daily' || period === 'weekly') {
+      var d = M.daily || {}, dates = d.dates || [];
+      for (i = 0; i < dates.length; i++) {
+        r = {
+          d: String(dates[i]).replace(/-/g, ''),
+          s: (d.spread || [])[i], p: (d.sp500 || [])[i], k: (d.kospi || [])[i]
+        };
+        if (r.s === null && r.p === null && r.k === null) continue;
+        out.push(r);
+      }
+      if (period === 'weekly') {
+        var wout = [], lastKey = null;
+        for (i = 0; i < out.length; i++) {
+          var kk = krrKey(out[i].d, 'weekly');
+          if (kk === lastKey) wout[wout.length - 1] = out[i];
+          else { wout.push(out[i]); lastKey = kk; }
+        }
+        out = wout;
+      }
+      return out;
+    }
+    var s = M.series || {}, months = s.months || [];
+    if (period === 'yearly') {
+      var years = [], by = {};
+      months.forEach(function (mo, j) {
+        var y = String(mo).slice(0, 4);
+        if (!by[y]) { by[y] = { d: y + '0101', ss: [], p: null, k: null }; years.push(y); }
+        var b = by[y];
+        var sv = (s.spread || [])[j], pv = (s.sp500 || [])[j], kv = (s.kospi || [])[j];
+        if (sv !== null && sv !== undefined) b.ss.push(sv);
+        if (pv !== null && pv !== undefined) b.p = pv;      // 연말 = 그 해 마지막 달 값
+        if (kv !== null && kv !== undefined) b.k = kv;
+      });
+      return years.map(function (y) {
+        var b = by[y];
+        var avg = b.ss.length ? Math.round(b.ss.reduce(function (x, y2) { return x + y2; }, 0) / b.ss.length * 100) / 100 : null;
+        return { d: b.d, s: avg, p: b.p, k: b.k };
+      });
+    }
+    months.forEach(function (mo, j) {
+      r = {
+        d: String(mo).replace(/-/g, '') + '01',
+        s: (s.spread || [])[j], p: (s.sp500 || [])[j], k: (s.kospi || [])[j]
+      };
+      if (r.s === null && r.p === null && r.k === null) return;
+      out.push(r);
+    });
+    return out;
+  }
+
+  function usLabel(d, period, narrow) {
+    if (!d) return '';
+    if (period === 'yearly') return d.slice(0, 4);
+    if (period === 'monthly') return (narrow ? d.slice(2, 4) : d.slice(0, 4)) + '.' + d.slice(4, 6);
+    return (narrow ? d.slice(2, 4) : d.slice(0, 4)) + '.' + d.slice(4, 6) + '.' + d.slice(6, 8);
+  }
+
+  function usPrevWord(period) {
+    return period === 'daily' ? '전거래일' : (period === 'weekly' ? '전주' : (period === 'monthly' ? '전월' : '전년'));
+  }
+
+  function usLast(rows, key) {
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined) return { v: v, d: rows[i].d, i: i };
+    }
+    return { v: null, d: null, i: -1 };
+  }
+
+  function usPrev(rows, key, before) {
+    for (var i = before - 1; i >= 0; i--) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  }
+
+  function usFirst(rows, key) {
+    for (var i = 0; i < rows.length; i++) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  }
+
+  /* 채권 탭 위쪽 실시간 호가(CNBC Tradeweb)의 10년−2년 — FRED 확정치와 나란히 보여 준다. */
+  function usLiveSpread() {
+    var items = ((STATE.data || {}).bonds || {}).items || [];
+    var u2 = null, u10 = null;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].key === 'US2Y') u2 = items[i];
+      if (items[i].key === 'US10Y') u10 = items[i];
+    }
+    if (!u2 || !u10 || u2.value === null || u10.value === null) return null;
+    return Math.round((u10.value - u2.value) * 1000) / 1000;
+  }
+
+  function usSpreadRange(vals) {
+    var got = vals.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    if (!got.length) return [-1, 1];
+    var mn = Math.min.apply(null, got), mx = Math.max.apply(null, got);
+    mn = Math.min(0, mn); mx = Math.max(0, mx);          // 0선은 항상 안에 둔다
+    if (mx - mn < 0.4) { mx += 0.2; mn -= 0.2; }
+    var pad = (mx - mn) * 0.12;
+    return [mn - (mn < 0 ? pad : 0), mx + pad];
+  }
+
+  function usIdxRange(vals) {
+    var got = vals.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    if (!got.length) return [0, 1];
+    var mn = Math.min.apply(null, got), mx = Math.max.apply(null, got);
+    if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
+    var pad = (mx - mn) * 0.08;
+    // 지수 축에 음수 눈금이 생기지 않게 0 아래로는 내려가지 않는다.
+    var lo = mn - pad;
+    if (lo <= 0) lo = mn > 0 ? mn * 0.85 : 0;
+    return [lo, mx + pad];
+  }
+
+  function usPath(vals, px, py) {
+    var out = '', pen = false;
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i];
+      if (v === null || v === undefined) { pen = false; continue; }
+      out += (pen ? 'L' : 'M') + px(i).toFixed(1) + ',' + py(v).toFixed(1);
+      pen = true;
+    }
+    return out;
+  }
+
+  /* 역전(0 미만) 구간의 x 범위 — 연속된 음수 구간마다 [시작, 끝] 색인 */
+  function usInvRuns(rows) {
+    var runs = [], start = -1, i, neg;
+    for (i = 0; i < rows.length; i++) {
+      var v = rows[i].s;
+      neg = (v !== null && v !== undefined && v < 0);
+      if (neg && start < 0) start = i;
+      if (!neg && start >= 0) { runs.push([start, i - 1]); start = -1; }
+    }
+    if (start >= 0) runs.push([start, rows.length - 1]);
+    return runs;
+  }
+
+  function usChartW() {
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w <= 640 ? 400 : 780;
+  }
+
+  function usSvg(rows, period) {
+    if (!rows || rows.length < 2) return '<div class="note">표시할 시계열이 부족합니다.</div>';
+    var mode = STATE.usMode === 'actual' ? 'actual' : 'base';
+    var W = usChartW(), H = W <= 640 ? 250 : 300;
+    var narrow = W <= 640;
+    var L = narrow ? 36 : 42, R = narrow ? 44 : 54, T = 14, B = 24;
+    var plotW = W - L - R, plotH = H - T - B;
+    var n = rows.length;
+    var px = function (i) { return L + plotW * (i / (n - 1)); };
+
+    var ss = rows.map(function (r) { return r.s; });
+    var ps = rows.map(function (r) { return r.p; });
+    var ks = rows.map(function (r) { return r.k; });
+    var bP = usFirst(rows, 'p'), bK = usFirst(rows, 'k');
+    var useBase = (mode === 'base') && !!bP && !!bK;
+    var np = useBase ? ps.map(function (v) { return v === null ? null : v / bP * 100; }) : ps;
+    var nk = useBase ? ks.map(function (v) { return v === null ? null : v / bK * 100; }) : ks;
+
+    var sr = usSpreadRange(ss);
+    var ir = usIdxRange(np.concat(nk));
+    var pyS = function (v) { return T + plotH * (1 - (v - sr[0]) / (sr[1] - sr[0])); };
+    var pyI = function (v) { return T + plotH * (1 - (v - ir[0]) / (ir[1] - ir[0])); };
+    var y0 = pyS(0);
+
+    STATE.usGeo = {
+      W: W, H: H, L: L, R: R, T: T, B: B, plotW: plotW, plotH: plotH, n: n,
+      sr: sr, ir: ir, mode: mode, useBase: useBase, bP: bP, bK: bK, period: period
+    };
+
+    // 격자 + 왼쪽 %p 축(금리차) + 오른쪽 지수 축
+    var grid = '', g, gy, gv;
+    for (g = 0; g <= 3; g++) {
+      gy = T + plotH * g / 3;
+      gv = sr[1] - (sr[1] - sr[0]) * g / 3;
+      var iv = ir[1] - (ir[1] - ir[0]) * g / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>' +
+        '<text x="' + (L - 6) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end" class="us-axis spread">' +
+        (gv > 0 ? '+' : '') + gv.toFixed(1) + '</text>' +
+        '<text x="' + (W - R + 5) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="start" class="us-axis idx">' +
+        fmt(iv, 0) + '</text>';
+    }
+
+    // 0.00%p 점선 기준선 — 역전과 정상을 가르는 선
+    var zero = '';
+    if (y0 >= T - 0.5 && y0 <= T + plotH + 0.5) {
+      zero = '<line class="us-zero" x1="' + L + '" y1="' + y0.toFixed(1) + '" x2="' + (W - R) + '" y2="' + y0.toFixed(1) + '"/>' +
+        '<text x="' + (L + 4) + '" y="' + (y0 - 4).toFixed(1) + '" class="us-zero-lab">0.00%p</text>';
+    }
+
+    // 역전 구간 — 붉은 띠로 '언제 역전됐고 언제 풀렸는지'를 표시
+    var bands = '', labs = '', runs = usInvRuns(rows);
+    if (usOn('spread')) {
+      runs.forEach(function (run, ri) {
+        var x1 = px(run[0]), x2 = px(run[1]);
+        if (x2 - x1 < 1.5) x2 = x1 + 1.5;
+        if (x2 > W - R) x2 = W - R;
+        bands += '<rect class="us-inv-band" x="' + x1.toFixed(1) + '" y="' + T + '" width="' +
+          (x2 - x1).toFixed(1) + '" height="' + plotH + '"/>';
+        if (x2 - x1 >= 22 && ri < 9) {
+          labs += '<text class="us-inv-lab" x="' + ((x1 + x2) / 2).toFixed(1) + '" y="' + (T + 10) +
+            '" text-anchor="middle">역전</text>';
+        }
+      });
+    }
+
+    // x축 눈금 4~5개
+    var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
+    for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
+      return '<text x="' + px(idx).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="' + anchor +
+        '" class="us-axis">' + usLabel(rows[idx].d, period, narrow) + '</text>';
+    }).join('');
+
+    var lineS = usOn('spread') ? '<path class="us-line spread" d="' + usPath(ss, px, pyS) + '"/>' : '';
+    var lineP = usOn('sp500') ? '<path class="us-line sp500" d="' + usPath(np, px, pyI) + '"/>' : '';
+    var lineK = usOn('kospi') ? '<path class="us-line kospi" d="' + usPath(nk, px, pyI) + '"/>' : '';
+
+    // 마지막 값 점
+    var lastI = n - 1, dots = '';
+    var lr = rows[lastI];
+    if (usOn('spread') && lr.s !== null && lr.s !== undefined) dots += '<circle class="us-last spread" cx="' + px(lastI).toFixed(1) + '" cy="' + pyS(lr.s).toFixed(1) + '" r="3.2"/>';
+    if (usOn('sp500') && np[lastI] !== null && np[lastI] !== undefined) dots += '<circle class="us-last sp500" cx="' + px(lastI).toFixed(1) + '" cy="' + pyI(np[lastI]).toFixed(1) + '" r="3.2"/>';
+    if (usOn('kospi') && nk[lastI] !== null && nk[lastI] !== undefined) dots += '<circle class="us-last kospi" cx="' + px(lastI).toFixed(1) + '" cy="' + pyI(nk[lastI]).toFixed(1) + '" r="3.2"/>';
+
+    return '<svg class="us-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" ' +
+        'aria-label="미국 장단기 금리차(10Y−2Y)와 S&P 500·코스피 비교">' +
+      grid + bands + labs + zero + lineP + lineK + lineS + xlab + dots +
+      '<line class="us-cross" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="var(--text-faint)" ' +
+        'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      '<circle class="us-hdot spread" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="us-hdot sp500" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="us-hdot kospi" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<rect class="us-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  function usKpis(rows, period) {
+    if (!rows.length) return '';
+    var last = rows[rows.length - 1];
+    var word = usPrevWord(period);
+    var ls = usLast(rows, 's'), ps_ = usLast(rows, 'p'), ks_ = usLast(rows, 'k');
+    var st = usStatus(ls.v);
+    var chg = null;
+    var prevS = ls.i > 0 ? usPrev(rows, 's', ls.i) : null;
+    if (prevS !== null && ls.v !== null) chg = ls.v - prevS;
+    var live = usLiveSpread();
+    var stale = (ls.d && last.d && ls.d !== last.d) ? ' · ' + usLabel(ls.d, period) + ' 기준' : '';
+
+    var spreadSub = word + ' 대비' + (chg === null ? ' —' : ' ' + (chg > 0 ? '+' : '') + fmt(chg, 2) + '%p') + stale +
+      (live === null ? '' : ' · 실시간 ' + (live > 0 ? '+' : '') + fmt(live, 3) + '%p');
+    var spSub = '', koSub = '';
+    var pv = ps_.i > 0 ? usPrev(rows, 'p', ps_.i) : null;
+    var kv = ks_.i > 0 ? usPrev(rows, 'k', ks_.i) : null;
+    var pchg = (pv && ps_.v !== null) ? ps_.v - pv : null;
+    var kchg = (kv && ks_.v !== null) ? ks_.v - kv : null;
+    var pBase = usFirst(rows, 'p'), kBase = usFirst(rows, 'k');
+    var pRet = (pBase && ps_.v !== null) ? (ps_.v / pBase - 1) * 100 : null;
+    var kRet = (kBase && ks_.v !== null) ? (ks_.v / kBase - 1) * 100 : null;
+    spSub = word + ' ' + (pchg === null ? '—' : (pchg > 0 ? '+' : '') + fmt(pchg, 2)) +
+      (pRet === null ? '' : ' · 구간 ' + pct(pRet, 1));
+    koSub = word + ' ' + (kchg === null ? '—' : (kchg > 0 ? '+' : '') + fmt(kchg, 2)) +
+      (kRet === null ? '' : ' · 구간 ' + pct(kRet, 1));
+
+    return '<div class="us-kpis">' +
+      '<div class="us-kpi spread' + (usOn('spread') ? '' : ' off') + '" data-uslegkpi="spread">' +
+        '<div class="us-kpi-top"><i class="us-dot spread"></i><span>미국 10Y−2Y</span>' +
+        '<em class="us-badge ' + st.key + '">' + st.label + '</em></div>' +
+        '<div class="us-kpi-val">' + (ls.v === null ? '—' : (ls.v > 0 ? '+' : '') + fmt(ls.v, 2)) + '<small>%p</small></div>' +
+        '<div class="us-kpi-sub">' + spreadSub + '</div></div>' +
+      '<div class="us-kpi sp500' + (usOn('sp500') ? '' : ' off') + '" data-uslegkpi="sp500">' +
+        '<div class="us-kpi-top"><i class="us-dot sp500"></i><span>S&amp;P 500</span></div>' +
+        '<div class="us-kpi-val">' + fmt(ps_.v, 2) + '</div>' +
+        '<div class="us-kpi-sub">' + spSub + '</div></div>' +
+      '<div class="us-kpi kospi' + (usOn('kospi') ? '' : ' off') + '" data-uslegkpi="kospi">' +
+        '<div class="us-kpi-top"><i class="us-dot kospi"></i><span>코스피</span></div>' +
+        '<div class="us-kpi-val">' + fmt(ks_.v, 2) + '</div>' +
+        '<div class="us-kpi-sub">' + koSub + '</div></div>' +
+      '</div>';
+  }
+
+  function usTableHtml(rows, period) {
+    var cap = US_TABLE[period] || 36;
+    var shown = rows.slice(-cap).reverse();
+    var body = shown.map(function (r) {
+      var st = usStatus(r.s);
+      return '<tr>' +
+        '<td class="us-d">' + usLabel(r.d, period) + '</td>' +
+        '<td class="' + (r.s === null || r.s === undefined ? '' : cls(r.s)) + '"><b>' +
+          (r.s === null || r.s === undefined ? '—' : (r.s > 0 ? '+' : '') + fmt(r.s, 2)) + '</b></td>' +
+        '<td class="us-st ' + st.key + '">' + st.label + '</td>' +
+        '<td>' + fmt(r.p, 2) + '</td>' +
+        '<td>' + fmt(r.k, 2) + '</td>' +
+        '</tr>';
+    }).join('');
+    var whole = (period === 'daily' || period === 'weekly') ? '일·주 단위는 최근 5년' : '2000년 1월부터';
+    return '<div class="table-wrap"><table class="us-table">' +
+      '<thead><tr><th>기간</th><th>10Y−2Y(%p)</th><th>상태</th><th>S&amp;P 500</th><th>코스피</th></tr></thead>' +
+      '<tbody>' + (body || '<tr><td colspan="5">표시할 값이 없습니다.</td></tr>') + '</tbody></table></div>' +
+      '<div class="hint">최근 ' + shown.length + '개 표시 · 전체 ' + rows.length + '개 (' + whole + ')</div>';
+  }
+
+  function usCardHtml() {
+    var M = STATE.us;
+    if (!M) {
+      return '<div class="card us-card"><div class="block-title">' + US_TITLE + '</div>' +
+        '<div class="note">시계열(data/us_spread_series.json)을 불러오는 중입니다.</div></div>';
+    }
+    var period = STATE.usPeriod || 'monthly';
+    var meta = usPeriodMeta(period);
+    var rows = usRows(period);
+    if (!rows.length) {
+      return '<div class="card us-card"><div class="block-title">' + US_TITLE + '</div>' +
+        '<div class="note">시계열을 만들지 못했습니다. (원천: FRED T10Y2Y · Yahoo ^GSPC·^KS11)</div></div>';
+    }
+    var shown = rows.slice(-(US_LIMIT[period] || rows.length));
+    var seg = US_PERIODS.map(function (p) {
+      return '<button class="mx-seg-btn' + (p.id === period ? ' on' : '') + '" role="tab" data-us="' + p.id +
+        '" aria-selected="' + (p.id === period ? 'true' : 'false') + '" title="' + p.desc + '">' + p.label + '</button>';
+    }).join('');
+    var mode = STATE.usMode === 'actual' ? 'actual' : 'base';
+    var modeBtns = [['base', '기준=100'], ['actual', '실제 지수']].map(function (m) {
+      return '<button class="us-mode-btn' + (m[0] === mode ? ' on' : '') + '" data-usmode="' + m[0] + '" ' +
+        'aria-pressed="' + (m[0] === mode ? 'true' : 'false') + '" title="' + (m[0] === 'base'
+          ? '두 지수를 시작값=100 으로 맞춰 상대 수익률을 봅니다' : 'S&P 500·코스피 실제 지수 값을 그대로 봅니다') +
+        '">' + m[1] + '</button>';
+    }).join('');
+    var last = shown[shown.length - 1];
+    var legend = US_DEFS.map(function (def) {
+      var lv = usLast(shown, def.row);
+      var unit = def.k === 'spread' ? '%p' : '';
+      var val = lv.v === null ? '—' : (def.k === 'spread' ? (lv.v > 0 ? '+' : '') + fmt(lv.v, 2) : fmt(lv.v, 2));
+      return '<button type="button" class="us-legend-item ' + def.k + (usOn(def.k) ? '' : ' off') + '" data-usleg="' + def.k +
+        '" aria-pressed="' + (usOn(def.k) ? 'true' : 'false') + '" title="눌러서 이 선을 켜고 끕니다">' +
+        '<i class="us-dot ' + def.k + '"></i><span>' + def.name + '</span> <b>' + val + unit + '</b></button>';
+    }).join('');
+
+    return '<div class="card us-card">' +
+      '<div class="us-head">' +
+      '<div class="block-title">' + US_TITLE +
+      ' <span class="hint" style="font-weight:400">' + usLabel(shown[0].d, period) + ' ~ ' +
+      usLabel(last.d, period) + ' · ' + meta.desc + '</span></div>' +
+      '<div class="us-ctrls">' +
+        '<div class="mx-seg us-seg" role="tablist" aria-label="집계 단위">' + seg + '</div>' +
+        '<div class="us-mode" role="group" aria-label="지수 표시 방식">' + modeBtns + '</div>' +
+      '</div></div>' +
+      usKpis(shown, period) +
+      '<div class="us-chart-wrap">' + usSvg(shown, period) + '<div class="us-tip" hidden></div></div>' +
+      '<div class="us-legend" role="group" aria-label="계열 켜기/끄기">' + legend + '</div>' +
+      '<p class="hint us-basis">왼쪽 축은 미국 국채 10년−2년 금리차(%p, 점선 0.00 = 역전 경계), 오른쪽 축은 지수입니다. ' +
+      '붉은 띠가 역전 구간이고, 지수는 ' + (mode === 'base' ? '구간 시작=100 으로 맞춘 상대 흐름' : '실제 지수 값') +
+      '입니다. 범례를 누르면 그 선을 켜고 끕니다. 상태는 역전(&lt;0) · 축소(0~0.5%p) · 정상(0.5%p 이상)으로 나눕니다.</p>' +
+      '<p class="hint us-read">💡 금리차가 0 아래로 내려간 뒤 6~18개월쯤 지나 경기 둔화·금리 인하가 오는 경우가 많고, ' +
+      '역전이 풀려 0 위로 올라오는 시점은 둔화가 실제로 드러나는 국면과 겹치는 편입니다. ' +
+      '주가는 그 신호보다 먼저 움직이므로, 붉은 띠 안에서 지수가 어떻게 움직였는지 함께 보세요.</p>' +
+      usTableHtml(shown, period) +
+      foldNote('시계열 기준·출처·한계', (M.note || '') +
+        '<p class="us-basis">' + (M.basis || '') + '</p>' +
+        ((M.limits || []).length ? '<ul>' + M.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
+        ((M.sources || []).length ? '<p>출처: ' + M.sources.map(function (s) { return s.name + ' — ' + s.use; }).join(' / ') + '</p>' : '')) +
+      '</div>';
+  }
+
+  function usRenderHost() {
+    var host = $('#usHost');
+    if (!host) return;
+    host.innerHTML = usCardHtml();
+    bindUs();
+  }
+
+  function usLoad() {
+    if (!STATE.us && STATE.data && STATE.data.us_spread_series) {
+      STATE.us = STATE.data.us_spread_series;
+      usRenderHost();
+      return;
+    }
+    if (STATE.us || STATE.usLoading) { if (STATE.us) usRenderHost(); return; }
+    STATE.usLoading = true;
+    fetch('data/us_spread_series.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { STATE.us = d || null; STATE.usLoading = false; usRenderHost(); })
+      .catch(function () { STATE.usLoading = false; });
+  }
+
+  /* 단위·지수 표시 전환, 범례 켜기/끄기, 크로스헤어 */
+  function bindUs() {
+    var host = $('#usHost');
+    if (!host) return;
+    var btns = host.querySelectorAll('[data-us]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.usPeriod = btn.getAttribute('data-us');
+          usRenderHost();
+        });
+      })(btns[i]);
+    }
+    var modes = host.querySelectorAll('[data-usmode]');
+    for (var m = 0; m < modes.length; m++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.usMode = btn.getAttribute('data-usmode') === 'actual' ? 'actual' : 'base';
+          usRenderHost();
+        });
+      })(modes[m]);
+    }
+    var legs = host.querySelectorAll('[data-usleg]');
+    for (var j = 0; j < legs.length; j++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var k = btn.getAttribute('data-usleg');
+          STATE.usOff = STATE.usOff || {};
+          var onCount = US_DEFS.filter(function (d) { return usOn(d.k); }).length;
+          if (!STATE.usOff[k] && onCount <= 1) return;      // 마지막 하나는 끄지 않는다
+          STATE.usOff[k] = !STATE.usOff[k];
+          usRenderHost();
+        });
+      })(legs[j]);
+    }
+
+    var svg = host.querySelector('.us-chart');
+    var tip = host.querySelector('.us-tip');
+    var geo = STATE.usGeo;
+    if (!svg || !tip || !geo) return;
+    var period = STATE.usPeriod || 'monthly';
+    var rows = usRows(period).slice(-(US_LIMIT[period] || 1e9));
+    var n = geo.n;
+    if (rows.length !== n || n < 2) return;
+    var W = geo.W, L = geo.L, T = geo.T, B = geo.B, plotW = geo.plotW, plotH = geo.plotH;
+    var narrow = W <= 640;
+    var px = function (idx) { return L + plotW * idx / (n - 1); };
+    var pyS = function (v) { return T + plotH * (1 - (v - geo.sr[0]) / (geo.sr[1] - geo.sr[0])); };
+    var pyI = function (v) { return T + plotH * (1 - (v - geo.ir[0]) / (geo.ir[1] - geo.ir[0])); };
+    var cross = svg.querySelector('.us-cross');
+    var dotS = svg.querySelector('.us-hdot.spread');
+    var dotP = svg.querySelector('.us-hdot.sp500');
+    var dotK = svg.querySelector('.us-hdot.kospi');
+
+    function normP(v) { return (geo.useBase && v !== null && v !== undefined) ? v / geo.bP * 100 : v; }
+    function normK(v) { return (geo.useBase && v !== null && v !== undefined) ? v / geo.bK * 100 : v; }
+
+    function put(el, idx, val, py) {
+      if (!el) return;
+      if (val === null || val === undefined) { el.setAttribute('opacity', '0'); return; }
+      el.setAttribute('cx', px(idx).toFixed(1));
+      el.setAttribute('cy', py(val).toFixed(1));
+      el.setAttribute('opacity', '1');
+    }
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * W;
+      var idx = Math.round((vx - L) / plotW * (n - 1));
+      idx = Math.max(0, Math.min(n - 1, idx));
+      var r = rows[idx];
+      var x = px(idx).toFixed(1);
+      if (cross) { cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1'); }
+      if (usOn('spread')) put(dotS, idx, r.s, pyS); else if (dotS) dotS.setAttribute('opacity', '0');
+      if (usOn('sp500')) put(dotP, idx, normP(r.p), pyI); else if (dotP) dotP.setAttribute('opacity', '0');
+      if (usOn('kospi')) put(dotK, idx, normK(r.k), pyI); else if (dotK) dotK.setAttribute('opacity', '0');
+      var st = usStatus(r.s);
+      var baseP = usFirst(rows, 'p'), baseK = usFirst(rows, 'k');
+      var rp = (baseP && r.p !== null) ? (r.p / baseP - 1) * 100 : null;
+      var rk = (baseK && r.k !== null) ? (r.k / baseK - 1) * 100 : null;
+      tip.hidden = false;
+      tip.innerHTML = '<b>' + usLabel(r.d, period) + '</b>' +
+        '<span class="spread">10Y−2Y <b>' + (r.s === null ? '—' : (r.s > 0 ? '+' : '') + fmt(r.s, 2) + '%p') +
+          '</b> <em class="us-badge ' + st.key + '">' + st.label + '</em></span>' +
+        '<span class="sp500">S&amp;P 500 <b>' + fmt(r.p, 2) + '</b>' +
+          (rp === null ? '' : ' <span class="dim">' + pct(rp, 1) + '</span>') + '</span>' +
+        '<span class="kospi">코스피 <b>' + fmt(r.k, 2) + '</b>' +
+          (rk === null ? '' : ' <span class="dim">' + pct(rk, 1) + '</span>') + '</span>' +
+        (narrow ? '' : '<span class="dim">괄호 = 구간 시작 대비 수익률</span>');
+      var left = px(idx) / W * rect.width;
+      left = Math.max(narrow ? 72 : 90, Math.min(rect.width - (narrow ? 72 : 90), left));
+      tip.style.left = left + 'px';
+    }
+    function leave() {
+      if (cross) cross.setAttribute('opacity', '0');
+      [dotS, dotP, dotK].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
       tip.hidden = true;
     }
     svg.addEventListener('mousemove', move);

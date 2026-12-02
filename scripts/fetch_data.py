@@ -2227,8 +2227,8 @@ def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[
                     "가격이 구름대 아래에 머물고 있어요." if sc <= 45 else
                     "구름대 근처에서 방향을 찾고 있어요.")
         elif key == "macd":
-            value = f"MACD {a["i_macd"][i]:+,.2f} · 히스토그램 {a["i_macd_hist"][i]:+,.2f}" \
-                if a["i_macd"][i] is not None and a["i_macd_hist"][i] is not None else "—"
+            value = f"MACD {a['i_macd'][i]:+,.2f} · 히스토그램 {a['i_macd_hist'][i]:+,.2f}" \
+                if a['i_macd'][i] is not None and a['i_macd_hist'][i] is not None else "—"
             note = ("상승 힘(히스토그램)이 커지고 있어요." if sc >= 55 else
                     "하락 힘이 상승 힘보다 세요." if sc <= 45 else
                     "상승·하락 힘이 비슷해요.")
@@ -2248,8 +2248,8 @@ def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[
                     "거래량이 20일 평균 흐름보다 매도 쪽으로 기울어 있어요." if sc <= 45 else
                     "거래량은 20일 평균과 비슷한 수준이에요.")
         elif key == "adx":
-            value = (f"ADX {a["i_adx"][i]:.1f} · +DI {a["i_pdi"][i]:.1f} / -DI {a["i_ndi"][i]:.1f}"
-                     if a["i_adx"][i] is not None and a["i_pdi"][i] is not None else "—")
+            value = (f"ADX {a['i_adx'][i]:.1f} · +DI {a['i_pdi'][i]:.1f} / -DI {a['i_ndi'][i]:.1f}"
+                     if a['i_adx'][i] is not None and a['i_pdi'][i] is not None else "—")
             _adx, _pdi, _ndi = a["i_adx"][i], a["i_pdi"][i], a["i_ndi"][i]
             if _adx is None or _pdi is None or _ndi is None:
                 note = "추세 강도를 계산하지 못했어요."
@@ -2290,8 +2290,8 @@ def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[
             else:
                 note = "밴드 가운데에서 움직이고 있어요."
         elif key == "cci":
-            value = f"CCI {a["i_cci"][i]:+.0f}" if a["i_cci"][i] is not None else "—"
-            _cci = a["i_cci"][i]
+            value = f"CCI {a['i_cci'][i]:+.0f}" if a['i_cci'][i] is not None else "—"
+            _cci = a['i_cci'][i]
             if _cci is None:
                 note = "CCI를 계산하지 못했어요."
             elif _cci >= 100:
@@ -4807,6 +4807,7 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
 #   · 상태는 market_data.json["paper_trading"] 에 남기고 다음 수집 때 이어받는다.
 #   · 각 시장(한국·미국)의 새 종가가 들어오면 그 시장 종목만 익절·손절 판정 후 신규 매수.
 #   · 같은 종가로 두 번 체결되지 않도록 시장별 마지막 체결 봉 날짜를 기록한다.
+#   · 수집이 장중 1시간마다 돌므로, 아직 확정되지 않은 장중 봉으로는 매매하지 않는다(_bar_is_final).
 # --------------------------------------------------------------------------------------
 
 PAPER_START = "2026-12-01"
@@ -4971,6 +4972,31 @@ def _empty_team(key: str) -> Dict[str, Any]:
             "last_bar": {}, "day1_done": False}
 
 
+def _bar_is_final(market: str, bd: str,
+                  now_kst: Optional[dt.datetime] = None) -> bool:
+    """해당 시장의 그 봉이 '확정 종가'인지 판정한다.
+
+    수집이 장중에도 여러 번 돌기 때문에, 마지막 봉이 오늘 장중에 만들어지는 중이면
+    그 봉으로는 매매하지 않는다(장중 현재가로 체결되는 것을 막고 종가 기준을 지킨다).
+    봉 날짜는 각 시장의 거래일이고, 판정 기준 시각은 한국 시간(KST)이다.
+    """
+    if not bd:
+        return False
+    now = now_kst or dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
+    try:
+        d = dt.date.fromisoformat(bd)
+    except ValueError:
+        return False
+    if market == "KR":
+        # 국내 정규장은 그 거래일 15:30 KST 에 마감된다.
+        cutoff = dt.datetime.combine(d, dt.time(15, 30), dt.timezone(dt.timedelta(hours=9)))
+    else:
+        # 미국 정규장은 그 거래일 다음날 KST 07:00(서머타임이면 06:00) 에 마감된다.
+        cutoff = dt.datetime.combine(d + dt.timedelta(days=1), dt.time(7, 0),
+                                    dt.timezone(dt.timedelta(hours=9)))
+    return now >= cutoff
+
+
 def _paper_krw(qty: float, price: float, market: str, fx: float) -> float:
     return qty * price * (fx if market == "US" else 1.0)
 
@@ -5105,8 +5131,12 @@ def _paper_sell(team: Dict[str, Any], pos: Dict[str, Any], price: float, fx: flo
 
 def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, Any]],
                          indices: List[Dict[str, Any]], fx_rate: float,
-                         today: str) -> Dict[str, Any]:
-    """이전 상태를 이어받아 오늘 종가 기준으로 A·B·C 3팀의 매매·평가를 갱신한다."""
+                         today: str,
+                         now_kst: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """이전 상태를 이어받아 오늘 종가 기준으로 A·B·C 3팀의 매매·평가를 갱신한다.
+
+    same bar_date → same result(멱등)이고, 장중에 생성 중인 봉은 매매하지 않는다.
+    """
     pt: Dict[str, Any] = {}
     if isinstance(prev, dict) and isinstance(prev.get("teams"), dict):
         pt = json.loads(json.dumps(prev))
@@ -5138,6 +5168,10 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         for market in ("KR", "US"):
             bd = bar_date.get(market)
             if not bd or bd <= str(team["last_bar"].get(market) or ""):
+                continue
+            # 장중에 만들어지고 있는 봉이면 이번 수집에서는 매매하지 않고 기다린다.
+            # (확정 종가로만 체결 · 다음 수집에서 같은 날 봉이 확정되면 그때 한 번만 판정)
+            if not _bar_is_final(market, bd, now_kst):
                 continue
             if bd < PAPER_START or bd > PAPER_END:
                 team["last_bar"][market] = bd

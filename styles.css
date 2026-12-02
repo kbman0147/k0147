@@ -1932,7 +1932,7 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
   }
 
   /* ---- ① 목록형 표 → 카드 ---- */
-  table.m-cards { display: block; width: 100%; border-collapse: separate; }
+  table.m-cards { display: block; width: 100%; min-width: 0 !important; border-collapse: separate; }
   table.m-cards thead { display: none; }
   table.m-cards tbody { display: block; }
   table.m-cards tr {

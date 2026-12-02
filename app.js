@@ -1102,6 +1102,10 @@
             } else if (txt2.length > 14 && !td.classList.contains('m-wide') && !td.getAttribute('colspan')) {
               td.className = (td.className ? td.className + ' ' : '') + 'm-wide';
             }
+            // 값 아래 보조 설명(small)이 붙은 칸은 한 줄 폭을 다 쓴다.
+            if (td.querySelector && td.querySelector('small') && i2 !== titleIdx && !td.classList.contains('m-full')) {
+              td.className = (td.className ? td.className + ' ' : '') + 'm-full';
+            }
           }
         }
       }

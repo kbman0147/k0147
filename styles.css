@@ -1952,12 +1952,13 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
     color: var(--text-faint); font-size: 10.5px; font-weight: 600;
     text-align: left; white-space: nowrap;
   }
-  /* 값이 길면 값 쪽만 줄인다(라벨은 끝까지 보이게). */
+  /* 값이 길면 칸 안에서만 잘리고, 라벨은 끝까지 보이게 둔다. */
   table.m-cards td { overflow: hidden; }
-  table.m-cards td > * { flex: 0 1 auto; min-width: 0; }
-  table.m-cards td > b, table.m-cards td > span, table.m-cards td > small {
-    overflow: hidden; text-overflow: ellipsis;
+  table.m-cards td > b, table.m-cards td > span { flex: 0 0 auto; }
+  table.m-cards td > small {
+    flex: 0 0 auto; margin-left: 4px; font-size: 10.5px; color: var(--text-faint);
   }
+  table.m-cards td.m-full { grid-column: 1 / -1; }
   table.m-cards td.m-title {
     grid-column: 1 / -1; display: block; text-align: left;
     font-weight: 700; font-size: 13.5px; line-height: 1.45;

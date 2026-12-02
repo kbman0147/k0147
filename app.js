@@ -1217,7 +1217,7 @@
   /* ETF 이름으로 듀레이션 성격을 짧게 분류한다(표의 보조 설명). */
   function bondEtfType(name) {
     var n = String(name || '');
-    if (/(머니마켓|CD금리|KOFR|단기채|단기)/.test(n)) return '단기금리형';
+    if (/(머니마켓|CD|KOFR|단기채|단기)/.test(n)) return '단기금리형';
     if (/(미국.*(국채|30년|10년)|Treasury|TLT)/i.test(n)) return '미국채';
     if (/(종합채권|회사채|국고채|국채)/.test(n)) return '종합·국채';
     if (/채권/.test(n)) return '채권';

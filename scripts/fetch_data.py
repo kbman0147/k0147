@@ -21,6 +21,8 @@
 8) DART OpenAPI(선택)              : 사용자 인증키를 넣었을 때만 기업개황·공시 원문 조회
 9) NAVER 종목 뉴스 / Yahoo 검색 뉴스 : 상세 수록 68개 종목·ETF의 최근 뉴스 최대 3건
 10) Yahoo quoteSummary calendarEvents : 실적 발표일·배당락일·배당 지급일(제공되지 않으면 비움)
+11) NAVER 증권 업종·테마 랭킹 API   : 국내 업종 79개·테마 266개의 등락률·시총·상승/하락 종목수·주도주
+                                     (지수·시황 탭의 업종·테마 히트맵 트리맵)
 
 원칙
 ----
@@ -4183,6 +4185,115 @@ def _supply_row(deal: Optional[Dict[str, Any]], unit: str) -> Optional[Dict[str,
     }
 
 
+# --------------------------------------------------------------------------------------
+# NAVER 증권 업종·테마 랭킹 — 지수·시황 탭의 "업종별·테마별 등락 히트맵(트리맵)" 데이터
+#   타일 넓이 = 시가총액 비중, 타일 색 = 전일 대비 등락률. 값은 공개 랭킹 API 응답 그대로 쓴다.
+# --------------------------------------------------------------------------------------
+
+KR_SECTOR_SIZE = 100         # 한 페이지 요청 건수(API 최대)
+KR_SECTOR_MAX_PAGES = 6      # 테마는 300개가 넘어 커서로 여러 장 받는다
+KR_THEMES_SHOWN = 60         # 화면(트리맵)에 싣는 테마 수 — 시가총액 상위
+
+
+def _kr_sector_rankings(kind: str, size: int = KR_SECTOR_SIZE,
+                        max_pages: int = KR_SECTOR_MAX_PAGES) -> List[Dict[str, Any]]:
+    """업종(industries)·테마(themes) 등락률 랭킹 전체. 커서 페이지네이션을 끝까지 따라간다."""
+    rows: List[Dict[str, Any]] = []
+    cursor: Optional[str] = None
+    for _page in range(max_pages):
+        path = (f"/api/stockSecurity/rankings/v2/domestic/{kind}"
+                f"?sortType=changeRate&size={size}&period=daily")
+        if cursor:
+            path += "&cursor=" + urllib.parse.quote(cursor, safe="")
+        d = naver_web_json(path)
+        if not d:
+            break
+        rows.extend(d.get("items") or [])
+        cursor = d.get("cursor")
+        if not d.get("hasNext") or not cursor:
+            break
+    return rows
+
+
+def _kr_sector_item(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """랭킹 한 행 → 화면용 레코드. 이름·등락률이 없으면 버린다(값을 만들어내지 않는다)."""
+    name = (it.get("name") or "").strip()
+    chg = num(it.get("changeRate"))
+    if not name or chg is None:
+        return None
+    cap = num(it.get("totalMarketCap"))
+    tops = it.get("topByMarketCap") or []
+    hot = it.get("topByChangeRate") or []
+    leader = tops[0] if tops else {}
+    lead_cap = num(leader.get("value")) if leader else None
+    row: Dict[str, Any] = {
+        "name": name,
+        "code": str(it.get("code") or ""),
+        "change_pct": rnd(chg, 2),
+        "rising": int(num(it.get("risingCount")) or 0),
+        "flat": int(num(it.get("unchangedCount")) or 0),
+        "falling": int(num(it.get("fallingCount")) or 0),
+        "market_cap": cap,
+        "trading_value": num(it.get("totalTradingValue")),
+        "leader": (leader.get("name") or None) if leader else None,
+        "leader_change_pct": num(leader.get("value")) if leader else None,
+        "leader_share_pct": (rnd(lead_cap / cap * 100, 1)
+                             if (lead_cap and cap and cap > 0) else None),
+        "hot": (hot[0].get("name") if hot else None),
+        "hot_change_pct": num(hot[0].get("value")) if hot else None,
+    }
+    return row
+
+
+def _kr_sector_block(kind: str, label: str, shown: int,
+                     note: str) -> Dict[str, Any]:
+    raw = _kr_sector_rankings(kind)
+    rows = [r for r in (_kr_sector_item(it) for it in raw) if r]
+    if not rows:
+        return {}
+    total_cap = sum(r["market_cap"] for r in rows if r.get("market_cap"))
+    for r in rows:                       # 타일 넓이 = 같은 목록 안에서의 시가총액 비중(%)
+        cap = r.get("market_cap")
+        r["weight_pct"] = rnd(cap / total_cap * 100, 2) if (cap and total_cap) else None
+    rows.sort(key=lambda r: (-(r.get("market_cap") or 0), -abs(r.get("change_pct") or 0)))
+    keep = rows[:shown]
+    return {
+        "label": label,
+        "count": len(rows),
+        "shown": len(keep),
+        "total_market_cap": total_cap,
+        "shown_market_cap_pct": rnd(sum(r["market_cap"] or 0 for r in keep) / total_cap * 100, 1)
+        if total_cap else None,
+        "up": sum(1 for r in rows if (r.get("change_pct") or 0) > 0),
+        "down": sum(1 for r in rows if (r.get("change_pct") or 0) < 0),
+        "flat": sum(1 for r in rows if (r.get("change_pct") or 0) == 0),
+        "note": note,
+        "items": keep,
+    }
+
+
+def collect_kr_sectors() -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """국내 업종별·테마별 등락률 블록(업종 79개 전체 · 테마는 시총 상위 60개)."""
+    asof = dt.datetime.now(KST).isoformat(timespec="seconds")
+    sectors = _kr_sector_block(
+        "industries", "업종", 999,
+        "타일 넓이는 업종 시가총액 비중, 색은 전일 대비 등락률입니다(NAVER 증권 업종 분류 기준).")
+    themes = _kr_sector_block(
+        "themes", "테마", KR_THEMES_SHOWN,
+        "타일 넓이는 테마 시가총액 비중입니다. 한 종목이 여러 테마에 속해 시가총액이 겹치므로 "
+        "국내 전체 시총 대비 비중은 아닙니다. 등락률 상위 위주로 시총 상위 "
+        f"{KR_THEMES_SHOWN}개만 싣습니다.")
+    for blk in (sectors, themes):
+        if blk:
+            blk["asof"] = asof
+            blk["source"] = "NAVER 증권 업종·테마 랭킹 API"
+    if not sectors:
+        warn("업종별 등락률을 받지 못했습니다(NAVER 증권 랭킹 API)")
+    if not themes:
+        warn("테마별 등락률을 받지 못했습니다(NAVER 증권 랭킹 API)")
+    return sectors, themes
+
+
 def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
     """국내 현물·선물 수급 + 프로그램 매매. NAVER 공개 API 기준."""
     kospi = naver_index_integration("KOSPI")
@@ -5567,11 +5678,37 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="상장법인 목록(data/krx_list.json) 캐시를 무시하고 재수집")
     ap.add_argument("--dart-key", default=os.environ.get("DART_API_KEY", "").strip(),
                     help="DART OpenAPI 인증키(선택). 없으면 DART API 수집을 건너뜁니다.")
+    ap.add_argument("--only-sectors", action="store_true",
+                    help="업종별·테마별 등락률만 다시 받아 기존 market_data.json 에 덮어쓴다(빠른 갱신)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
 
     started = dt.datetime.now(dt.timezone.utc)
+
+    if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)
+        prev_data = load_previous(args.out)
+        sectors, themes = collect_kr_sectors()
+        if not (sectors or themes):
+            print("[fetch] 업종·테마 데이터를 받지 못했습니다", file=sys.stderr)
+            return 1
+        if sectors:
+            prev_data["sectors_kr"] = sectors
+        if themes:
+            prev_data["themes_kr"] = themes
+        meta = prev_data.setdefault("meta", {})
+        counts = meta.setdefault("counts", {})
+        counts["sectors_kr"] = (prev_data.get("sectors_kr") or {}).get("count", 0)
+        counts["themes_kr"] = (prev_data.get("themes_kr") or {}).get("count", 0)
+        meta.setdefault("sources", []).append(
+            {"name": "NAVER 증권 업종·테마 랭킹 API",
+             "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"})
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        print(f"[fetch] 업종 {counts['sectors_kr']}개 · 테마 {counts['themes_kr']}개 갱신 "
+              f"→ {args.out}")
+        return 0
+
     prev = load_previous(args.out)
     prev_history = (prev.get("supply") or {}).get("history") or []
     data_dir = os.path.dirname(args.out)
@@ -5583,6 +5720,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
     supply = collect_supply(prev_history)
+    kr_sectors, kr_themes = collect_kr_sectors()
     etf_list = collect_etf_list()
     PRE["etf"] = {i["code"]: i for i in etf_list.get("items") or []}
     prefetch_all()
@@ -5622,6 +5760,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "SEC EDGAR 공개 API", "use": "미국 종목 10-K·10-Q·8-K·20-F·6-K 공시 목록·원문 URL·XBRL 재무(companyfacts)"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
                 {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
+                {"name": "NAVER 증권 업종·테마 랭킹 API",
+                 "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"},
                 {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고·주식형 펀드 설정액 일별"},
                 {"name": "NAVER 일봉(siseJson)", "use": "코스피·코스닥 일봉 OHLCV 보완"},
                 {"name": "한국은행 ECOS OpenAPI", "use": "M2 통화량(평잔, 원계열) 월별"},
@@ -5665,6 +5805,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "fx": len(fx["items"]),
                 "liquidity_kr": len(kr_liquidity["items"]),
                 "bonds": len(bonds["items"]),
+                "sectors_kr": (kr_sectors or {}).get("count", 0),
+                "themes_kr": (kr_themes or {}).get("count", 0),
                 "companies": len(companies["reports"]),
                 "krx_list": (krx.get("counts") or {}).get("total", 0),
                 "supply_spot_markets": sum(1 for v in supply["spot"].values() if v),
@@ -5683,6 +5825,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "fx": fx,
         "liquidity_kr": kr_liquidity,
         "bonds": bonds,
+        "sectors_kr": kr_sectors,
+        "themes_kr": kr_themes,
         "supply": supply,
         "stocks": stocks,
         "volume_surge": volume_surge,

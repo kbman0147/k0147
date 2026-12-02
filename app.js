@@ -51,7 +51,9 @@
     risingAsset: 'ALL',      // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
-    krrPeriod: 'daily'       // 그 시계열의 집계 주기(일·주·월·분기·연)
+    krrPeriod: 'daily',      // 그 시계열의 집계 주기(일·주·월·분기·연)
+    sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
+    sectorPick: null          // 히트맵에서 고른 업종·테마 이름(아래 상세에 표시)
   };
 
   // 조건 검색 프리셋 — 화면의 모든 값은 수집된 실데이터(signal/지표)로만 판정한다.
@@ -356,13 +358,17 @@
     syncTopbarHeight();
     centerActiveTab(false);
     if (typeof window !== 'undefined' && window.addEventListener) {
-      window.addEventListener('resize', function () { syncTopbarHeight(); applyMetaLine(); centerActiveTab(false); });
+      window.addEventListener('resize', function () {
+        syncTopbarHeight(); applyMetaLine(); centerActiveTab(false);
+        if (STATE.data && $('#sectorThemes')) renderSectors();   // 타일 크기는 화면 폭에 맞춰 다시 계산
+      });
     }
     STATE.favs = loadFavs();
     STATE.portfolio = loadPortfolio();
     STATE.strategy = loadStrategy();
     try { STATE.dartKey = localStorage.getItem('si-dart-key') || ''; } catch (e) { STATE.dartKey = ''; }
     $('#reloadBtn').addEventListener('click', function () { loadData(true); });
+    bindShare();
     initHistory();
     loadData(false);
   }
@@ -611,6 +617,7 @@
       STATE.target = first ? { type: 'index', key: first.key } : (d.stocks[0] ? { type: 'stock', key: d.stocks[0].code } : null);
     }
     renderIndices();
+    renderSectors();
     renderSupply();
     renderLiquidity();
     renderBonds();
@@ -1071,6 +1078,409 @@
       });
     });
     bindTargetCards($('#indexGrid'));
+  }
+
+  /* ---------------------------------------------------------------- 공유
+     헤더의 공유 버튼 → 기기 공유 창(모바일) · 링크 복사 · 페이스북 · X.
+     주소는 지금 보고 있는 탭 해시까지만 담는다. 보유종목·관심종목은 localStorage 에만 있어
+     링크에 실리지 않으므로 공유해도 개인 기록이 노출되지 않는다. */
+  var SHARE_BASE = 'https://kbman0147.github.io/k0147/';
+  var SHARE_TITLE = 'Stock Insight — 개인투자용 시장 분석';
+  var SHARE_TEXT = '지수·수급·유동성·종목발굴·차트·보유종목·모의투자를 한 화면에서 보는 시장 분석 보드';
+
+  function shareUrl() {
+    var hash = '';
+    try { hash = (location && location.hash ? location.hash : '').replace(/^#\/?/, ''); } catch (e) { hash = ''; }
+    return SHARE_BASE + (hash ? '#' + hash : '');
+  }
+
+  function canNativeShare() {
+    try { return typeof navigator !== 'undefined' && !!navigator && typeof navigator.share === 'function'; }
+    catch (e) { return false; }
+  }
+
+  var toastTimer = null;
+  function showToast(msg) {
+    var el = $('#toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    el.classList.add('is-on');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.classList.remove('is-on');
+      el.hidden = true;
+    }, 2200);
+  }
+
+  function copyShareLink() {
+    var url = shareUrl();
+    var done = function () { showToast('링크가 복사되었습니다'); };
+    var fallback = function () {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = url; ta.setAttribute('readonly', 'readonly');
+        ta.style.position = 'absolute'; ta.style.left = '-9999px';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand && document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) done(); else showToast('복사하지 못했습니다. 주소창의 링크를 복사해 주세요.');
+      } catch (e) {
+        showToast('복사하지 못했습니다. 주소창의 링크를 복사해 주세요.');
+      }
+    };
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done, fallback);
+      } else { fallback(); }
+    } catch (e) { fallback(); }
+  }
+
+  function openShareWindow(url) {
+    try {
+      var w = window.open(url, '_blank', 'noopener,noreferrer,width=620,height=560');
+      if (!w) showToast('팝업이 막혔습니다. 브라우저의 팝업 차단을 풀어 주세요.');
+    } catch (e) { showToast('공유 창을 열지 못했습니다.'); }
+  }
+
+  function closeShareMenu() {
+    var menu = $('#shareMenu'), btn = $('#shareBtn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function bindShare() {
+    var btn = $('#shareBtn'), menu = $('#shareMenu');
+    if (!btn || !menu) return;
+    var devBtn = menu.querySelector('[data-share="device"]');
+    // 기기 공유 창(navigator.share)을 지원하지 않는 브라우저에서는 그 항목을 감춘다.
+    if (devBtn && !canNativeShare()) devBtn.hidden = true;
+
+    btn.addEventListener('click', function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      var willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('click', function (e) {
+        if (menu.hidden) return;
+        var t = e && e.target;
+        if (t && (menu.contains ? menu.contains(t) : false)) return;
+        if (t && btn.contains && btn.contains(t)) return;
+        closeShareMenu();
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e && (e.key === 'Escape' || e.key === 'Esc')) closeShareMenu();
+      });
+    }
+
+    $$('[data-share]', menu).forEach(function (item) {
+      item.addEventListener('click', function () {
+        var kind = item.getAttribute('data-share');
+        var url = shareUrl();
+        closeShareMenu();
+        if (kind === 'device') {
+          if (!canNativeShare()) { copyShareLink(); return; }
+          try {
+            navigator.share({ title: SHARE_TITLE, text: SHARE_TEXT, url: url })
+              .catch(function () { /* 사용자가 취소한 경우는 조용히 넘긴다 */ });
+          } catch (e) { copyShareLink(); }
+        } else if (kind === 'copy') {
+          copyShareLink();
+        } else if (kind === 'facebook') {
+          openShareWindow('https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url));
+        } else if (kind === 'x') {
+          openShareWindow('https://twitter.com/intent/tweet?url=' + encodeURIComponent(url) +
+            '&text=' + encodeURIComponent(SHARE_TITLE + ' — ' + SHARE_TEXT));
+        }
+      });
+    });
+  }
+
+  /* ---------------------------------------------------------------- 업종·테마 등락 히트맵(트리맵)
+     NAVER 증권 업종·테마 랭킹의 실제 시가총액·등락률로 그린다.
+     타일 넓이 = 시가총액 비중, 타일 색 = 전일 대비 등락률(상승 빨강 / 하락 파랑),
+     작은 타일은 글자를 줄이거나 숨기고, 누르면 아래 상세에 전체 값이 뜬다. */
+  var HM_LIMIT = 45;          // 트리맵에 그리는 타일 수(시총 상위)
+  var HM_LEGEND = [
+    { cls: 'hm-up4', label: '+6%↑' }, { cls: 'hm-up3', label: '+3%' }, { cls: 'hm-up2', label: '+1%' },
+    { cls: 'hm-up1', label: '0%↑' }, { cls: 'hm-flat', label: '보합' },
+    { cls: 'hm-down1', label: '0%↓' }, { cls: 'hm-down2', label: '-1%' },
+    { cls: 'hm-down3', label: '-3%' }, { cls: 'hm-down4', label: '-6%↓' }
+  ];
+
+  function escHtml(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* 등락률 → 타일 색 단계(상승 4단계 · 보합 · 하락 4단계) */
+  function hmClass(v) {
+    if (v === null || v === undefined || !isFinite(v)) return 'hm-flat';
+    if (v >= 6) return 'hm-up4';
+    if (v >= 3) return 'hm-up3';
+    if (v >= 1) return 'hm-up2';
+    if (v > 0) return 'hm-up1';
+    if (v === 0) return 'hm-flat';
+    if (v > -1) return 'hm-down1';
+    if (v > -3) return 'hm-down2';
+    if (v > -6) return 'hm-down3';
+    return 'hm-down4';
+  }
+
+  /* Squarified Treemap — 넓이 비율을 지키면서 타일을 최대한 정사각형에 가깝게 배치한다.
+     표준 squarify(브리슨) 알고리즘: 짧은 변을 따라 한 줄(row)씩 채우고,
+     그 줄의 최악 가로세로비(worst ratio)가 나빠지기 전에 다음 줄로 넘어간다. */
+  function hmWorstRatio(row, side) {
+    var mx = 0, mn = Infinity, sum = 0, i, a;
+    for (i = 0; i < row.length; i++) {
+      a = row[i];
+      if (a > mx) mx = a;
+      if (a < mn) mn = a;
+      sum += a;
+    }
+    if (!(sum > 0) || !(side > 0)) return Infinity;
+    var s2 = side * side, r2 = sum * sum;
+    return Math.max(s2 * mx / r2, r2 / (s2 * mn));
+  }
+
+  /* 타일 넓이로 쓸 값 — 업종·테마 데이터는 weight_pct(시총 비중), 시험용 입력은 w 를 쓴다. */
+  function hmWeight(it) {
+    var v = (it && it.weight_pct !== undefined && it.weight_pct !== null) ? it.weight_pct : (it ? it.w : 0);
+    v = Number(v);
+    return (isFinite(v) && v > 0) ? v : 0.0001;
+  }
+
+  function hmSquarify(items, W, H) {
+    var out = [], total = 0, i;
+    for (i = 0; i < items.length; i++) total += hmWeight(items[i]);
+    if (!(total > 0) || !(W > 0) || !(H > 0)) return out;
+    var scale = (W * H) / total;
+    var nodes = [];
+    for (i = 0; i < items.length; i++) {
+      nodes.push({ it: items[i], area: hmWeight(items[i]) * scale });
+    }
+    var cx = 0, cy = 0, cw = W, ch = H, k = 0;
+    while (k < nodes.length && cw > 0.5 && ch > 0.5) {
+      var side = Math.min(cw, ch);
+      var row = [], rowArea = 0, best = Infinity;
+      while (k < nodes.length) {                      // 한 줄에 넣을 타일을 정한다
+        var a2 = nodes[k].area;
+        var cand = row.concat([a2]);
+        var candArea = rowArea + a2;
+        var w2 = hmWorstRatio(cand, side);
+        if (row.length && w2 > best) break;
+        row = cand; rowArea = candArea; best = w2; k++;
+      }
+      if (!row.length) break;
+      var maxThick = cw >= ch ? cw : ch;
+      var thick = Math.min(rowArea / side, maxThick);
+      if (!(thick > 0)) break;
+      var off = 0, r, len, node;
+      for (r = 0; r < row.length; r++) {
+        len = row[r] / thick;
+        node = nodes[k - row.length + r];
+        if (cw >= ch) {                                // 세로 띠(왼쪽부터)
+          node.x = cx;
+          node.y = cy + off;
+          node.w = thick;
+          node.h = Math.max(0, Math.min(len, ch - off));
+        } else {                                       // 가로 띠(위부터)
+          node.x = cx + off;
+          node.y = cy;
+          node.w = Math.max(0, Math.min(len, cw - off));
+          node.h = thick;
+        }
+        off += len;
+      }
+      if (cw >= ch) { cx += thick; cw -= thick; } else { cy += thick; ch -= thick; }
+    }
+    for (i = 0; i < nodes.length; i++) {
+      if (nodes[i].w > 0.5 && nodes[i].h > 0.5) out.push(nodes[i]);   // 겹치거나 0이 된 타일은 싣지 않는다
+    }
+    return out;
+  }
+
+  function hmBlock() {
+    var d = STATE.data || {};
+    var key = STATE.sectorView === 'themes' ? 'themes_kr' : 'sectors_kr';
+    var blk = d[key] || {};
+    var items = (blk.items || []).slice().sort(function (a, b) {
+      return (b.weight_pct || 0) - (a.weight_pct || 0);
+    });
+    return { key: STATE.sectorView, blk: blk, items: items };
+  }
+
+  /* 타일 안 라벨 — 긴 테마 이름(괄호 설명 등)은 줄여 쓰고, 전체 이름은 툴팁·상세에 남긴다. */
+  function hmLabel(name) {
+    var s2 = String(name || '');
+    var cut = s2.indexOf('(');
+    if (cut > 1) s2 = s2.slice(0, cut).trim();
+    if (s2.length > 13) s2 = s2.slice(0, 12) + '…';
+    return s2;
+  }
+
+  /* 타일 폭에 이름이 들어가는지 어림 계산(한글 글자폭 ≈ 글자크기). 넘치면 말줄임으로 둔다. */
+  function hmFits(text, px, width) {
+    return String(text || '').length * px * 1.02 <= width - 6;
+  }
+
+  function hmTileHtml(t, color) {
+    var it = t.it, area = t.w * t.h, inner = '', label = hmLabel(it.name);
+    var x = t.x + 1, y = t.y + 1, w = Math.max(0, t.w - 2), h = Math.max(0, t.h - 2);
+    var big = area >= 30000 ? ' hm-xl' : '';
+    if (area >= 9000 && w >= 92) {
+      inner = '<span class="hm-name">' + escHtml(label) + '</span>' +
+        '<span class="hm-chg">' + pct(it.change_pct, 2) + '</span>' +
+        (it.weight_pct === null || it.weight_pct === undefined ? ''
+          : '<span class="hm-w">시총 ' + fmt(it.weight_pct, 1) + '%</span>');
+    } else if (area >= 3600 && w >= 58 && hmFits(label, 11, w)) {
+      inner = '<span class="hm-name">' + escHtml(label) + '</span>' +
+        '<span class="hm-chg hm-chg-m">' + pct(it.change_pct, 1) + '</span>';
+    } else if (area >= 1900 && h >= 38 && w >= 40 && hmFits(label, 9.5, w)) {
+      inner = '<span class="hm-name hm-name-s">' + escHtml(label) + '</span>' +
+        '<span class="hm-chg hm-chg-s">' + pct(it.change_pct, 1) + '</span>';
+    } else if (area >= 900 && w >= 32) {
+      inner = '<span class="hm-chg hm-chg-s">' + pct(it.change_pct, 1) + '</span>';
+    }
+    var tip = it.name + ' ' + pct(it.change_pct, 2) +
+      (it.weight_pct === null || it.weight_pct === undefined ? '' : ' · 시총 비중 ' + fmt(it.weight_pct, 1) + '%') +
+      ' | 상승 ' + it.rising + ' · 보합 ' + it.flat + ' · 하락 ' + it.falling +
+      (it.leader ? ' | 주도주 ' + it.leader : '') +
+      (it.hot ? ' | 급등 ' + it.hot + (it.hot_change_pct === null || it.hot_change_pct === undefined ? '' : ' ' + pct(it.hot_change_pct, 1)) : '');
+    return '<button type="button" class="hm-tile' + big + ' ' + color + (STATE.sectorPick === it.name ? ' is-sel' : '') + '"' +
+      ' style="left:' + x.toFixed(1) + 'px;top:' + y.toFixed(1) + 'px;width:' + w.toFixed(1) + 'px;height:' + h.toFixed(1) + 'px"' +
+      ' data-sector="' + escHtml(it.name) + '" title="' + escHtml(tip) + '" aria-label="' + escHtml(tip) + '">' +
+      inner + '</button>';
+  }
+
+  function hmDetailHtml(it) {
+    if (!it) return '';
+    var cap = (it.market_cap ? fmt(it.market_cap / 1e12, 1) + '조원' : '—');
+    var rows = [
+      '<span>상승 <b class="up">' + fmt(it.rising, 0) + '</b></span>',
+      '<span>보합 <b>' + fmt(it.flat, 0) + '</b></span>',
+      '<span>하락 <b class="down">' + fmt(it.falling, 0) + '</b></span>'
+    ];
+    if (it.leader) {
+      rows.push('<span>주도주 <b>' + escHtml(it.leader) + '</b>' +
+        (it.leader_share_pct === null || it.leader_share_pct === undefined ? '' : ' 시총 ' + fmt(it.leader_share_pct, 1) + '%') + '</span>');
+    }
+    if (it.hot) {
+      rows.push('<span>오늘 급등 <b>' + escHtml(it.hot) + '</b>' +
+        (it.hot_change_pct === null || it.hot_change_pct === undefined ? '' : ' ' + pct(it.hot_change_pct, 1)) + '</span>');
+    }
+    return '<div class="hm-detail-inner">' +
+      '<div class="hm-d-head"><b>' + escHtml(it.name) + '</b>' +
+      '<span class="hm-d-chg ' + cls(it.change_pct) + '">' + arrow(it.change_pct) + ' ' + pct(it.change_pct, 2) + '</span>' +
+      '</div>' +
+      '<div class="hm-d-meta">시가총액 ' + cap + ' · 전체 비중 ' + fmt(it.weight_pct, 1) + '%</div>' +
+      '<div class="hm-d-rows">' + rows.join('') + '</div></div>';
+  }
+
+  function hmSummaryHtml(blk, items) {
+    var strong = items.slice().sort(function (a, b) { return (b.change_pct || 0) - (a.change_pct || 0); });
+    var weak = items.slice().sort(function (a, b) { return (a.change_pct || 0) - (b.change_pct || 0); });
+    var pick = function (arr, n) {
+      return arr.filter(function (x) { return (x.weight_pct || 0) >= 0.5; }).slice(0, n)
+        .map(function (x) { return escHtml(x.name) + ' ' + pct(x.change_pct, 2); }).join(' · ');
+    };
+    var up = pick(strong, 3), down = pick(weak, 3);
+    return '<div class="hm-sum">' +
+      '<span class="hm-chip up">상승 <b>' + fmt(blk.up, 0) + '</b></span>' +
+      '<span class="hm-chip down">하락 <b>' + fmt(blk.down, 0) + '</b></span>' +
+      '<span class="hm-chip">보합 <b>' + fmt(blk.flat, 0) + '</b></span>' +
+      (up ? '<span class="hm-lead up">돈이 몰리는 곳 ' + up + '</span>' : '') +
+      (down ? '<span class="hm-lead down">빠지는 곳 ' + down + '</span>' : '') +
+      '</div>';
+  }
+
+  function renderSectors() {
+    var host = $('#sectorThemes');
+    if (!host) return;
+    var sBlk = (STATE.data || {}).sectors_kr || {};
+    var tBlk = (STATE.data || {}).themes_kr || {};
+    if (!(sBlk.items || []).length && !(tBlk.items || []).length) { host.innerHTML = ''; return; }
+
+    var v = hmBlock();
+    var blk = v.blk, items = v.items;
+    if (!items.length) { host.innerHTML = ''; return; }
+    if (STATE.sectorPick) {
+      var keep = false;
+      for (var q = 0; q < items.length; q++) { if (items[q].name === STATE.sectorPick) keep = true; }
+      if (!keep) STATE.sectorPick = null;
+    }
+    if (!STATE.sectorPick) STATE.sectorPick = items[0].name;
+
+    var hostW = host.clientWidth || 900;
+    var innerW = Math.max(280, hostW - (hostW < 560 ? 24 : 28));
+    var mapH = hostW < 560
+      ? Math.round(Math.min(Math.max(innerW * 1.36, 380), 560))
+      : Math.round(Math.min(Math.max(hostW * 0.38, 340), 470));
+
+    // 좁은 화면에서는 타일을 줄이고 상자 높이를 키워, 글자가 읽히는 크기를 지킨다.
+    var limit = hostW < 560 ? 24 : HM_LIMIT;
+    var list = items.slice(0, limit);
+    // 상자(#sectorMap)는 border-box 라 테두리 1px 씩을 뺀 내용 영역에 타일을 놓는다.
+    var tiles = hmSquarify(list, Math.max(160, innerW - 2), Math.max(120, mapH - 2));
+    var mapHtml = tiles.map(function (t) { return hmTileHtml(t, hmClass(t.it.change_pct)); }).join('');
+
+    var tabBtn = function (key, label, count) {
+      return '<button type="button" class="hm-tab' + (STATE.sectorView === key ? ' is-on' : '') + '"' +
+        ' role="tab" aria-selected="' + (STATE.sectorView === key ? 'true' : 'false') + '" data-hmview="' + key + '">' +
+        label + '<span class="cnt">' + fmt(count, 0) + '</span></button>';
+    };
+    var legend = HM_LEGEND.map(function (l) {
+      return '<span class="hm-leg"><i class="hm-sw ' + l.cls + '"></i>' + l.label + '</span>';
+    }).join('');
+
+    var sel = items.filter(function (x) { return x.name === STATE.sectorPick; })[0] || items[0];
+    var note = (blk.note || '') +
+      '<br>전체 ' + fmt(blk.count, 0) + '개 가운데 시가총액 상위 ' + fmt(list.length, 0) + '개만 그립니다' +
+      (blk.shown_market_cap_pct ? ' (시총의 ' + fmt(blk.shown_market_cap_pct, 1) + '%)' : '') +
+      '. 수집 ' + fmtDateTime(blk.asof) + ' 기준이며, 투자 판단의 책임은 본인에게 있습니다.';
+
+    host.innerHTML = '<div class="hm-card">' +
+      '<div class="hm-head">' +
+        '<div class="hm-title"><h3>📊 업종별·테마별 등락 현황</h3>' +
+          '<span class="hm-asof">' + fmtDateTime(blk.asof) + ' 기준</span></div>' +
+        '<div class="hm-tabs" role="tablist" aria-label="업종·테마 전환">' +
+          tabBtn('industries', '업종별', (sBlk.count || 0)) +
+          tabBtn('themes', '테마별', (tBlk.count || 0)) +
+        '</div>' +
+      '</div>' +
+      hmSummaryHtml(blk, items) +
+      '<div class="hm-map" id="sectorMap" style="height:' + mapH + 'px">' + mapHtml + '</div>' +
+      '<div class="hm-legend">' + legend +
+        '<span class="hm-leg-note">넓이=시가총액 비중 · 색=오늘 등락률</span></div>' +
+      '<div class="hm-detail" id="sectorDetail" aria-live="polite">' + hmDetailHtml(sel) + '</div>' +
+      foldNote('산출 기준', note) +
+      '</div>';
+
+    $$('[data-hmview]', host).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var next = b.getAttribute('data-hmview');
+        if (next === STATE.sectorView) return;
+        STATE.sectorView = next;
+        STATE.sectorPick = null;
+        renderSectors();
+      });
+    });
+    $$('.hm-tile', host).forEach(function (t) {
+      t.addEventListener('click', function () {
+        var name = t.getAttribute('data-sector');
+        STATE.sectorPick = name;
+        $$('.hm-tile', host).forEach(function (o) { o.classList.toggle('is-sel', o === t); });
+        var box = $('#sectorDetail');
+        if (box) {
+          var pick = null;
+          for (var i2 = 0; i2 < items.length; i2++) { if (items[i2].name === name) pick = items[i2]; }
+          box.innerHTML = hmDetailHtml(pick);
+        }
+      });
+    });
   }
 
   function bindTargetCards(root) {
@@ -7829,7 +8239,14 @@
   // 개발·자체 점검용 계산 함수 노출(화면 동작에는 영향 없음)
   if (typeof window !== 'undefined' && window) {
     window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10,
-      fmtStampKST: fmtStampKST, asOfStamp: asOfStamp };
+      fmtStampKST: fmtStampKST, asOfStamp: asOfStamp,
+      // 업종·테마 히트맵 자체 점검용(레이아웃 계산·색 단계·보기 전환)
+      squarify: function (items, w, h) { return hmSquarify(items, w, h); },
+      hmClass: hmClass,
+      setSectorView: function (v) {
+        if (v) { STATE.sectorView = v; STATE.sectorPick = null; renderSectors(); }
+        return STATE.sectorView;
+      } };
   }
 
   document.addEventListener('DOMContentLoaded', boot);

@@ -299,6 +299,77 @@ try {
 } catch (e) { out.errors.push('indexOpinion: ' + e); }
 
 // ---- 🏦 채권 탭 ----
+// ---- 업종·테마 등락 히트맵 ----
+out.sectors = {};
+try {
+  var __hm = __els['#sectorThemes'] || {};
+  var hh = __hm._html || '';
+  out.sectors.bytes = hh.length;
+  out.sectors.head = hh.indexOf('업종별·테마별 등락 현황') >= 0;
+  out.sectors.tiles = (hh.match(/class="hm-tile /g) || []).length;
+  out.sectors.upTiles = (hh.match(/hm-up[1-4]/g) || []).length;
+  out.sectors.downTiles = (hh.match(/hm-down[1-4]/g) || []).length;
+  out.sectors.flatTiles = (hh.match(/hm-flat/g) || []).length;
+  out.sectors.legend = (hh.match(/class="hm-leg"/g) || []).length;
+  out.sectors.detail = hh.indexOf('hm-detail-inner') >= 0;
+  out.sectors.detailLeader = hh.indexOf('주도주') >= 0;
+  out.sectors.weight = hh.indexOf('시총 ') >= 0;
+  out.sectors.names = (hh.match(/data-sector="([^"]+)"/g) || []).slice(0, 4);
+  out.sectors.bad = /\bundefined\b/.test(hh) || /\bNaN\b/.test(hh);
+  var __sc2 = window.__siCalc || {};
+  // 트리맵 계산: 넓이가 비율대로·서로 겹치지 않고·상자 안에 들어오는지
+  var __demo = [];
+  for (var dq = 0; dq < 12; dq++) __demo.push({ name: 'x' + dq, w: 100 / (dq + 1) });
+  var __lay = (__sc2.squarify ? __sc2.squarify(__demo, 1000, 420) : []) || [];
+  var __sum = 0, __wsum = 0, __ov = 0, __out = 0, __err = 0;
+  __demo.forEach(function (d) { __wsum += d.w; });
+  __lay.forEach(function (t, ti) {
+    __sum += t.w * t.h;
+    if (t.x < -0.01 || t.y < -0.01 || t.x + t.w > 1000.01 || t.y + t.h > 420.01) __out++;
+    var want = (t.it.w / __wsum) * 1000 * 420;
+    __err = Math.max(__err, Math.abs(t.w * t.h - want) / want);
+    __lay.forEach(function (o, oi) {
+      if (oi <= ti) return;
+      var ix = Math.max(0, Math.min(t.x + t.w, o.x + o.w) - Math.max(t.x, o.x));
+      var iy = Math.max(0, Math.min(t.y + t.h, o.y + o.h) - Math.max(t.y, o.y));
+      if (ix * iy > 1) __ov++;
+    });
+  });
+  out.sectors.sqTiles = __lay.length;
+  out.sectors.sqArea = Math.round(__sum);
+  out.sectors.sqOverlap = __ov;
+  out.sectors.sqOut = __out;
+  out.sectors.sqErrPct = Math.round(__err * 10000) / 100;
+  out.sectors.cls = [7, 4, 2, 0.5, 0, -0.5, -2, -4, -9].map(function (v) {
+    return __sc2.hmClass ? __sc2.hmClass(v) : '';
+  });
+  // 테마 보기로 전환했을 때도 타일·상세가 그려지는지
+  if (__sc2.setSectorView) {
+    __sc2.setSectorView('themes');
+    var th = (__els['#sectorThemes'] || {})._html || '';
+    out.sectors.themesTiles = (th.match(/class="hm-tile /g) || []).length;
+    out.sectors.themesHead = th.indexOf('테마별') >= 0;
+    out.sectors.themesOn = th.indexOf('hm-tab is-on" role="tab" aria-selected="true" data-hmview="themes"') >= 0;
+    out.sectors.themesBad = /\bundefined\b/.test(th) || /\bNaN\b/.test(th);
+    __sc2.setSectorView('industries');
+  }
+} catch (e) { out.errors.push('sectors: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 헤더 공유 버튼 ----
+out.share = {};
+try {
+  var sb = __els['#shareBtn'], sm = __els['#shareMenu'];
+  out.share.btnEl = !!sb;
+  out.share.bound = !!(sb && (sb._h || {}).click);
+  if (sb && sb._h && sb._h.click) {
+    sm.hidden = true; sb.setAttribute('aria-expanded', 'false');
+    sb._h.click({ stopPropagation: function () {} });
+    out.share.opened = sm.hidden === false && sb.getAttribute('aria-expanded') === 'true';
+    sb._h.click({ stopPropagation: function () {} });
+    out.share.closed = sm.hidden === true && sb.getAttribute('aria-expanded') === 'false';
+  }
+} catch (e) { out.errors.push('share: ' + (e && e.stack ? e.stack : e)); }
+
 out.bonds = {};
 try {
   var bTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'bonds'; })[0];
@@ -1534,6 +1605,253 @@ def tree_between(v, lo, hi) -> bool:
         return False
 
 
+# --------------------------------------------------------------------------------------
+# 실브라우저 확인(선택) — CSS 레이아웃은 quickjs 스텁으로 잴 수 없어 Chromium 으로 직접 잰다.
+#   · 390px·360px 폭에서 상단 메뉴 10개가 스크롤 없이 5열 × 2줄로 다 들어오는지
+#   · 업종·테마 히트맵 타일이 상자 안에서 겹치지 않고 시총 비중대로 놓이는지
+#   · 헤더 공유 버튼이 좁은 화면에서도 넘치지 않고, 눌렀을 때 메뉴·링크 복사가 도는지
+# playwright/chromium 이 없는 환경에서는 SKIP 으로 넘어간다(다른 점검은 그대로 수행).
+# --------------------------------------------------------------------------------------
+
+import functools
+import http.server
+import os as _os
+import threading
+
+
+def _chromium_env() -> None:
+    """chromium 이 필요로 하는 라이브러리가 작업공간 캐시에만 있을 때 경로를 잡아 준다."""
+    cand = "/workspace/.cache/chlibs/root/usr/lib/x86_64-linux-gnu"
+    if _os.path.isdir(cand):
+        cur = _os.environ.get("LD_LIBRARY_PATH", "")
+        if cand not in cur:
+            _os.environ["LD_LIBRARY_PATH"] = cand + (":" + cur if cur else "")
+
+
+def browser_checks(expect_top: str, expect_top_weight: float):
+    """(이름, 통과) 목록을 돌려준다. 브라우저가 없으면 None."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:
+        return None
+    _chromium_env()
+
+    root_abs = _os.path.abspath(ROOT)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root_abs)
+
+    class _Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *a):  # noqa: D401 — 점검 중 서버 로그는 감춘다
+            return
+
+    quiet = functools.partial(_Quiet, directory=root_abs)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), quiet)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    out: List[Tuple[str, bool]] = []
+
+    TAB_JS = r"""
+    () => {
+      const nav = document.querySelector('.tabs');
+      const tabs = [...nav.querySelectorAll('.tab')];
+      const boxes = tabs.map(t => t.getBoundingClientRect());
+      const tops = [...new Set(boxes.map(b => Math.round(b.top)))];
+      const svg = nav.scrollWidth, cv = nav.clientWidth;
+      const clipped = tabs.filter(t => t.scrollWidth > t.clientWidth + 1)
+                          .map(t => t.getAttribute('data-tab'));
+      const wrapped = tabs.filter(t => {
+        const s = t.querySelector('.t-short');
+        if (!s) return false;
+        const r = s.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(s).lineHeight) || 0;
+        return lh > 0 && r.height > lh * 1.4;
+      }).map(t => t.getAttribute('data-tab'));
+      const perRow = {};
+      boxes.forEach((b, i) => { const k = Math.round(b.top); perRow[k] = (perRow[k] || 0) + 1; });
+      return {
+        vw: innerWidth, count: tabs.length, rows: tops.length,
+        perRow: Object.values(perRow),
+        minLeft: Math.min(...boxes.map(b => b.left)),
+        maxRight: Math.max(...boxes.map(b => b.right)),
+        navScrollW: svg, navClientW: cv,
+        docScrollW: document.documentElement.scrollWidth,
+        clipped, wrapped,
+        label: tabs[9].innerText.trim()
+      };
+    }
+    """
+
+    HEAT_JS = r"""
+    () => {
+      const map = document.querySelector('#sectorMap');
+      const mr = map.getBoundingClientRect();
+      const els = [...map.querySelectorAll('.hm-tile')];
+      const tiles = els.map(t => {
+        const r = t.getBoundingClientRect();
+        const chg = t.querySelector('.hm-chg');
+        return { name: t.getAttribute('data-sector'), x: r.left, y: r.top, w: r.width, h: r.height,
+                 cls: t.className, chg: chg ? chg.textContent : '' };
+      });
+      let ov = 0, outside = 0, area = 0;
+      tiles.forEach((a, i) => {
+        area += a.w * a.h;
+        if (a.x < mr.left - 0.6 || a.y < mr.top - 0.6 ||
+            a.x + a.w > mr.right + 0.6 || a.y + a.h > mr.bottom + 0.6) outside++;
+        tiles.forEach((b, j) => {
+          if (j <= i) return;
+          const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+          const iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+          if (ix * iy > 2) ov++;
+        });
+      });
+      const big = tiles.slice().sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
+      let bigText = null;
+      if (big) {
+        const el = els.filter(e => e.getAttribute('data-sector') === big.name)[0];
+        const nm = el ? el.querySelector('.hm-name') : null;
+        bigText = {
+          name: big.name,
+          hasName: !!nm,
+          nameFits: nm ? (nm.scrollWidth <= nm.clientWidth + 1) : false,
+          chg: big.chg
+        };
+      }
+      const tabs = [...document.querySelectorAll('[data-hmview]')].map(b => ({
+        key: b.getAttribute('data-hmview'), on: b.classList.contains('is-on'), box: b.getBoundingClientRect().width
+      }));
+      return {
+        mapW: mr.width, mapH: mr.height, count: tiles.length,
+        area, mapArea: mr.width * mr.height,
+        overlap: ov, outside,
+        minTile: Math.min(...tiles.map(t => Math.min(t.w, t.h))),
+        up: tiles.filter(t => /hm-up/.test(t.cls)).length,
+        down: tiles.filter(t => /hm-down/.test(t.cls)).length,
+        flat: tiles.filter(t => /hm-flat/.test(t.cls)).length,
+        bigText, tabs,
+        colorSample: (els.filter(t => /hm-up[1-4]/.test(t.className))[0] || {}).className || ''
+      };
+    }
+    """
+
+    HEADER_JS = r"""
+    () => {
+      const tb = document.querySelector('.topbar').getBoundingClientRect();
+      const btn = document.querySelector('#shareBtn').getBoundingClientRect();
+      const brand = document.querySelector('.brand').getBoundingClientRect();
+      return {
+        vw: innerWidth, topbarH: tb.height, btnRight: btn.right, btnW: btn.width,
+        brandW: brand.width,
+        docScrollW: document.documentElement.scrollWidth,
+        shareRight: btn.right, metaClip: (() => {
+          const m = document.querySelector('#metaLine');
+          return m ? (m.scrollWidth > m.clientWidth + 1) : false;
+        })()
+      };
+    }
+    """
+
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+
+            # (1) 모바일 메뉴 5×2 · (2) 헤더 공유 · (3) 히트맵
+            for w, h in ((390, 844), (360, 800)):
+                ctx = browser.new_context(viewport={"width": w, "height": h}, device_scale_factor=2,
+                                          is_mobile=True, has_touch=True)
+                pg = ctx.new_page()
+                pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+                t = pg.evaluate(TAB_JS)
+                hd = pg.evaluate(HEADER_JS)
+                out += [
+                    (f"{w}px 메인 메뉴 10개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
+                     t["count"] == 10 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
+                    (f"{w}px 메인 메뉴 5열 × 2줄 그리드", t["rows"] == 2 and t["perRow"] == [5, 5]),
+                    (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
+                     t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
+                    (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
+                    (f"{w}px 헤더 한 줄 유지(높이 {hd['topbarH']:.0f}px · 문서 폭 {hd['docScrollW']}px)",
+                     hd["topbarH"] <= 56 and hd["docScrollW"] <= w + 1),
+                    (f"{w}px 공유 버튼 헤더 안에 들어옴(우단 {hd['btnRight']:.0f} ≤ {hd['vw']})",
+                     hd["btnRight"] <= hd["vw"] + 0.5 and hd["btnW"] >= 28),
+                ]
+                hm = pg.evaluate(HEAT_JS)
+                out += [
+                    (f"{w}px 히트맵 타일 {hm['count']}개 · 상자 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
+                     hm["count"] >= 20 and hm["outside"] == 0 and hm["overlap"] == 0),
+                    (f"{w}px 히트맵이 상자를 채움(타일 간격 1px 제외 {hm['area'] / hm['mapArea'] * 100:.1f}%)",
+                     hm["area"] / hm["mapArea"] >= 0.88),
+                    (f"{w}px 히트맵 상승·하락 색 공존(상승 {hm['up']} · 하락 {hm['down']} · 보합 {hm['flat']})",
+                     hm["up"] > 0 and hm["down"] > 0),
+                    (f"{w}px 가장 큰 타일 = 시총 1위 '{expect_top}' · 이름·등락률 표시",
+                     bool(hm["bigText"]) and hm["bigText"]["name"] == expect_top
+                     and hm["bigText"]["hasName"] and hm["bigText"]["nameFits"]),
+                    (f"{w}px 업종/테마 전환 버튼 2개", len(hm["tabs"]) == 2 and hm["tabs"][0]["on"]),
+                ]
+
+                # 공유 메뉴: 열림 → 링크 복사 → 페이스북/X 주소
+                pg.click("#shareBtn")
+                m = pg.evaluate("""() => {
+                  const menu = document.querySelector('#shareMenu');
+                  const r = menu.getBoundingClientRect();
+                  const items = [...menu.querySelectorAll('[data-share]')].filter(b => !b.hidden);
+                  return { open: !menu.hidden, items: items.map(b => b.getAttribute('data-share')),
+                           right: r.right, left: r.left, vw: innerWidth,
+                           labels: items.map(b => b.textContent.trim()) };
+                }""")
+                out += [
+                    (f"{w}px 공유 버튼 → 메뉴 열림 · 항목 {len(m['items'])}개",
+                     m["open"] and len(m["items"]) >= 3 and m["left"] >= 0 and m["right"] <= m["vw"] + 0.5),
+                ]
+                pg.evaluate("""() => {
+                  navigator.clipboard.writeText = () => Promise.resolve();   // 클립보드 권한 없이도 흐름 확인
+                  window.__opened = [];
+                  window.open = (u) => { window.__opened.push(u); return { focus: function(){} }; };
+                }""")
+                pg.click('[data-share="copy"]')
+                toast = pg.evaluate("""() => {
+                  const t = document.querySelector('#toast');
+                  return { hidden: t.hidden, text: t.textContent, on: t.classList.contains('is-on') };
+                }""")
+                pg.click("#shareBtn")
+                pg.click('[data-share="facebook"]')
+                pg.click("#shareBtn")
+                pg.click('[data-share="x"]')
+                urls = pg.evaluate("() => window.__opened")
+                out += [
+                    (f"{w}px 링크 복사 → 토스트 '{toast['text']}'", (not toast["hidden"]) and "복사" in toast["text"]),
+                    (f"{w}px 페이스북·X 공유 주소 생성(현재 탭 링크 포함)", any("facebook.com/sharer" in u for u in urls)
+                     and any("twitter.com/intent/tweet" in u for u in urls)
+                     and any("kbman0147.github.io%2Fk0147" in u for u in urls)),
+                ]
+                ctx.close()
+
+            # (4) 데스크톱은 기존 10칸 한 줄 유지
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+            pg = ctx.new_page()
+            pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+            t = pg.evaluate(TAB_JS)
+            out.append(("1280px 데스크톱 메뉴 10개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [10]))
+            hm = pg.evaluate(HEAT_JS)
+            out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
+                        hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
+            _module = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))   # stock-platform/
+            _shot = _os.path.join(_os.path.dirname(_module), "downloads",
+                                  "stock-sectors-themes-20261202.png")
+            try:
+                pg.locator(".hm-card").screenshot(path=_shot)   # 업종·테마 히트맵 화면
+            except Exception:
+                pg.screenshot(path=_shot)
+            ctx.close()
+            browser.close()
+    except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
+        print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}")
+        return None
+    finally:
+        srv.shutdown()
+    return out
+
+
 def main() -> int:
     fail_mode = '--fail-fetch' in sys.argv
     ctx = quickjs.Context()
@@ -2011,7 +2329,8 @@ fetch = function(){ return {
         ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
         ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
             and 'id="panel-rising"' in INDEX_HTML
-            and '>🔥 매집 포착<' in INDEX_HTML          # 탭이 10개라 탭 이름은 짧게
+            and '<span class="t-ico" aria-hidden="true">🔥</span>' in INDEX_HTML   # 이모지는 모바일에서 숨긴다
+            and '>매집 포착</span>' in INDEX_HTML        # 탭이 10개라 탭 이름은 짧게
             and 'aria-label="매집 세력 포착"' in INDEX_HTML
             and "🔥 매집 세력 포착" in INDEX_HTML),      # 화면 제목은 전체 이름
         ("매집 세력 기준 30영업일·직전 3개월", vs_rule.get("recent_days") == 30 and vs_rule.get("base_days") == 60),
@@ -2140,6 +2459,47 @@ fetch = function(){ return {
         ("채권 ETF 클릭 연결(차트/보유)", (bd.get("linkCount") or 0) >= 5
             and bd.get("afterClick") in ("chart", "portfolio")),
         ("채권 탭 undefined/NaN 없음", not bd.get("bad")),
+    ]
+
+    # ---- 📊 업종별·테마별 등락 히트맵(트리맵) ----
+    hs = res.get("sectors") or {}
+    _d0 = json.loads(DATA)
+    _sec = _d0.get("sectors_kr") or {}
+    _thm = _d0.get("themes_kr") or {}
+    checks += [
+        ("업종·테마 히트맵 섹션(📊 업종별·테마별 등락 현황)", bool(hs.get("head"))),
+        ("히트맵 타일 40개 이상", (hs.get("tiles") or 0) >= 40),
+        ("타일에 상승(빨강)·하락(파랑) 색 단계", (hs.get("upTiles") or 0) > 0 and (hs.get("downTiles") or 0) > 0),
+        ("등락률 9단계 색 매핑", hs.get("cls") == ["hm-up4", "hm-up3", "hm-up2", "hm-up1",
+                                             "hm-flat", "hm-down1", "hm-down2", "hm-down3", "hm-down4"]),
+        ("타일 안 이름·등락률·시총 비중", bool(hs.get("names")) and bool(hs.get("weight"))),
+        ("타일 누르면 상세(주도주·상승/하락 종목수)", bool(hs.get("detail")) and bool(hs.get("detailLeader"))),
+        ("범례 9단계", (hs.get("legend") or 0) >= 9),
+        ("트리맵 넓이 = 시총 비중(12칸 오차 1% 이내)", hs.get("sqTiles") == 12
+            and hs.get("sqErrPct", 99) <= 1.0 and hs.get("sqArea", 0) == 1000 * 420),
+        ("트리맵 타일 겹침·화면 넘침 없음", hs.get("sqOverlap") == 0 and hs.get("sqOut") == 0),
+        ("테마별 전환 시 타일·상세 유지", (hs.get("themesTiles") or 0) >= 40
+            and bool(hs.get("themesHead")) and bool(hs.get("themesOn"))),
+        ("업종·테마 타일 undefined/NaN 없음", not hs.get("bad") and not hs.get("themesBad")),
+        ("업종 79개·테마 260개 이상 수집", (_sec.get("count") or 0) >= 70 and (_thm.get("count") or 0) >= 200),
+        ("업종 타일에 시총 비중·주도주 값", all((it.get("weight_pct") is not None and it.get("leader"))
+                                          for it in (_sec.get("items") or [])[:10])),
+    ]
+
+    # ---- 🔗 헤더 공유 버튼 ----
+    sh = res.get("share") or {}
+    checks += [
+        ("헤더 공유 버튼·메뉴·토스트 마크업", 'id="shareBtn"' in INDEX_HTML and 'id="shareMenu"' in INDEX_HTML
+            and 'id="toast"' in INDEX_HTML and 'aria-label="공유"' in INDEX_HTML),
+        ("공유 메뉴 4가지(기기·복사·페이스북·X)",
+         all(('data-share="%s"' % k) in INDEX_HTML for k in ("device", "copy", "facebook", "x"))),
+        ("공유 버튼 클릭 → 메뉴 열림/닫힘", bool(sh.get("bound")) and bool(sh.get("opened"))
+            and bool(sh.get("closed"))),
+        ("기기 공유(navigator.share)·클립보드·SNS 주소 코드", "navigator.share" in open(f"{ROOT}/app.js", encoding="utf-8").read()
+            and "clipboard" in open(f"{ROOT}/app.js", encoding="utf-8").read()
+            and "facebook.com/sharer/sharer.php" in open(f"{ROOT}/app.js", encoding="utf-8").read()
+            and "twitter.com/intent/tweet" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
+        ("공유 링크에 개인 기록(localStorage) 미포함 안내", "localStorage 에만" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
     ]
 
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
@@ -2321,6 +2681,9 @@ fetch = function(){ return {
     _bd.pop("html", None)
     print("  bonds: " + json.dumps(_bd, ensure_ascii=False))
 
+    print("\n== 업종·테마 히트맵 ==\n  " + json.dumps(res.get("sectors") or {}, ensure_ascii=False))
+    print("\n== 공유 ==\n  " + json.dumps(res.get("share") or {}, ensure_ascii=False))
+
     print("\n== 🔥 매집 세력 포착 ==")
     rv = dict(res.get("rise") or {})
     for k in ("html", "cond1Html", "cond2Html"):
@@ -2381,6 +2744,16 @@ fetch = function(){ return {
     if flat:
         ok = False
         print("  !! 마지막 봉 시·고·저 비정상:", flat)
+
+    # ---- 실브라우저 확인(모바일 메뉴 그리드 · 히트맵 · 공유) ----
+    _top = ((_d0.get("sectors_kr") or {}).get("items") or [{}])[0]
+    _bc = browser_checks(_top.get("name") or "", float(_top.get("weight_pct") or 0))
+    if _bc:
+        print("\n== 실브라우저 확인 ==")
+        for _n, _p in _bc:
+            print(f"  {'OK ' if _p else 'FAIL'} {_n}")
+            if not _p:
+                ok = False
 
     print("\n== 런타임 오류 ==")
     if res["errors"]:

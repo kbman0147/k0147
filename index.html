@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261202-22" />
+<link rel="stylesheet" href="styles.css?v=20261202-24" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -30,21 +30,35 @@
     <span id="asofPill" class="pill">기준일 —</span>
     <button id="reloadBtn" class="icon-btn" title="데이터 새로고침" aria-label="데이터 새로고침">⟳</button>
     <button id="themeBtn" class="icon-btn" title="라이트/다크 전환" aria-label="테마 전환">☾</button>
+    <button id="shareBtn" class="icon-btn" type="button" title="공유" aria-label="공유"
+            aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.4 13.4l7.2 4.2M15.6 6.4L8.4 10.6"/></svg>
+    </button>
+    <div id="shareMenu" class="share-menu" role="menu" aria-label="공유 방법" hidden>
+      <button type="button" class="share-item" role="menuitem" data-share="device">📱 기기 공유 창 열기</button>
+      <button type="button" class="share-item" role="menuitem" data-share="copy">🔗 링크 복사</button>
+      <button type="button" class="share-item" role="menuitem" data-share="facebook">📘 페이스북에 공유</button>
+      <button type="button" class="share-item" role="menuitem" data-share="x">𝕏 X(트위터)에 공유</button>
+      <p class="share-note">보유종목·관심종목은 이 기기에만 저장되어 링크에 담기지 않습니다.</p>
+    </div>
   </div>
 </header>
 
 <nav class="tabs" role="tablist" aria-label="분석 메뉴">
-  <button class="tab is-active" id="tab-indices" role="tab" data-tab="indices" aria-controls="panel-indices" aria-selected="true">지수·시황</button>
-  <button class="tab" id="tab-supply" role="tab" data-tab="supply" aria-controls="panel-supply" aria-selected="false">수급</button>
-  <button class="tab" id="tab-liquidity" role="tab" data-tab="liquidity" aria-controls="panel-liquidity" aria-selected="false">유동성</button>
-  <button class="tab" id="tab-bonds" role="tab" data-tab="bonds" aria-controls="panel-bonds" aria-selected="false">🏦 채권</button>
-  <button class="tab" id="tab-screener" role="tab" data-tab="screener" aria-controls="panel-screener" aria-selected="false">종목 발굴</button>
-  <button class="tab" id="tab-rising" role="tab" data-tab="rising" aria-controls="panel-rising" aria-selected="false" aria-label="매집 세력 포착">🔥 매집 포착</button>
-  <button class="tab" id="tab-chart" role="tab" data-tab="chart" aria-controls="panel-chart" aria-selected="false">차트·시그널</button>
-  <button class="tab" id="tab-portfolio" role="tab" data-tab="portfolio" aria-controls="panel-portfolio" aria-selected="false" aria-label="보유종목·실적">보유종목·실적</button>
-  <button class="tab" id="tab-company" role="tab" data-tab="company" aria-controls="panel-company" aria-selected="false">기업분석</button>
-  <button class="tab" id="tab-paper" role="tab" data-tab="paper" aria-controls="panel-paper" aria-selected="false">🤖 모의투자</button>
+  <button class="tab is-active" id="tab-indices" role="tab" data-tab="indices" aria-controls="panel-indices" aria-selected="true"><span class="t-full">지수·시황</span><span class="t-short">지수·시황</span></button>
+  <button class="tab" id="tab-supply" role="tab" data-tab="supply" aria-controls="panel-supply" aria-selected="false"><span class="t-full">수급</span><span class="t-short">수급</span></button>
+  <button class="tab" id="tab-liquidity" role="tab" data-tab="liquidity" aria-controls="panel-liquidity" aria-selected="false"><span class="t-full">유동성</span><span class="t-short">유동성</span></button>
+  <button class="tab" id="tab-bonds" role="tab" data-tab="bonds" aria-controls="panel-bonds" aria-selected="false"><span class="t-ico" aria-hidden="true">🏦</span><span class="t-full">채권</span><span class="t-short">채권</span></button>
+  <button class="tab" id="tab-screener" role="tab" data-tab="screener" aria-controls="panel-screener" aria-selected="false"><span class="t-full">종목 발굴</span><span class="t-short">종목발굴</span></button>
+  <button class="tab" id="tab-rising" role="tab" data-tab="rising" aria-controls="panel-rising" aria-selected="false" aria-label="매집 세력 포착"><span class="t-ico" aria-hidden="true">🔥</span><span class="t-full">매집 포착</span><span class="t-short">매집포착</span></button>
+  <button class="tab" id="tab-chart" role="tab" data-tab="chart" aria-controls="panel-chart" aria-selected="false"><span class="t-full">차트·시그널</span><span class="t-short">차트분석</span></button>
+  <button class="tab" id="tab-portfolio" role="tab" data-tab="portfolio" aria-controls="panel-portfolio" aria-selected="false" aria-label="보유종목·실적"><span class="t-full">보유종목·실적</span><span class="t-short">보유종목</span></button>
+  <button class="tab" id="tab-company" role="tab" data-tab="company" aria-controls="panel-company" aria-selected="false"><span class="t-full">기업분석</span><span class="t-short">기업분석</span></button>
+  <button class="tab" id="tab-paper" role="tab" data-tab="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🤖</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
 </nav>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <main id="main">
   <!-- 지수 -->
@@ -59,6 +73,7 @@
     <div id="indexOpinion"></div>
     <div id="indexRegions" class="chips"></div>
     <div id="indexGrid" class="index-groups"></div>
+    <div id="sectorThemes"></div>
   </section>
 
   <!-- 수급 -->
@@ -150,6 +165,6 @@
   <div class="src" id="sources"></div>
 </footer>
 
-<script src="app.js?v=20261202-22"></script>
+<script src="app.js?v=20261202-24"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@
   var f = document.createElement('iframe');
   f.width = String(w);
   f.height = String(h);
-  f.src = 'index.html?w=' + w + (location.hash || '');
+  f.src = 'index.html?w=' + w + '&r=' + (q.get('r') || '0') + (location.hash || '');
   // 스크린샷용: 안쪽 문서의 스크롤바를 감춰 폭을 휴대폰 화면 그대로(390px) 보이게 한다.
   f.addEventListener('load', function () {
     try {

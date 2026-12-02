@@ -280,7 +280,92 @@ ETFS: Sequence[Dict[str, Any]] = (
 )
 
 # 상세 수록 대상 전체(주식 + ETF). ETF 는 asset_type 으로 구분한다.
+# 국내 유니버스 — 매 실행마다 코스피·코스닥 시가총액 상위(보통주)를 새로 뽑는다.
+#   수동 33종목은 여기에 자연히 포함되고, 처음 보는 종목도 시총 상위면 자동으로 들어온다.
+KR_UNIVERSE_COUNT: Dict[str, int] = {"KOSPI": 200, "KOSDAQ": 150}
+KR_UNIVERSE_NOTE = "코스피 시가총액 상위 200 · 코스닥 시가총액 상위 150(보통주, 우선주·스팩 제외)"
+KR_REPORT_TOP = 120          # 기업분석 리포트(재무·공시)를 만드는 국내 종목 수(시총순)
+
 UNIVERSE: Sequence[Dict[str, Any]] = tuple(STOCKS) + tuple(ETFS)
+
+
+def set_universe(specs: Sequence[Dict[str, Any]]) -> None:
+    """이번 실행의 수집 유니버스를 바꾼다(모듈 전역)."""
+    global UNIVERSE
+    UNIVERSE = tuple(specs)
+
+
+def _is_preferred_share(name: str) -> bool:
+    """우선주(삼성전자우·현대차2우B)인가 — 보통주만 유니버스에 넣는다."""
+    return bool(re.search(r"우[BC]?$", str(name or "").strip()))
+
+
+def build_kr_universe(industry_of: Optional[Dict[str, str]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """코스피 200 + 코스닥 150 종목 사양(spec)과 수집 메타를 만든다.
+
+    시가총액 순위는 NAVER 증권 시세 목록(시가총액순)을 쓴다. 목록을 못 받으면
+    정적 STOCKS 의 국내 33종목으로 되돌아간다(화면이 비지 않게).
+    """
+    static_kr = {s["code"]: s for s in STOCKS if s["market"] == "KR"}
+    specs: List[Dict[str, Any]] = []
+    seen: set = set()
+    info: Dict[str, Any] = {"requested": dict(KR_UNIVERSE_COUNT), "picked": {}, "source": "NAVER 증권 시가총액순",
+                            "note": KR_UNIVERSE_NOTE, "fallback": False}
+    for market, want in KR_UNIVERSE_COUNT.items():
+        rows = naver_market_list(market)
+        if not rows:
+            warn(f"{market} 시가총액 순위를 받지 못했습니다")
+            continue
+        n = 0
+        for r in rows:
+            code = str(r.get("itemCode") or "").strip()
+            name = str(r.get("stockName") or "").strip()
+            if not code or not name or code in seen:
+                continue
+            if (r.get("stockEndType") or "stock") != "stock":
+                continue            # ETF·ETN·리츠 상장 상품 제외
+            if _is_preferred_share(name) or "스팩" in name or "SPAC" in name.upper():
+                continue            # 우선주·기업인수목적회사 제외
+            spec = dict(static_kr.get(code) or {})
+            spec.update({"code": code, "name": spec.get("name") or name,
+                         "market": "KR", "krx": market,
+                         "ticker": code + (".KS" if market == "KOSPI" else ".KQ")})
+            if not spec.get("sector"):
+                spec["sector"] = (industry_of or {}).get(code) or None
+            spec["cap"] = num(r.get("marketValueRaw")) or 0
+            spec["cap_rank"] = n + 1
+            specs.append(spec)
+            seen.add(code)
+            n += 1
+            if n >= want:
+                break
+        info["picked"][market] = n
+
+    if not specs:                                  # 순위 API 실패 → 정적 목록으로 폴백
+        info["fallback"] = True
+        specs = [dict(s) for s in STOCKS if s["market"] == "KR"]
+        info["picked"] = {"fallback": len(specs)}
+        warn("국내 시가총액 순위를 받지 못해 기존 33종목으로 수집합니다")
+
+    # 기업분석 리포트는 코스피·코스닥을 합친 시총 상위 KR_REPORT_TOP 종목만 만든다(파일 용량·첫 로딩 보호).
+    kr_only = [sp for sp in specs if sp.get("market") == "KR"]
+    kr_only.sort(key=lambda sp: -(sp.get("cap") or 0))
+    report_codes_kr = {sp["code"] for sp in kr_only[:KR_REPORT_TOP]} | set(static_kr.keys())
+    for sp in kr_only:
+        sp["report"] = sp["code"] in report_codes_kr
+
+    # 시총 상위에서 빠진 정적 종목이 있으면(순위 밖으로 밀림) 그래도 남긴다 — 화면·모의투자 기록 보호
+    missing = [dict(s) for s in STOCKS if s["market"] == "KR" and s["code"] not in seen]
+    if missing:
+        specs.extend(missing)
+        info["kept_extra"] = [s["name"] for s in missing]
+
+    # 미국·ETF 는 정적 목록 그대로 붙인다.
+    specs.extend(dict(s) for s in STOCKS if s["market"] == "US")
+    specs.extend(dict(e) for e in ETFS)
+    info["kr_count"] = sum(1 for s in specs if s["market"] == "KR")
+    info["total"] = len(specs)
+    return specs, info
 
 # NAVER ETF 목록 API — 국내 상장 ETF 전체(종목코드·종목명·현재가·등락률·NAV·설정액·거래대금).
 # 응답이 EUC-KR 이라 http_get 으로 받아 euc-kr 로 디코딩한다.
@@ -1699,12 +1784,13 @@ def technique_analysis(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         bb_state, bb_bias = "하단 근접", "neutral"
     else:
         bb_state, bb_bias = "밴드 내부", "neutral"
+    _pb = f"{percent_b:.0f}" if percent_b is not None else "—"
     bb_note = (
         f"밴드폭이 최근 60거래일 하위 20%로 수축했습니다. 방향성 돌파를 기다리는 구간입니다."
         if squeeze and bb_bias == "neutral" else
-        f"종가가 상단 밴드를 넘어 %B {percent_b:.0f}%로 과열권입니다." if bb_bias == "sell" else
-        f"종가가 하단 밴드를 벗어나 %B {percent_b:.0f}%로 과매도권입니다." if bb_bias == "buy" else
-        f"종가가 밴드 안(%B {percent_b:.0f}%)에서 움직이고 있습니다."
+        f"종가가 상단 밴드를 넘어 %B {_pb}%로 과열권입니다." if bb_bias == "sell" else
+        f"종가가 하단 밴드를 벗어나 %B {_pb}%로 과매도권입니다." if bb_bias == "buy" else
+        f"종가가 밴드 안(%B {_pb}%)에서 움직이고 있습니다."
     )
 
     # ---------------- 3) MACD ----------------
@@ -1724,12 +1810,14 @@ def technique_analysis(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         macd_state = "히스토그램 음전"
         macd_bias = "sell" if (hist_prev is None or m_hist <= hist_prev) else "neutral"
+    # 상장 직후처럼 봉이 짧으면 MACD 값이 None 일 수 있다 — 문구를 지어내지 않고 산출 불가로 둔다.
+    _mh = f"{m_hist:+.2f}" if m_hist is not None else "산출 불가"
     macd_note = (
-        f"MACD선이 시그널선 위에서 히스토그램이 확대되는 국면입니다({m_hist:+.2f})."
+        f"MACD선이 시그널선 위에서 히스토그램이 확대되는 국면입니다({_mh})."
         if macd_bias == "buy" else
-        f"MACD선이 시그널선 아래에서 히스토그램이 확대되는 약세 국면입니다({m_hist:+.2f})."
+        f"MACD선이 시그널선 아래에서 히스토그램이 확대되는 약세 국면입니다({_mh})."
         if macd_bias == "sell" else
-        f"MACD가 0선 부근에서 방향을 탐색 중입니다(히스토그램 {m_hist:+.2f})."
+        f"MACD가 0선 부근에서 방향을 탐색 중입니다(히스토그램 {_mh})."
     )
 
     # ---------------- 4) RSI ----------------
@@ -1761,12 +1849,13 @@ def technique_analysis(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         rsi_state, rsi_bias = "강세권", "neutral"
     else:
         rsi_state, rsi_bias = "중립", "neutral"
+    _rv = f"{r:.1f}" if r is not None else "—"
     rsi_note = (
-        f"RSI 14가 {r:.1f}로 30 이하 과매도권입니다. 반등 시도 여부를 보는 구간입니다."
+        f"RSI 14가 {_rv}로 30 이하 과매도권입니다. 반등 시도 여부를 보는 구간입니다."
         if rsi_bias == "buy" else
-        f"RSI 14가 {r:.1f}로 70 이상 과매수권입니다. 단기 조정 가능성을 함께 봅니다."
+        f"RSI 14가 {_rv}로 70 이상 과매수권입니다. 단기 조정 가능성을 함께 봅니다."
         if rsi_bias == "sell" else
-        f"RSI 14가 {r:.1f}로 중간 구간, 추세 지속 여부를 지켜보는 국면입니다."
+        f"RSI 14가 {_rv}로 중간 구간, 추세 지속 여부를 지켜보는 국면입니다."
     )
 
     # ---------------- 5) 일목균형표 ----------------
@@ -3221,15 +3310,24 @@ def technical_block(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _px(v: Any) -> Optional[float]:
+    """가격 표기 — 소수점이 0이면 정수로 써서 JSON 을 가볍게 한다(원화 가격은 모두 정수)."""
+    x = num(v)
+    if x is None:
+        return None
+    x = round(x, 2)
+    return int(x) if float(x).is_integer() else x
+
+
 def candles_for_chart(rows: List[Dict[str, Any]], days: int = CANDLE_DAYS) -> Dict[str, Any]:
     """차트용 압축 일봉(최근 days 거래일)."""
     sel = rows[-days:]
     return {
         "time": [r["t"] for r in sel],
-        "open": [rnd(r["o"]) for r in sel],
-        "high": [rnd(r["h"]) for r in sel],
-        "low": [rnd(r["l"]) for r in sel],
-        "close": [rnd(r["c"]) for r in sel],
+        "open": [_px(r["o"]) for r in sel],
+        "high": [_px(r["h"]) for r in sel],
+        "low": [_px(r["l"]) for r in sel],
+        "close": [_px(r["c"]) for r in sel],
         "volume": [round(r["v"]) for r in sel],
     }
 
@@ -4546,11 +4644,15 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+PREFETCH_WORKERS = 14       # 종목별 느린 요청(일봉·시세·재무·공시) 동시 수
+CAL_WORKERS = 8             # 실적·배당 일정(Yahoo quoteSummary) 동시 수
+
 PRE: Dict[str, Dict[str, Any]] = {"charts": {}, "chart_alt": {}, "naver": {}, "finance": {},
                                  "disclosure": {}, "dart": {},
                                  "etf": {},           # etf: 국내 ETF 목록(code→행)
                                  "news": {},          # news: 종목별 최근 뉴스 3건(code→목록)
                                  "calendar": {},      # calendar: 실적·배당 일정(code→일정)
+                                 "daily": {},          # daily: 국내 종목 네이버 일봉(마지막 봉 보정용)
                                  "us_company": {}}    # us_company: 미국 종목 SEC 공시·재무·컨센서스
 
 
@@ -4589,13 +4691,19 @@ def prefetch_all() -> None:
         return spec["code"], (naver_disclosures(spec["code"], 5),
                               dart_biz_no(spec["name"] or "", spec["code"]))
 
+    def daily_job(spec: Dict[str, Any]):
+        # 마지막 봉이 퇴화(시·고·저=종가)일 때 보정에 쓰는 네이버 일봉 — 미리 병렬로 받아 둔다.
+        if spec["market"] != "KR":
+            return spec["code"], None
+        return spec["code"], naver_daily(spec["code"])
+
     def news_job(spec: Dict[str, Any]):
         # 국내(주식·ETF)는 네이버 종목 뉴스, 미국(주식·ETF)은 Yahoo 검색 뉴스.
         if spec["market"] == "KR":
             return spec["code"], naver_stock_news(spec["code"])
         return spec["code"], yahoo_stock_news(spec["ticker"])
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=PREFETCH_WORKERS) as ex:
         for code, ch, alt in ex.map(chart_job, UNIVERSE):
             if ch:
                 PRE["charts"][code] = ch
@@ -4610,6 +4718,9 @@ def prefetch_all() -> None:
             PRE["disclosure"][code], PRE["dart"][code] = pair
         for code, items in ex.map(news_job, UNIVERSE):
             PRE["news"][code] = items or []
+        for code, daily in ex.map(daily_job, UNIVERSE):
+            if daily:
+                PRE["daily"][code] = daily
     # 미국 기업분석은 Yahoo 호출 한도(429)를 피하려고 병렬 풀 밖에서 순차·간격을 두고 수집한다.
     for spec in (s for s in UNIVERSE if s["market"] == "US" and not is_etf(s)):
         uc = collect_us_company(spec["code"])
@@ -4620,13 +4731,17 @@ def prefetch_all() -> None:
         time.sleep(0.35)
     # 국내 주식과 ETF 도 실적 발표일·배당락일 일정을 Yahoo calendarEvents 로 확인한다.
     # (제공되는 종목만 싣고, 없으면 비워 두어 화면이 '일정 미제공'으로 표시한다)
-    for spec in (s for s in UNIVERSE if not (s["market"] == "US" and not is_etf(s))):
-        if spec["market"] == "KR" and is_etf(spec):
-            continue      # 국내 ETF 는 기업 실적 일정이 없다
-        cal = calendar_events(yahoo_quote_summary(spec["ticker"], "calendarEvents"))
-        if cal:
-            PRE["calendar"][spec["code"]] = cal
-        time.sleep(0.12)
+    cal_specs = [sp for sp in UNIVERSE
+                 if not (sp["market"] == "US" and not is_etf(sp))
+                 and not (sp["market"] == "KR" and is_etf(sp))]   # 국내 ETF 는 기업 실적 일정이 없다
+
+    def cal_job(sp: Dict[str, Any]):
+        return sp["code"], calendar_events(yahoo_quote_summary(sp["ticker"], "calendarEvents"))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=CAL_WORKERS) as ex:
+        for code, cal in ex.map(cal_job, cal_specs):
+            if cal:
+                PRE["calendar"][code] = cal
     log(f"사전 병렬 수집 완료 — 일봉 {len(PRE['charts'])} · 국내시세 {len(PRE['naver'])} · "
         f"재무 {sum(1 for v in PRE['finance'].values() if v[0])} · DART {sum(1 for v in PRE['dart'].values() if v.get('corp_code'))} · "
         f"뉴스 {sum(1 for v in PRE['news'].values() if v)} · 일정 {len(PRE['calendar'])} · "
@@ -4695,195 +4810,199 @@ def collect_stocks() -> List[Dict[str, Any]]:
 
     out: List[Dict[str, Any]] = []
     for spec in UNIVERSE:
-        asset_type = spec.get("asset_type") or "STOCK"
-        row: Dict[str, Any] = {
-            "code": spec["code"], "ticker": spec["ticker"], "name": spec["name"],
-            "market": spec["market"], "krx": spec.get("krx"), "sector": spec.get("sector"),
-            "asset_type": asset_type,
-        }
-        if spec.get("keywords"):
-            row["keywords"] = list(spec["keywords"])
-        # 미국 종목은 한글 별칭(엔비디아·알파벳A 등)도 검색 키워드에 넣는다(보유종목·기업분석 검색 공통).
-        if spec["market"] == "US":
-            kws = list(row.get("keywords") or [])
-            for a in (US_ALIAS.get(spec["code"]) or []):
-                if a not in kws:
-                    kws.append(a)
-            if kws:
-                row["keywords"] = kws
+        try:
+            asset_type = spec.get("asset_type") or "STOCK"
+            row: Dict[str, Any] = {
+                "code": spec["code"], "ticker": spec["ticker"], "name": spec["name"],
+                "market": spec["market"], "krx": spec.get("krx"), "sector": spec.get("sector"),
+                "asset_type": asset_type,
+            }
+            if spec.get("keywords"):
+                row["keywords"] = list(spec["keywords"])
+            # 미국 종목은 한글 별칭(엔비디아·알파벳A 등)도 검색 키워드에 넣는다(보유종목·기업분석 검색 공통).
+            if spec["market"] == "US":
+                kws = list(row.get("keywords") or [])
+                for a in (US_ALIAS.get(spec["code"]) or []):
+                    if a not in kws:
+                        kws.append(a)
+                if kws:
+                    row["keywords"] = kws
 
-        # 1) 가격·지표: Yahoo 일봉(사전 병렬 수집 결과)
-        ch = PRE["charts"].get(spec["code"])
-        if PRE["chart_alt"].get(spec["code"]):
-            row["ticker"] = PRE["chart_alt"][spec["code"]]
-        if not ch:
-            warn(f"종목 {spec['name']}({spec['ticker']}) 시세 수집 실패 — 목록에서 제외")
-            continue
-        rows = ch["rows"]
-        if spec["market"] == "KR" and rows and _flat_bar(rows[-1]):
-            day = dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).date().isoformat()
-            nb = naver_daily(spec["code"]).get(day)
-            if nb and nb["c"] > 0 and nb["h"] >= nb["l"]:
-                rows[-1] = {"t": rows[-1]["t"], "o": nb["o"],
-                            "h": max(nb["h"], nb["c"], nb["o"]),
-                            "l": min(nb["l"], nb["c"], nb["o"]), "c": nb["c"],
-                            "v": nb["v"] if nb["v"] > 0 else rows[-1]["v"]}
-        tech = technical_block(rows)
-        ta = technique_analysis(rows)
-        sig = technique_signal(ta)
-        row.update({k: tech[k] for k in (
-            "close", "prev_close", "change", "change_pct", "ma", "ma_position_pct",
-            "ma_alignment", "ma20_slope_pct", "rsi14", "macd", "bollinger",
-            "volume_ratio", "volume_avg20", "support", "resistance", "high52", "low52",
-            "from_high52_pct", "trend", "spark",
-        )})
-        row["techniques"] = ta.get("techniques")
-        row["ichimoku"] = ta.get("ichimoku")
-        row["signal"] = {"label": sig["label"], "grade": sig["grade"], "score": sig["score"],
-                         "tone": sig["tone"], "reasons": sig["reasons"]}
-        row["advice"] = timing_advice(ch["rows"], ta, sig)
-        row["candles"] = candles_for_chart(ch["rows"])
-        row["asof"] = dt.datetime.fromtimestamp(
-            ch["rows"][-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds")
+            # 1) 가격·지표: Yahoo 일봉(사전 병렬 수집 결과)
+            ch = PRE["charts"].get(spec["code"])
+            if PRE["chart_alt"].get(spec["code"]):
+                row["ticker"] = PRE["chart_alt"][spec["code"]]
+            if not ch:
+                warn(f"종목 {spec['name']}({spec['ticker']}) 시세 수집 실패 — 목록에서 제외")
+                continue
+            rows = ch["rows"]
+            if spec["market"] == "KR" and rows and _flat_bar(rows[-1]):
+                day = dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).date().isoformat()
+                nb = (PRE["daily"].get(spec["code"]) or {}).get(day) or naver_daily(spec["code"]).get(day)
+                if nb and nb["c"] > 0 and nb["h"] >= nb["l"]:
+                    rows[-1] = {"t": rows[-1]["t"], "o": nb["o"],
+                                "h": max(nb["h"], nb["c"], nb["o"]),
+                                "l": min(nb["l"], nb["c"], nb["o"]), "c": nb["c"],
+                                "v": nb["v"] if nb["v"] > 0 else rows[-1]["v"]}
+            tech = technical_block(rows)
+            ta = technique_analysis(rows)
+            sig = technique_signal(ta)
+            row.update({k: tech[k] for k in (
+                "close", "prev_close", "change", "change_pct", "ma", "ma_position_pct",
+                "ma_alignment", "ma20_slope_pct", "rsi14", "macd", "bollinger",
+                "volume_ratio", "volume_avg20", "support", "resistance", "high52", "low52",
+                "from_high52_pct", "trend", "spark",
+            )})
+            row["techniques"] = ta.get("techniques")
+            row["ichimoku"] = ta.get("ichimoku")
+            row["signal"] = {"label": sig["label"], "grade": sig["grade"], "score": sig["score"],
+                             "tone": sig["tone"], "reasons": sig["reasons"]}
+            row["advice"] = timing_advice(ch["rows"], ta, sig)
+            row["candles"] = candles_for_chart(ch["rows"])
+            row["asof"] = dt.datetime.fromtimestamp(
+                ch["rows"][-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds")
 
-        # 2) 시세·밸류에이션
-        if asset_type == "ETF":
-            # ETF 는 기업 실적이 없다 → PER/PBR/배당/컨센서스를 비우고 ETF 고유 정보를 싣다.
-            for k in ("per", "pbr", "div_yield", "eps", "bps", "dps", "foreign_ratio", "consensus"):
-                row[k] = None
-            row.update(_apply_etf_quote(row, spec, us_quotes))
-        elif spec["market"] == "KR":
-            nv = PRE["naver"].get(spec["code"])
-            if nv:
-                row["name"] = nv.get("name") or row["name"]
-                row["per"] = nv.get("per")
-                row["pbr"] = nv.get("pbr")
-                row["div_yield"] = nv.get("div_yield")
-                row["eps"] = nv.get("eps")
-                row["bps"] = nv.get("bps")
-                row["dps"] = nv.get("dps")
-                row["market_cap"] = nv.get("market_cap")
-                row["foreign_ratio"] = nv.get("foreign_ratio")
-                deal = nv.get("deal") or {}
-                row["supply"] = {
-                    "foreign": rnd(num(deal.get("foreignerPureBuyQuant")), 0),
-                    "institution": rnd(num(deal.get("organPureBuyQuant")), 0),
-                    "personal": rnd(num(deal.get("individualPureBuyQuant")), 0),
-                    "unit": "주",
-                    "bizdate": deal.get("bizdate"),
-                } if deal else None
-                row["consensus"] = nv.get("consensus")
-                if nv.get("high52") and nv.get("low52"):
-                    row["high52"], row["low52"] = nv["high52"], nv["low52"]
-                # 국내 종목은 NAVER(국내 원천)의 확정 종가를 대표값으로 쓴다.
-                nv_close = nv.get("close")
-                if nv_close:
-                    if row.get("close") and abs(nv_close / row["close"] - 1) > 0.001:
-                        row["close_source_note"] = (
-                            f"Yahoo 일봉 {row['close']:,.0f} / NAVER 종가 {nv_close:,.0f} — "
-                            "표시·지표는 NAVER 종가 기준, 일봉 차트 마지막 봉은 NAVER 종가로 보정"
-                        )
-                    row["close"] = nv_close
-                    row["change"] = nv.get("change")
-                    row["change_pct"] = nv.get("change_pct")
-                    row["quote_source"] = "NAVER"
-                    if row["candles"]["close"]:
-                        row["candles"]["close"][-1] = nv_close
-                    if row["spark"]:
-                        row["spark"][-1] = nv_close
-                    if nv.get("volume") and row["candles"]["volume"]:
-                        vol_day = nv["volume"]
-                        row["candles"]["volume"][-1] = round(vol_day)
-                        if row.get("volume_avg20"):
-                            row["volume_ratio"] = round(vol_day / row["volume_avg20"], 2)
-                    if nv.get("high52"):
-                        row["from_high52_pct"] = pct(nv_close, nv["high52"])
-                    for k in ("ma5", "ma20", "ma60", "ma120"):
-                        if row["ma"].get(k):
-                            row["ma_position_pct"][k] = pct(nv_close, row["ma"][k])
+            # 2) 시세·밸류에이션
+            if asset_type == "ETF":
+                # ETF 는 기업 실적이 없다 → PER/PBR/배당/컨센서스를 비우고 ETF 고유 정보를 싣다.
+                for k in ("per", "pbr", "div_yield", "eps", "bps", "dps", "foreign_ratio", "consensus"):
+                    row[k] = None
+                row.update(_apply_etf_quote(row, spec, us_quotes))
+            elif spec["market"] == "KR":
+                nv = PRE["naver"].get(spec["code"])
+                if nv:
+                    row["name"] = nv.get("name") or row["name"]
+                    row["per"] = nv.get("per")
+                    row["pbr"] = nv.get("pbr")
+                    row["div_yield"] = nv.get("div_yield")
+                    row["eps"] = nv.get("eps")
+                    row["bps"] = nv.get("bps")
+                    row["dps"] = nv.get("dps")
+                    row["market_cap"] = nv.get("market_cap")
+                    row["foreign_ratio"] = nv.get("foreign_ratio")
+                    deal = nv.get("deal") or {}
+                    row["supply"] = {
+                        "foreign": rnd(num(deal.get("foreignerPureBuyQuant")), 0),
+                        "institution": rnd(num(deal.get("organPureBuyQuant")), 0),
+                        "personal": rnd(num(deal.get("individualPureBuyQuant")), 0),
+                        "unit": "주",
+                        "bizdate": deal.get("bizdate"),
+                    } if deal else None
+                    row["consensus"] = nv.get("consensus")
+                    if nv.get("high52") and nv.get("low52"):
+                        row["high52"], row["low52"] = nv["high52"], nv["low52"]
+                    # 국내 종목은 NAVER(국내 원천)의 확정 종가를 대표값으로 쓴다.
+                    nv_close = nv.get("close")
+                    if nv_close:
+                        if row.get("close") and abs(nv_close / row["close"] - 1) > 0.001:
+                            row["close_source_note"] = (
+                                f"Yahoo 일봉 {row['close']:,.0f} / NAVER 종가 {nv_close:,.0f} — "
+                                "표시·지표는 NAVER 종가 기준, 일봉 차트 마지막 봉은 NAVER 종가로 보정"
+                            )
+                        row["close"] = nv_close
+                        row["change"] = nv.get("change")
+                        row["change_pct"] = nv.get("change_pct")
+                        row["quote_source"] = "NAVER"
+                        if row["candles"]["close"]:
+                            row["candles"]["close"][-1] = nv_close
+                        if row["spark"]:
+                            row["spark"][-1] = nv_close
+                        if nv.get("volume") and row["candles"]["volume"]:
+                            vol_day = nv["volume"]
+                            row["candles"]["volume"][-1] = round(vol_day)
+                            if row.get("volume_avg20"):
+                                row["volume_ratio"] = round(vol_day / row["volume_avg20"], 2)
+                        if nv.get("high52"):
+                            row["from_high52_pct"] = pct(nv_close, nv["high52"])
+                        for k in ("ma5", "ma20", "ma60", "ma120"):
+                            if row["ma"].get(k):
+                                row["ma_position_pct"][k] = pct(nv_close, row["ma"][k])
+                else:
+                    warn(f"종목 {spec['name']} 국내 밸류에이션 수집 실패")
             else:
-                warn(f"종목 {spec['name']} 국내 밸류에이션 수집 실패")
-        else:
-            q = us_quotes.get(spec["ticker"]) or {}
-            row["per"] = rnd(q.get("trailingPE"), 2)
-            row["pbr"] = rnd(q.get("priceToBook"), 2)
-            row["div_yield"] = rnd(q.get("dividendYield"), 2)   # Yahoo 는 % 단위
-            row["market_cap"] = q.get("marketCap")
-            row["eps"] = rnd(q.get("epsTrailingTwelveMonths"), 2)
-            row["quote_source"] = "Yahoo"
-            if q.get("regularMarketPrice"):
-                row["close"] = rnd(q["regularMarketPrice"])
-                row["change_pct"] = rnd(q.get("regularMarketChangePercent"), 2)
-                row["change"] = rnd(q.get("regularMarketChange"), 2)
-            if q.get("regularMarketPrice") and row.get("close"):
-                if abs(q["regularMarketPrice"] / row["close"] - 1) > 0.001:
-                    row["close_source_note"] = (
-                        f"Yahoo quote {q['regularMarketPrice']} / chart {row['close']} — 원천 간 차이"
-                    )
-            # 미국 종목 기업분석 기반 값: 월가 목표주가·투자의견·실적 요약을 종목 행에도 채운다.
-            # (보유종목·실적 보드와 종목 발굴의 '목표가 여력' 필터가 같은 값을 쓰게 한다)
-            uc = PRE["us_company"].get(spec["code"]) or {}
-            cons = uc.get("consensus")
-            if cons:
-                con = {k: cons.get(k) for k in ("target", "target_high", "target_low", "target_median",
-                                                "opinion", "opinion_mean_raw", "opinion_key",
-                                                "opinion_label", "analysts", "counts", "source")}
-                row["consensus"] = con
-                row["target_price"] = con.get("target")
-                row["opinion"] = con.get("opinion")
-                row["opinion_label"] = con.get("opinion_label")
-                row["analyst_count"] = con.get("analysts")
-                if con.get("target") and row.get("close"):
-                    row["upside_pct"] = rnd((con["target"] / row["close"] - 1) * 100, 2)
-            ear = earnings_summary(uc.get("financials"))
-            if ear:
-                row["recent_revenue"] = ear.get("revenue")
-                row["recent_op_income"] = ear.get("op_income")
-                row["op_margin"] = ear.get("op_margin")
-                row["yoy_revenue"] = ear.get("revenue_yoy")
-                row["yoy_op_income"] = ear.get("op_income_yoy")
-                row["earnings_label"] = ear.get("label")
-                row["earnings_unit"] = ear.get("unit") or "USD"
-                row["financials_basis"] = "SEC XBRL"
-            prof = uc.get("profile") or {}
-            if prof:
-                row["roe"] = prof.get("roe")
-                row["revenue_growth"] = prof.get("revenue_growth")
-                row["profit_margin"] = prof.get("profit_margin")
-                row["debt_to_equity"] = prof.get("debt_to_equity")
-                row["beta"] = prof.get("beta")
-            row["aliases"] = list(US_ALIAS.get(spec["code"]) or [])
-            row["sec_cik"] = uc.get("cik")
+                q = us_quotes.get(spec["ticker"]) or {}
+                row["per"] = rnd(q.get("trailingPE"), 2)
+                row["pbr"] = rnd(q.get("priceToBook"), 2)
+                row["div_yield"] = rnd(q.get("dividendYield"), 2)   # Yahoo 는 % 단위
+                row["market_cap"] = q.get("marketCap")
+                row["eps"] = rnd(q.get("epsTrailingTwelveMonths"), 2)
+                row["quote_source"] = "Yahoo"
+                if q.get("regularMarketPrice"):
+                    row["close"] = rnd(q["regularMarketPrice"])
+                    row["change_pct"] = rnd(q.get("regularMarketChangePercent"), 2)
+                    row["change"] = rnd(q.get("regularMarketChange"), 2)
+                if q.get("regularMarketPrice") and row.get("close"):
+                    if abs(q["regularMarketPrice"] / row["close"] - 1) > 0.001:
+                        row["close_source_note"] = (
+                            f"Yahoo quote {q['regularMarketPrice']} / chart {row['close']} — 원천 간 차이"
+                        )
+                # 미국 종목 기업분석 기반 값: 월가 목표주가·투자의견·실적 요약을 종목 행에도 채운다.
+                # (보유종목·실적 보드와 종목 발굴의 '목표가 여력' 필터가 같은 값을 쓰게 한다)
+                uc = PRE["us_company"].get(spec["code"]) or {}
+                cons = uc.get("consensus")
+                if cons:
+                    con = {k: cons.get(k) for k in ("target", "target_high", "target_low", "target_median",
+                                                    "opinion", "opinion_mean_raw", "opinion_key",
+                                                    "opinion_label", "analysts", "counts", "source")}
+                    row["consensus"] = con
+                    row["target_price"] = con.get("target")
+                    row["opinion"] = con.get("opinion")
+                    row["opinion_label"] = con.get("opinion_label")
+                    row["analyst_count"] = con.get("analysts")
+                    if con.get("target") and row.get("close"):
+                        row["upside_pct"] = rnd((con["target"] / row["close"] - 1) * 100, 2)
+                ear = earnings_summary(uc.get("financials"))
+                if ear:
+                    row["recent_revenue"] = ear.get("revenue")
+                    row["recent_op_income"] = ear.get("op_income")
+                    row["op_margin"] = ear.get("op_margin")
+                    row["yoy_revenue"] = ear.get("revenue_yoy")
+                    row["yoy_op_income"] = ear.get("op_income_yoy")
+                    row["earnings_label"] = ear.get("label")
+                    row["earnings_unit"] = ear.get("unit") or "USD"
+                    row["financials_basis"] = "SEC XBRL"
+                prof = uc.get("profile") or {}
+                if prof:
+                    row["roe"] = prof.get("roe")
+                    row["revenue_growth"] = prof.get("revenue_growth")
+                    row["profit_margin"] = prof.get("profit_margin")
+                    row["debt_to_equity"] = prof.get("debt_to_equity")
+                    row["beta"] = prof.get("beta")
+                row["aliases"] = list(US_ALIAS.get(spec["code"]) or [])
+                row["sec_cik"] = uc.get("cik")
 
-        # 3) 최근 뉴스 · 실적/배당 일정
-        row["news"] = list(PRE["news"].get(spec["code"]) or [])
-        row["news_source"] = "NAVER 종목 뉴스" if spec["market"] == "KR" else "Yahoo Finance 검색"
-        if not row["news"]:
-            warn(f"종목 뉴스 미수집 {spec['name']}({spec['code']})")
-        row["events"] = PRE["calendar"].get(spec["code"])
+            # 3) 최근 뉴스 · 실적/배당 일정
+            row["news"] = list(PRE["news"].get(spec["code"]) or [])
+            row["news_source"] = "NAVER 종목 뉴스" if spec["market"] == "KR" else "Yahoo Finance 검색"
+            if not row["news"]:
+                warn(f"종목 뉴스 미수집 {spec['name']}({spec['code']})")
+            row["events"] = PRE["calendar"].get(spec["code"])
 
-        # 4) 스크리너 태그
-        row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
-        row["tags"] = screen_tags(row)
-        # 5) 10대 기법 가중치 점수 · 종합 우선순위 — 화면에 그리는 마지막 봉(종가·거래량 보정)과 같은 값으로 계산
-        cd = row.get("candles") or {}
-        if ch["rows"] and cd.get("close"):
-            last = ch["rows"][-1]
-            last["c"] = cd["close"][-1]
-            if cd.get("open"):
-                last["o"] = cd["open"][-1]
-            if cd.get("high"):
-                last["h"] = cd["high"][-1]
-            if cd.get("low"):
-                last["l"] = cd["low"][-1]
-            if cd.get("volume") and cd["volume"][-1]:
-                last["v"] = cd["volume"][-1]
-        # 6) 매집 세력 포착 — 화면에 그리는 확정 일봉(NAVER 종가·거래량 보정 반영)으로 계산한다.
-        row["volume_surge"] = volume_surge_block(row.get("candles"))
-        row["chart10"] = chart10_block(ch["rows"])
-        row["priority"] = priority_proxy(row, row["chart10"])
-        out.append(row)
-        log(f"종목 수집 {row['name']} {row['close']} ({row['change_pct']}%)")
+            # 4) 스크리너 태그
+            row["precision"] = precision_block(ch["rows"], tech, sig, ta, row.get("supply"))
+            row["tags"] = screen_tags(row)
+            # 5) 10대 기법 가중치 점수 · 종합 우선순위 — 화면에 그리는 마지막 봉(종가·거래량 보정)과 같은 값으로 계산
+            cd = row.get("candles") or {}
+            if ch["rows"] and cd.get("close"):
+                last = ch["rows"][-1]
+                last["c"] = cd["close"][-1]
+                if cd.get("open"):
+                    last["o"] = cd["open"][-1]
+                if cd.get("high"):
+                    last["h"] = cd["high"][-1]
+                if cd.get("low"):
+                    last["l"] = cd["low"][-1]
+                if cd.get("volume") and cd["volume"][-1]:
+                    last["v"] = cd["volume"][-1]
+            # 6) 매집 세력 포착 — 화면에 그리는 확정 일봉(NAVER 종가·거래량 보정 반영)으로 계산한다.
+            row["volume_surge"] = volume_surge_block(row.get("candles"))
+            row["chart10"] = chart10_block(ch["rows"])
+            row["priority"] = priority_proxy(row, row["chart10"])
+            out.append(row)
+            log(f"종목 수집 {row['name']} {row['close']} ({row['change_pct']}%)")
+        except Exception as e:               # 한 종목의 계산 오류가 전체 수집을 막지 않게 한다
+            warn(f"종목 {spec.get('name')}({spec.get('code')}) 계산 오류 — 목록에서 제외 :: {e}")
+            continue
 
     # 4대 전략(듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열)은 전 종목이 모인 뒤 백분위로 계산한다.
     apply_strategy_scores(out)
@@ -5601,7 +5720,8 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
     return pt
 
 
-def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
+def collect_companies(stocks: List[Dict[str, Any]],
+                      report_codes: Optional[set] = None) -> Dict[str, Any]:
     """기업분석 탭용 리포트 데이터(국내 상장사 중심). 수집 실패 항목은 비우고 한계를 남긴다.
 
     ETF 는 기업이 아니므로 이 리포트에서 제외한다(자산 구성은 ETF 탭·차트에서 본다).
@@ -5611,6 +5731,8 @@ def collect_companies(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         if (s.get("asset_type") or "STOCK") == "ETF":
             continue
         code = s.get("code")
+        if report_codes is not None and s.get("market") == "KR" and code not in report_codes:
+            continue          # 유니버스가 350종목으로 늘어 리포트는 시총 상위만 만든다
         kr = s.get("market") == "KR"
         rep: Dict[str, Any] = {
             "code": code, "name": s.get("name"), "market": s.get("market"),
@@ -5872,16 +5994,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     bonds = collect_bonds()
     supply = collect_supply(prev_history)
     kr_sectors, kr_themes = collect_kr_sectors()
+    # 업종·테마 소속 종목(큐브 클릭 상세) — 업종명은 국내 유니버스의 업종 표기로도 쓴다.
+    sector_stocks = collect_kr_sector_stocks(kr_sectors, kr_themes)
+    attach_sector_stocks(kr_sectors, kr_themes, sector_stocks.get("groups") or {})
+    industry_of: Dict[str, str] = {}
+    for it in kr_sectors.get("items") or []:
+        label = it.get("name")
+        if not label or label == "기타":
+            continue                                  # '기타'는 업종 미분류 — 구체 업종이 있으면 그쪽을 쓴다
+        for row in it.get("stocks") or []:
+            industry_of.setdefault(row["code"], label)
+    universe_specs, universe_info = build_kr_universe(industry_of)
+    set_universe(universe_specs)
+    print(f"[fetch] 국내 유니버스 {universe_info.get('kr_count')}종목 " +
+          " · ".join(f"{k} {v}" for k, v in (universe_info.get("picked") or {}).items()) +
+          f" (+미국·ETF) 총 {universe_info.get('total')}종목")
     etf_list = collect_etf_list()
     PRE["etf"] = {i["code"]: i for i in etf_list.get("items") or []}
     prefetch_all()
     stocks = collect_stocks()
     volume_surge = volume_surge_summary(stocks)
     strategy = strategy_summary(stocks, indices)
-    companies = collect_companies(stocks)
+    report_codes = {sp["code"] for sp in universe_specs
+                    if sp.get("market") != "KR" or sp.get("report")}
+    companies = collect_companies(stocks, report_codes)
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
-    sector_stocks = collect_kr_sector_stocks(kr_sectors, kr_themes)
-    attach_sector_stocks(kr_sectors, kr_themes, sector_stocks.get("groups") or {})
 
     now_local = dt.datetime.now().astimezone()
     today = now_local.date().isoformat()
@@ -5945,6 +6082,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"key": "fib", "name": "피보나치", "sub": "최근 120봉 스윙 23.6~78.6%"},
                 {"key": "pivot", "name": "피봇 지지·저항", "sub": "P·S1·S2·R1·R2"},
             ],
+            "universe": {
+                "kr": universe_info.get("kr_count"),
+                "us": sum(1 for s in stocks if s.get("market") == "US"),
+                "etf": sum(1 for s in stocks if (s.get("asset_type") or "STOCK") == "ETF"),
+                "rule": KR_UNIVERSE_NOTE,
+                "picked": universe_info.get("picked"),
+                "source": universe_info.get("source"),
+                "fallback": universe_info.get("fallback"),
+                "kept_extra": universe_info.get("kept_extra"),
+            },
             "counts": {
                 "indices": len(indices),
                 "indices_regions": len({i.get("market") for i in indices}),

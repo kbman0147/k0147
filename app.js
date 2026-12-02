@@ -53,6 +53,9 @@
     krrLoading: false,
     krrPeriod: 'daily',      // 그 시계열의 집계 주기(일·주·월·분기·연)
     sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
+    screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
+    screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
+    screenShow: 50,            // 종목 발굴 — 표에 보여 줄 행 수(더 보기로 늘린다)
     hmSort: 'cap',             // 업종·테마 소속 종목 정렬(cap 시총순 / chg 등락률순)
     hmAll: false,              // 소속 종목 전체 펼침
     sectorPick: null           // 히트맵에서 고른 업종·테마 이름(아래 상세에 표시)
@@ -461,7 +464,8 @@
   function loadData(force) {
     var url = 'data/market_data.json' + (force ? '?t=' + Date.now() : '');
     showSkeleton();
-    fetch(url, { cache: 'no-store' })
+    // 평소에는 브라우저 캐시를 쓰되 ETag 로 매번 새로 확인한다(자료가 그대로면 304 로 본문을 받지 않는다).
+    fetch(url, { cache: force ? 'no-store' : 'no-cache' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -582,13 +586,23 @@
   }
 
   function setMetaLine(meta, counts) {
+    // 국내는 시총 상위(코스피 200·코스닥 150) 유니버스라 종목 수가 매 수집 때 달라질 수 있다 → 데이터에서 센다.
+    var all = (STATE.data && STATE.data.stocks) || [];
+    var kr = 0, us = 0, etf = 0;
+    all.forEach(function (x) {
+      if (isEtfAsset(x)) etf++;
+      else if (x.market === 'US') us++;
+      else kr++;
+    });
+    var rule = ((meta || {}).universe || {}).rule || '';
     STATE.metaLine = {
-      full: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목' +
-        (counts.stocks_etf ? ' (ETF ' + counts.stocks_etf + '종 상세)' : '') +
+      full: (counts.indices || 0) + '개 지수 · 종목 ' + fmt(all.length, 0) +
+        (kr ? ' (국내 ' + kr + (rule ? '·시총 상위 200/150' : '') + ' · 미국 ' + us + ' · ETF ' + etf + ')' : '') +
         (counts.etf_list ? ' · ETF 목록 ' + fmt(counts.etf_list, 0) + '종' : '') +
         ' · 수집 ' + fmtDateTime(meta.generated_at),
-      short: (counts.indices || 0) + '개 지수 · ' + (counts.stocks || 0) + '개 종목',
-      tiny: '지수 ' + (counts.indices || 0) + ' · 종목 ' + (counts.stocks || 0)
+      short: (counts.indices || 0) + '개 지수 · 종목 ' + fmt(all.length, 0) +
+        (kr ? ' (국내 ' + kr + ')' : ''),
+      tiny: '지수 ' + (counts.indices || 0) + ' · 종목 ' + fmt(all.length, 0)
     };
     applyMetaLine();
   }
@@ -888,8 +902,8 @@
     });
     var upcoming = items.filter(function (x) { return x.n !== null && x.n >= 0; });
     var past = items.filter(function (x) { return x.n !== null && x.n < 0; }).reverse();
-    var next = upcoming.slice(0, 6);
-    var more = upcoming.slice(6);
+    var next = upcoming.slice(0, 3);           // 첫 화면이 길어지지 않게 다가오는 3건만 펼친다
+    var more = upcoming.slice(3);
 
     function row(x) {
       var e = x.e;
@@ -1579,6 +1593,9 @@
         hmRefreshDetail();
       });
     });
+    // 처음 그린 상세(가장 큰 큐브가 기본 선택)의 버튼도 눌리게 한다 —
+    // 첫 화면에서 '등락률순'을 바로 눌렀을 때 반응이 없던 원인(바인딩 누락).
+    hmBindDetail($('#sectorDetail'));
   }
 
   function bindTargetCards(root) {
@@ -3750,9 +3767,12 @@
     var favCount = all.filter(function (s) { return isFav(s.code); }).length;
 
     // 5) 거르기
+    var q = String(STATE.screenQuery || '').trim();
     var stocks = all.filter(function (s) {
       if (STATE.favOnly && !isFav(s.code)) return false;
       if (!asset.test(s)) return false;
+      if (STATE.screenKrx !== 'ALL' && (s.market !== 'KR' || (s.krx || '') !== STATE.screenKrx)) return false;
+      if (q && !assetMatch(q, s.name, s.code, s.keywords)) return false;
       if (!timing.test(s)) return false;
       if (preset && !preset.test(s)) return false;
       for (var i = 0; i < conds.length; i++) if (!conds[i].test(s)) return false;
@@ -3833,7 +3853,8 @@
       return '<th' + (sortable ? ' data-sort="' + c.key + '"' : '') + '>' + c.label + ind + '</th>';
     }).join('');
 
-    var rows = stocks.map(function (s) {
+    var shown = stocks.slice(0, Math.max(20, STATE.screenShow || 50));
+    var rows = shown.map(function (s) {
       var up = targetUpside(s);
       var kind = screenKind(s);
       var pr = STATE.pmap[String(s.code)] || { rank: 0, value: 0 };
@@ -3891,12 +3912,26 @@
       '</div></details>' +
       sumHtml +
       marketTopHtml(groups) +
-      '<div class="scr-toolbar"><span class="hint">정렬</span>' +
+      '<div class="scr-toolbar">' +
+      '<input id="screenQuery" class="scr-search" type="search" autocomplete="off"' +
+      ' placeholder="종목명·코드 검색 (예: 삼성, 005930)" value="' + escHtml(STATE.screenQuery) + '"' +
+      ' aria-label="종목 검색" />' +
+      ((STATE.asset === 'KR' || STATE.asset === 'ALL')
+        ? '<span class="scr-krx">' + [['ALL', '전체'], ['KOSPI', '코스피 200'], ['KOSDAQ', '코스닥 150']].map(function (k) {
+            return '<button type="button" class="chip' + (STATE.screenKrx === k[0] ? ' on' : '') + '"' +
+              ' data-skx="' + k[0] + '">' + k[1] + '</button>';
+          }).join('') + '</span>'
+        : '') +
+      '<span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
       '<span class="hint">☆ 관심종목 · 종목명/[차트]를 누르면 차트로 이동</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
+      (stocks.length > shown.length
+        ? '<button type="button" class="scr-more" data-screenmore="1">' +
+          '더 보기 (' + fmt(shown.length, 0) + ' / ' + fmt(stocks.length, 0) + '종목)</button>'
+        : '') +
       foldNote('기준',
         '순위 = 차트·타이밍 30% + 목표가 여력 20% + 수급·거래량 15% + 실적·밸류 15% + 검증 전략 20% (100점 만점, 없는 지표는 빼고 환산). ' +
         '검증 전략 = 12-1 모멘텀·가치+퀄리티(마법공식)·신고가/VCP·쌍끌이 정배열 4기법의 충족 비율 75% + 충족 기법 강도 25%. ' +
@@ -3944,10 +3979,41 @@
       b.addEventListener('click', function () {
         STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
         STATE.asset = 'ALL'; STATE.timing = 'ALL';
+        STATE.screenQuery = ''; STATE.screenKrx = 'ALL'; STATE.screenShow = 50;
         STATE.sort = { key: 'priority', dir: -1 };
         renderScreener();
       });
     });
+    $$('[data-skx]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.screenKrx = b.getAttribute('data-skx');
+        STATE.screenShow = 50;
+        renderScreener();
+      });
+    });
+    $$('[data-screenmore]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.screenShow = (STATE.screenShow || 50) + 100;
+        renderScreener();
+      });
+    });
+    var sqEl = $('#screenQuery', box);
+    if (sqEl) {
+      // 글자를 칠 때마다 바로 거르되, 입력 중 포커스·커서가 풀리지 않게 되돌려 준다.
+      sqEl.addEventListener('input', function () {
+        STATE.screenQuery = sqEl.value;
+        STATE.screenShow = 50;
+        renderScreener();
+        var again = $('#screenQuery');
+        if (again && again.focus) {
+          try {
+            again.focus();
+            var n = String(STATE.screenQuery || '').length;
+            if (again.setSelectionRange) again.setSelectionRange(n, n);
+          } catch (e) {}
+        }
+      });
+    }
     $$('[data-fav]', box).forEach(function (b) {
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();

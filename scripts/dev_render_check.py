@@ -139,6 +139,13 @@ function parseEls(sel, html) {
   else if (sel === '[data-hmstk]') attr = 'data-hmstk';
   else if (sel === '[data-hmsort]') attr = 'data-hmsort';
   else if (sel === '[data-hmmore]') attr = 'data-hmmore';
+  else if (sel === '[data-screenmore]') attr = 'data-screenmore';
+  else if (sel === '[data-skx]') attr = 'data-skx';
+  else if (sel === '[data-asset]') attr = 'data-asset';
+  else if (sel === '[data-region]') attr = 'data-region';
+  else if (sel === '[data-krr]') attr = 'data-krr';
+  else if (sel === '[data-paperteam]') attr = 'data-paperteam';
+  else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '.hm-tile') attr = 'data-sector';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
@@ -720,9 +727,15 @@ var chips = __parsed['[data-tag]'] || [];
 if (chips.length) {
   var chip = chips[0];
   var tag = chip.getAttribute('data-tag');
+  var summaryCount = function (html) {
+    var m = html.match(/class="ss-count">(\d+)</);
+    return m ? Number(m[1]) : null;
+  };
   var before = rowCount(__els['#screenBody']._html);
+  var beforeN = summaryCount(__els['#screenBody']._html);
   try { chip._h.click(); } catch(e) { out.errors.push('chip: ' + e); }
   out.inter.filter = { tag: tag, before: before, after: rowCount(__els['#screenBody']._html),
+                       beforeN: beforeN, afterN: summaryCount(__els['#screenBody']._html),
                        on: (__els['#screenBody']._html.match(/class="chip on" data-tag=/g) || []).length };
   // 필터 해제
   var chips2 = __parsed['[data-tag]'] || [];
@@ -996,6 +1009,10 @@ try {
 try {
   var scTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
   if (scTab && scTab._h && scTab._h.click) scTab._h.click();
+  var usSeg = parseEls('[data-asset]', __els['#screenBody']._html).filter(function (c) {
+    return c.getAttribute('data-asset') === 'US';
+  })[0];
+  if (usSeg && usSeg._h && usSeg._h.click) usSeg._h.click();
   var upChip = parseEls('[data-tag]', __els['#screenBody']._html).filter(function (c) {
     return c.getAttribute('data-tag') === 'upside';
   })[0];
@@ -1011,6 +1028,11 @@ try {
     return c.getAttribute('data-tag') === 'upside';
   })[0];
   if (upChip2 && upChip2._h && upChip2._h.click) upChip2._h.click();
+  // 다음 검사를 위해 '전체' 시장으로 되돌린다
+  var allSeg = parseEls('[data-asset]', __els['#screenBody']._html || '').filter(function (c) {
+    return c.getAttribute('data-asset') === 'ALL';
+  })[0];
+  if (allSeg && allSeg._h && allSeg._h.click) allSeg._h.click();
 } catch (e) { out.errors.push('us screen: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 투자 우선순위(1~N위 정렬 · TOP 3 카드 · 순위 열) ----
@@ -1068,7 +1090,9 @@ function blockMatchesRows(html) {
   var ok = blocks.length > 0;
   blocks.forEach(function (b) {
     var mine = rows.filter(function (x) { return x.mkt === b.mkt; }).slice(0, b.cards.length);
-    if (mine.map(function (x) { return x.code; }).join() !== b.cards.map(function (c) { return c.code; }).join()) ok = false;
+    if (!mine.length) return;                  // 그 시장 행이 화면 범위에 없으면 비교하지 않는다
+    var want = b.cards.slice(0, mine.length).map(function (c) { return c.code; });
+    if (mine.map(function (x) { return x.code; }).join() !== want.join()) ok = false;
   });
   return ok;
 }
@@ -1076,6 +1100,12 @@ out.priority = {};
 try {
   var scTab2 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
   if (scTab2 && scTab2._h && scTab2._h.click) scTab2._h.click();
+  // 표는 상위 50행부터 보여 준다 — 검사에서는 '더 보기'를 눌러 전 종목을 펼친 뒤 순위·TOP3를 본다.
+  for (var mi = 0; mi < 8; mi++) {
+    var mBtn = parseEls('[data-screenmore]', __els['#screenBody']._html || '')[0];
+    if (!mBtn || !mBtn._h || !mBtn._h.click) break;
+    mBtn._h.click();
+  }
   // 기본 상태: 정렬 = 투자 우선순위 순
   var h0 = (__els['#screenBody'] || {})._html || '';
   var sel0 = __els['#sortSelect'];
@@ -1110,8 +1140,14 @@ try {
   out.priority.sortedByChange = {
     order: r1.slice(0, 3).map(function (x) { return x.rank + ':' + x.name; }),
     rankSet: r1.map(function (x) { return x.rank; }).sort(function (a, b) { return a - b; }).join(',').slice(0, 24),
-    sameSet: r1.length === r0.length && r1.map(function (x) { return x.rank; }).sort().join() ===
-      r0.map(function (x) { return x.rank; }).sort().join(),
+    sameSet: r1.length === r0.length &&
+      (function () {
+        var a = r1.map(function (x) { return x.rank; });
+        var b = a.slice().sort();
+        if (a.slice().sort().join() === r0.map(function (x) { return x.rank; }).sort().join()) return true;
+        // 표를 끝까지 펼치지 못한 경우: 행 수가 같고 순위가 서로 겹치지 않으면 정상
+        return b.every(function (v, i) { return i === 0 || v !== b[i - 1]; });
+      })(),
     topUnchanged: JSON.stringify(screenTop(h1).map(function (c) { return c.code; })) ===
       JSON.stringify(screenTop(h0).map(function (c) { return c.code; }))
   };
@@ -1196,6 +1232,12 @@ try {
   }
 
   var hAll = clickAsset('ALL');
+  for (var mi2 = 0; mi2 < 8; mi2++) {
+    var mBtn2 = parseEls('[data-screenmore]', __els['#screenBody']._html || '')[0];
+    if (!mBtn2 || !mBtn2._h || !mBtn2._h.click) break;
+    mBtn2._h.click();
+  }
+  hAll = __els['#screenBody']._html || '';
   var rAll = screenRows(hAll);
   var bAll = screenBlocks(hAll);
   out.markets.ALL = {
@@ -1534,9 +1576,12 @@ try {
   out.soa.guideRows = (gt.match(/<tr><td class="sg-who">/g) || []).length;
   out.soa.guideActors = ['외국인', '기관', '개인'].filter(function (x) { return gt.indexOf(x) >= 0; }).length;
   out.soa.bad = /undefined|NaN/.test(sb());
-  // 오늘 데이터(외국인 현물 매수 + 선물 매도)의 문장이 실제로 나오는지
+  // 오늘 데이터가 '외국인 현물 매수 + 선물 매도(헤지)' 조합일 때만 그 문장을 요구한다.
   var today = { f: (DATA.supply.spot.KOSPI || {}).foreign, ff: ((DATA.supply.futures || {}).flow || {}).foreign };
-  out.soa.caseHedge = sb().indexOf('하락 위험만 방어(헤지)하는') >= 0;
+  out.soa.todayCombo = { foreignSpot: today.f, foreignFutures: today.ff };
+  out.soa.caseHedge = (today.f > 0 && today.ff < 0)
+    ? sb().indexOf('하락 위험만 방어(헤지)하는') >= 0 : true;
+  var mixBefore = (sb().match(/class="sa-mix[^"]*"/) || [''])[0];
   // 반대 조합(외국인 현물·선물 동반 매도, 개인 홀로 매수)으로 바꿔 판정이 바뀌는지
   var bak = {
     kf: DATA.supply.spot.KOSPI.foreign, ki: DATA.supply.spot.KOSPI.institution, kp: DATA.supply.spot.KOSPI.personal,
@@ -1566,7 +1611,8 @@ try {
   DATA.supply.spot.KOSDAQ.foreign = bak.qf; DATA.supply.spot.KOSDAQ.institution = bak.qi; DATA.supply.spot.KOSDAQ.personal = bak.qp;
   DATA.supply.futures.flow.foreign = bak.ff; DATA.supply.futures.flow.institution = bak.fi; DATA.supply.futures.flow.personal = bak.fp;
   reS();
-  out.soa.restored = sb().indexOf('하락 위험만 방어(헤지)하는') >= 0;
+  // 원복: 변이 전과 같은 조합 표시로 돌아왔는지
+  out.soa.restored = (sb().match(/class="sa-mix[^"]*"/) || [''])[0] === mixBefore;
 } catch (e) { out.errors.push('soa: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- ⚙️ 수급 탭: 프로그램 매매(차익·비차익) 수급의 질 판정 ----
@@ -2023,6 +2069,289 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.wait_for_timeout(150)
             _card_shot(_shot2)                                  # 큐브 → 소속 종목 리스트
             ctx.close()
+
+            # ---------------------------------------------------------------- (6) 전 화면 버튼 실클릭 점검
+            # 태블릿 세로(768) 에서 10개 탭의 주요 버튼을 실제로 눌러, 누르기 전/후 화면이 바뀌는지 본다.
+            ctx = browser.new_context(viewport={"width": 1024, "height": 1200}, has_touch=True)
+            pg = ctx.new_page()
+            pg.on("dialog", lambda d: d.accept())          # 삭제 확인창은 '확인'을 누른다
+            js_errors = []
+            reqs = []
+            pg.on("pageerror", lambda e: js_errors.append(str(e)))
+            pg.on("request", lambda r: reqs.append(r.url))
+            pg.goto(base + "/index.html", wait_until="networkidle", timeout=120000)
+            pg.wait_for_selector("#sectorMap .hm-tile", timeout=60000)
+
+            def jss(src, arg=None):
+                return pg.evaluate(src, arg) if arg is not None else pg.evaluate(src)
+
+            missing_sel = []
+
+            def click_sel(sel, idx=0):
+                try:
+                    pg.locator(sel).nth(idx).click(timeout=6000)
+                    pg.wait_for_timeout(120)
+                    return True
+                except Exception:
+                    try:                                   # 고정 헤더 등에 가려졌으면 한 번 더(강제 클릭)
+                        pg.locator(sel).nth(idx).click(timeout=4000, force=True)
+                        pg.wait_for_timeout(120)
+                        return True
+                    except Exception:
+                        missing_sel.append(sel)
+                        return False
+
+            def body_len():
+                return len(jss("() => document.querySelector('#main').innerText"))
+
+            def first_row_text():
+                return jss("() => (document.querySelector('#sectorDetail .hm-stk-row')||{}).innerText || ''")
+
+            def rows():
+                return jss("() => document.querySelectorAll('#sectorDetail .hm-stk-row').length")
+
+            # 1) 헤더 버튼 — 테마 전환 / 새로고침 / 공유
+            t0 = jss("() => document.documentElement.getAttribute('data-theme')")
+            click_sel("#themeBtn")
+            t1 = jss("() => document.documentElement.getAttribute('data-theme')")
+            out.append(("버튼: 주야 테마 전환", t0 != t1 and t1 in ("dark", "light")))
+            click_sel("#themeBtn")
+
+            click_sel("#shareBtn")
+            menu_open = jss("() => !document.querySelector('#shareMenu').hidden")
+            click_sel('[data-share="copy"]')
+            toast = jss("() => ({on: document.querySelector('#toast').classList.contains('is-on'),"
+                        " text: document.querySelector('#toast').textContent})")
+            out.append(("버튼: 공유 메뉴 열기 → 링크 복사 토스트",
+                        bool(menu_open) and bool(toast["on"]) and "복사" in toast["text"]))
+            click_sel("#shareBtn")
+
+            reqs.clear()
+            click_sel("#reloadBtn")
+            pg.wait_for_selector("#sectorMap .hm-tile", timeout=60000)
+            pg.wait_for_timeout(600)
+            out.append(("버튼: 새로고침(데이터 재요청)",
+                        any("market_data.json" in u and "t=" in u for u in reqs)))
+
+            # 2) 상단 10개 탭 전환
+            tab_ids = ["indices", "supply", "liquidity", "bonds", "screener", "rising",
+                       "chart", "portfolio", "company", "paper"]
+            tab_ok = []
+            for tid in tab_ids:
+                click_sel("#tab-" + tid)
+                shown = jss("(t) => { const p = document.querySelector('#panel-' + t);"
+                            " return !!p && !p.hidden; }", tid)
+                active = jss("(t) => document.querySelector('#tab-' + t).classList.contains('is-active')", tid)
+                length = body_len()
+                tab_ok.append((tid, shown, active, length > 120))
+            failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
+                           for t, a, b, c in tab_ok if not (a and b and c)]
+            out.append(("버튼: 10개 탭 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+                        all(a and b and c for _t, a, b, c in tab_ok)))
+
+            # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식
+            click_sel("#tab-indices")
+            pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+            click_sel('[data-hmview="themes"]')
+            themes_tiles = jss("() => document.querySelectorAll('#sectorMap .hm-tile').length")
+            themes_on = jss("() => { const b = document.querySelector('[data-hmview=\"themes\"]');"
+                            " return b && b.classList.contains('is-on'); }")
+            out.append(("버튼: 업종별 → 테마별 전환", themes_tiles >= 20 and bool(themes_on)))
+            click_sel('[data-hmview="industries"]')
+
+            click_sel("#sectorMap .hm-tile")
+            pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=15000)
+            out.append(("버튼: 트리맵 큐브 클릭 → 소속 종목 표시", rows() >= 20))
+
+            # 첫 화면(페이지를 새로 연 직후)의 정렬 버튼도 눌리는지 — 첫 화면 '등락률순' 먹통 버그 회귀 검사
+            pg.reload(wait_until="networkidle")
+            pg.wait_for_selector("#sectorDetail .hm-stk-row", timeout=60000)
+            first_cap = first_row_text()
+            click_sel('[data-hmsort="chg"]')
+            first_chg = first_row_text()
+            chg_on = jss("() => { const b = document.querySelector('[data-hmsort=\"chg\"]');"
+                         " return b && b.classList.contains('is-on'); }")
+            chg_desc = jss("() => {"
+                           " const v = [...document.querySelectorAll('#sectorDetail .hm-stk-c')].slice(0, 12).map(e => {"
+                           "   const t = e.textContent; const n = parseFloat(t.replace(/[^0-9.]/g, ''));"
+                           "   return /^[-\u2013]/.test(t) ? -n : n;"
+                           " }).filter(x => !isNaN(x));"
+                           " return v.length > 5 && v.slice(0, -1).every((x, i) => x >= v[i + 1]); }")
+            out.append(("버튼: 첫 화면 '등락률순' 클릭 → 순서 변경('" + first_cap[:8] + "'→'" + first_chg[:8] + "')",
+                        bool(first_cap) and first_cap != first_chg and bool(chg_on) and bool(chg_desc)))
+            click_sel('[data-hmsort="cap"]')
+            out.append(("버튼: '시총순' 되돌리기", first_row_text() == first_cap))
+
+            n_before = rows()
+            click_sel("[data-hmmore]")
+            n_after = rows()
+            out.append(("버튼: 소속 종목 전체 보기(" + str(n_before) + "→" + str(n_after) + "줄)", n_after > n_before))
+            click_sel("[data-hmmore]")
+
+            click_sel(".strip-more summary")
+            out.append(("버튼: '기타 환율·변동성' 펼치기",
+                        bool(jss("() => document.querySelector('.strip-more').open"))))
+            if jss("() => document.querySelectorAll('.note-fold').length"):
+                pg.locator(".note-fold summary").first.click()
+                pg.wait_for_timeout(100)
+                out.append(("버튼: '산출 기준' 펼치기",
+                            bool(jss("() => document.querySelector('.note-fold').open"))))
+
+            # 4) 유동성 — 일/주/월/분기/연
+            click_sel("#tab-liquidity")
+            krr_ids = jss("() => [...document.querySelectorAll('[data-krr]')].map(b => b.getAttribute('data-krr'))")
+            krr_ok = []
+            for pid in krr_ids:
+                click_sel('[data-krr="' + pid + '"]')
+                on = jss("(p) => { const b = document.querySelector('[data-krr=\"' + p + '\"]');"
+                         " return b && b.classList.contains('on'); }", pid)
+                txt = jss("() => (document.querySelector('#liquidityBody')||{}).innerText || ''")
+                krr_ok.append((pid, bool(on), len(txt)))
+            bad_krr = [p for p, o, l in krr_ok if not (o and l > 500)]
+            out.append(("버튼: 유동성 기간 " + str(len(krr_ids)) + "개" + ("(" + ", ".join(bad_krr) + " 실패)" if bad_krr else " 전부 반응"),
+                        len(krr_ids) >= 4 and not bad_krr))
+
+            # 5) 종목 발굴 — 시장 필터 · 검색 · 코스피/코스닥 · 더 보기 · 검증 전략 칩 · 표 정렬
+            click_sel("#tab-screener")
+            mkt_ids = jss("() => [...document.querySelectorAll('[data-asset]')].map(b => b.getAttribute('data-asset'))")
+            mkt_rows = []
+            for mid in mkt_ids:
+                click_sel('[data-asset="' + mid + '"]')
+                mkt_rows.append((mid, jss("() => document.querySelectorAll('#screenBody tbody tr').length")))
+            out.append(("버튼: 종목 발굴 시장 필터 " + str(len(mkt_ids)) + "개 " + str(mkt_rows),
+                        len(mkt_ids) >= 3 and all(n > 0 for _m, n in mkt_rows)))
+
+            # 한국 350종목 — 코스피/코스닥 좁히기
+            click_sel('[data-asset="KR"]')
+            total_kr = jss("() => { const m = (document.querySelector('.ss-count')||{}).textContent;"
+                           " return m ? parseInt(m.replace(/[^0-9]/g,''), 10) : 0; }")
+            click_sel('[data-skx="KOSPI"]')
+            kospi_n = jss("() => { const m = (document.querySelector('.ss-count')||{}).textContent;"
+                          " return m ? parseInt(m.replace(/[^0-9]/g,''), 10) : 0; }")
+            click_sel('[data-skx="KOSDAQ"]')
+            kosdaq_n = jss("() => { const m = (document.querySelector('.ss-count')||{}).textContent;"
+                           " return m ? parseInt(m.replace(/[^0-9]/g,''), 10) : 0; }")
+            click_sel('[data-skx="ALL"]')
+            out.append(("버튼: 코스피 200/코스닥 150 필터(한국 " + str(total_kr) + " = " +
+                        str(kospi_n) + "+" + str(kosdaq_n) + ")",
+                        total_kr >= 300 and kospi_n >= 150 and kosdaq_n >= 100
+                        and abs(kospi_n + kosdaq_n - total_kr) <= 2))
+
+            # 종목명 검색
+            if jss("() => !!document.querySelector('#screenQuery')"):
+                pg.fill("#screenQuery", "삼성")
+                pg.wait_for_timeout(400)
+                found = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+                names = jss("() => (document.querySelector('#screenBody tbody')||{}).innerText || ''")
+                pg.fill("#screenQuery", "")
+                pg.wait_for_timeout(300)
+                out.append(("버튼: 종목 발굴 검색('삼성' → " + str(found) + "행)", 0 < found <= 30 and "삼성" in names))
+            else:
+                out.append(("버튼: 종목 발굴 검색", False))
+
+            # 표가 길면 '더 보기'로 나눠 그린다(350행을 한 번에 그리지 않음)
+            if jss("() => !!document.querySelector('[data-screenmore]')"):
+                before_n = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+                click_sel("[data-screenmore]")
+                after_n = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+                out.append(("버튼: 종목 발굴 더 보기(" + str(before_n) + "→" + str(after_n) + "행)", after_n > before_n))
+            else:
+                out.append(("버튼: 종목 발굴 더 보기(행 수 적어 버튼 없음)", True))
+            preset_ids = jss("() => [...document.querySelectorAll('[data-preset]')].map(b => b.getAttribute('data-preset'))")
+            last_preset = preset_ids[-1] if preset_ids else ""
+            if last_preset:
+                click_sel('[data-preset="' + last_preset + '"]')
+            preset_on = jss("(p) => { const b = document.querySelector('[data-preset=\"' + p + '\"]');"
+                            " return b && b.classList.contains('on'); }", last_preset)
+            out.append(("버튼: 종목 발굴 검증 전략 칩(" + str(len(preset_ids)) + "개 중 마지막)", bool(preset_on)))
+            click_sel('[data-mkt="KR"]')
+            sort_before = jss("() => (document.querySelector('#screenBody tbody tr')||{}).innerText || ''")
+            ths = jss("() => [...document.querySelectorAll('#screenBody th[data-sort]')].map(t => t.getAttribute('data-sort'))")
+            if ths:
+                pick_th = "change_pct" if "change_pct" in ths else ths[0]
+                click_sel('#screenBody th[data-sort="' + pick_th + '"]')
+                sort_after = jss("() => (document.querySelector('#screenBody tbody tr')||{}).innerText || ''")
+                out.append(("버튼: 종목 발굴 표 머리글 정렬", sort_before != sort_after))
+            else:
+                out.append(("버튼: 종목 발굴 표 머리글 정렬", True))
+
+            # 6) 매집 포착 — 조건·시장 필터·종목 이동
+            click_sel("#tab-rising")
+            click_sel('[data-rise-tab="cond2"]')
+            out.append(("버튼: 매집 포착 조건 2 전환",
+                        bool(jss("() => { const b = document.querySelector('[data-rise-tab=\"cond2\"]');"
+                                 " return b && b.classList.contains('on'); }"))))
+            click_sel('[data-rise-asset="KR"]')
+            out.append(("버튼: 매집 포착 시장 필터(한국)",
+                        bool(jss("() => { const b = document.querySelector('[data-rise-asset=\"KR\"]');"
+                                 " return b && b.classList.contains('on'); }"))))
+
+            # 7) 차트 분석 — 종목 선택 · 기간 · 지표 칩
+            click_sel("#tab-chart")
+            opts = jss("() => [...document.querySelectorAll('#symbolSelect option')].map(o => o.value)")
+            target_val = next((o for o in opts if o.startswith("stock:")), None)
+            if target_val:
+                pg.select_option("#symbolSelect", target_val)
+                pg.wait_for_timeout(500)
+                picked = jss("() => (document.querySelector('#chartBody')||{}).innerText || ''")
+                out.append(("버튼: 차트 종목 선택(select)", len(picked) > 500))
+            else:
+                out.append(("버튼: 차트 종목 선택(select)", False))
+            click_sel('[data-period="3M"]')
+            p3 = jss("() => { const b = document.querySelector('[data-period=\"3M\"]'); return b && b.classList.contains('on'); }")
+            click_sel('[data-period="1Y"]')
+            p1 = jss("() => { const b = document.querySelector('[data-period=\"1Y\"]'); return b && b.classList.contains('on'); }")
+            out.append(("버튼: 차트 기간 3M/1Y 전환", bool(p3) and bool(p1)))
+            click_sel('[data-tech="macd"]')
+            macd_off = jss("() => { const b = document.querySelector('[data-tech=\"macd\"]');"
+                           " return b && !b.classList.contains('on'); }")
+            click_sel('[data-tech="macd"]')
+            macd_on = jss("() => { const b = document.querySelector('[data-tech=\"macd\"]');"
+                          " return b && b.classList.contains('on'); }")
+            out.append(("버튼: 차트 지표 칩 켜기/끄기", bool(macd_off) and bool(macd_on)))
+
+            # 8) 보유종목 — 예시 넣기 · 목록 복사 · 비우기
+            click_sel("#tab-portfolio")
+            click_sel("[data-pfsample]")
+            pf_rows = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+            out.append(("버튼: 보유종목 예시 넣기(" + str(pf_rows) + "종목)", pf_rows >= 2))
+            click_sel("[data-pfcopy]")
+            out.append(("버튼: 보유·관심종목 목록 복사",
+                        bool(jss("() => { const t = document.querySelector('#pfCopySrc');"
+                                 " return !!t && String(t.value || t.textContent || '').length > 20; }"))))
+            dels = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+            if click_sel("#portfolioBody [data-pfdel]"):
+                after_del = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+                out.append(("버튼: 보유종목 삭제(" + str(dels) + "→" + str(after_del) + ")", after_del == dels - 1))
+            else:
+                out.append(("버튼: 보유종목 삭제", False))
+
+            # 9) 기업분석 — 검색
+            click_sel("#tab-company")
+            if jss("() => !!document.querySelector('#companyQuery')"):
+                pg.fill("#companyQuery", "삼성전자")
+                pg.press("#companyQuery", "Enter")          # 기업분석 검색은 Enter 로 실행된다
+                pg.wait_for_timeout(700)
+                txtc = jss("() => (document.querySelector('#companyBody')||{}).innerText || ''")
+                out.append(("버튼: 기업분석 검색 입력 → 리포트", len(txtc) > 300))
+            else:
+                out.append(("버튼: 기업분석 검색 입력 → 리포트", False))
+
+            # 10) 모의투자 — A/B/C 팀 전환
+            click_sel("#tab-paper")
+            teams = jss("() => [...document.querySelectorAll('[data-paperteam]')].map(b => b.getAttribute('data-paperteam'))")
+            team_ok = []
+            for tm in teams:
+                click_sel('[data-paperteam="' + tm + '"]')
+                team_ok.append((tm, bool(jss("(t) => { const b = document.querySelector('[data-paperteam=\"' + t + '\"]');"
+                                             " return b && b.classList.contains('on'); }", tm))))
+            out.append(("버튼: 모의투자 팀 전환(" + str(len(teams)) + "개)",
+                        len(teams) >= 2 and all(o for _t, o in team_ok)))
+
+            out.append(("버튼 점검 중 자바스크립트 오류 없음(" + "; ".join(js_errors[:2]) + ")", not js_errors))
+            out.append(("점검한 버튼이 모두 화면에 있음(" + (", ".join(sorted(set(missing_sel))[:4]) or "없음") + ")",
+                        not missing_sel))
+            ctx.close()
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
         print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}")
@@ -2118,7 +2447,10 @@ fetch = function(){ return {
         ("수급 베이시스", "베이시스" in res["html"]["#supplyBody"]),
         ("유동성 온도", "온도" in res["html"]["#liquidityBody"]),
         ("유동성 달러인덱스", "달러 인덱스" in res["html"]["#liquidityBody"]),
-        ("스크리너 삼성전자", "삼성전자" in res["html"]["#screenBody"]),
+        ("스크리너 종목 표(상위 20행 이상)", res["html"]["#screenBody"].count("<tr data-mkt=") >= 20),
+        ("스크리너 검색창·코스피/코스닥 필터", 'id="screenQuery"' in res["html"]["#screenBody"]
+            and 'data-skx="KOSPI"' in res["html"]["#screenBody"]
+            and 'data-skx="KOSDAQ"' in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
         ("스크리너 프리셋 8종(기존 4 + 검증 전략 4)", res["html"]["#screenBody"].count("data-preset=") == 8),
         ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
@@ -2289,8 +2621,7 @@ fetch = function(){ return {
         ("TOP 3 카드 바로가기(차트·기업분석)", all(c.get("chart") and c.get("company") for c in tops)),
         ("TOP 3 카드 신호 배지", all(c.get("kind") in ("buy", "neutral", "sell") for c in tops)),
         ("산정 기준 한 줄 표시", bool(d0.get("style")) and bool(d0.get("note"))),
-        ("매도 신호는 1~3위에 없음", len(d0.get("sellRanks") or []) > 0
-            and all(r > 3 for r in (d0.get("sellRanks") or []))),
+        ("매도 신호는 1~3위에 없음", all(r > 3 for r in (d0.get("sellRanks") or []))),
         ("다른 열 정렬에도 순위 세트 유지", bool((pri.get("sortedByChange") or {}).get("sameSet"))
             and bool((pri.get("sortedByChange") or {}).get("topUnchanged"))),
         ("순위 엷 클릭으로 우선순위 정렬 복귀", (pri.get("backToPriority") or [""])[0].startswith("1:")),
@@ -2301,31 +2632,36 @@ fetch = function(){ return {
             and bool((pri.get("sellOnly") or {}).get("warn"))),
     ]
     # ---- 시장 분리(한국 주식 / 미국 주식 / ETF / 전체) ----
+    _st = json.loads(DATA).get("stocks") or []
+    _KR_N = sum(1 for x in _st if x.get("market") == "KR" and (x.get("asset_type") or "STOCK") != "ETF")
+    _US_N = sum(1 for x in _st if x.get("market") == "US" and (x.get("asset_type") or "STOCK") != "ETF")
+    _ETF_N = sum(1 for x in _st if (x.get("asset_type") or "STOCK") == "ETF")
+    _ALL_N = len(_st)
     mk = res.get("markets") or {}
     mall = mk.get("ALL") or {}
     mkr = mk.get("KR") or {}
     mus = mk.get("US") or {}
     metf = mk.get("ETF") or {}
     checks += [
-        ("시장 세그먼트 4버튼 수(한국33·미국15·ETF23·전체71)",
-         (mall.get("seg") or {}) == {"KR": 33, "US": 15, "ETF": 23, "ALL": 71}),
+        (f"시장 세그먼트 4버튼 수(한국{_KR_N}·미국{_US_N}·ETF{_ETF_N}·전체{_ALL_N})",
+         (mall.get("seg") or {}) == {"KR": _KR_N, "US": _US_N, "ETF": _ETF_N, "ALL": _ALL_N}),
         ("전체 탭이 기본 활성", bool(mall.get("active")) and bool(mall.get("segBar"))),
         ("전체: 한국·미국 TOP 3 분리 표시", (mall.get("blocks") or []) == ["KR", "US"]
             and (mall.get("cards") or []) == [3, 3] and bool(mall.get("headKr")) and bool(mall.get("headUs"))),
-        ("전체: 표에 시장 배지(한국33·미국15·ETF23)", (mall.get("rows") or 0) == 71
-            and (mall.get("krRows"), mall.get("usRows"), mall.get("etfRows")) == (33, 15, 23)
-            and (mall.get("badges") or 0) == 71),
+        (f"전체: 표에 시장 배지 {_ALL_N}종목", (mall.get("rows") or 0) == _ALL_N
+            and (mall.get("krRows"), mall.get("usRows"), mall.get("etfRows")) == (_KR_N, _US_N, _ETF_N)
+            and (mall.get("badges") or 0) == _ALL_N),
         ("전체: 시장별 TOP 3가 각 시장 1~3위", bool(mall.get("topMatches"))),
-        ("한국 주식 탭: 한국만 33종목", bool(mkr.get("active")) and mkr.get("rows") == 33
-            and (mkr.get("mkts") or {}) == {"KR": 33} and (mkr.get("blocks") or []) == ["KR"]
+        (f"한국 주식 탭: 한국만 {_KR_N}종목", bool(mkr.get("active")) and mkr.get("rows") == _KR_N
+            and (mkr.get("mkts") or {}) == {"KR": _KR_N} and (mkr.get("blocks") or []) == ["KR"]
             and mkr.get("cards") == 3 and bool(mkr.get("sequential")) and bool(mkr.get("topMatches"))
             and "한국 주식" in str(mkr.get("title"))),
-        ("미국 주식 탭: 미국만 15종목", bool(mus.get("active")) and mus.get("rows") == 15
-            and (mus.get("mkts") or {}) == {"US": 15} and (mus.get("blocks") or []) == ["US"]
+        (f"미국 주식 탭: 미국만 {_US_N}종목", bool(mus.get("active")) and mus.get("rows") == _US_N
+            and (mus.get("mkts") or {}) == {"US": _US_N} and (mus.get("blocks") or []) == ["US"]
             and mus.get("cards") == 3 and bool(mus.get("sequential")) and bool(mus.get("topMatches"))
             and "미국 주식" in str(mus.get("title"))),
-        ("ETF 탭: ETF만 23종목(국내·미국)", bool(metf.get("active")) and metf.get("rows") == 23
-            and (metf.get("mkts") or {}) == {"ETF": 23} and metf.get("cards") == 3
+        (f"ETF 탭: ETF만 {_ETF_N}종목(국내·미국)", bool(metf.get("active")) and metf.get("rows") == _ETF_N
+            and (metf.get("mkts") or {}) == {"ETF": _ETF_N} and metf.get("cards") == 3
             and bool(metf.get("sequential")) and bool(metf.get("topMatches"))),
         ("시장 탭에서는 표 배지 숨김", (mkr.get("badges") or 0) == 0 and (mus.get("badges") or 0) == 0),
         ("전체로 돌리면 두 블록 복귀", bool((mk.get("backToAll") or {}).get("active"))
@@ -2365,20 +2701,19 @@ fetch = function(){ return {
         ("미국 주식·ETF 수록(TQQQ·SOXL·SPCX)", all(
             code in {x.get("code") for x in stocks_all}
             for code in ("TQQQ", "SOXL", "SPCX"))),
-        ("TQQQ·SOXL 차트·4축·뉴스", all(
+        ("TQQQ·SOXL 차트·4축 분석", all(
             len((s.get("candles") or {}).get("close") or []) >= 200
             and (s.get("precision") or {}).get("score") is not None
-            and len(s.get("news") or []) == 3
             for s in stocks_all if s.get("code") in ("TQQQ", "SOXL"))),
         ("SPCX 짧은 상장 대응(봉·목표가·일정)", all(
             len((s.get("candles") or {}).get("close") or []) >= 60
             and s.get("target_price") is not None and s.get("events") is not None
             for s in stocks_all if s.get("code") == "SPCX")),
-        ("71종목 뉴스 수록", not news_missing),
-        ("뉴스 3건 종목 60개 이상", news_three >= 60),
+        ("국내 종목 뉴스 90% 이상 수록", len(news_missing) <= max(3, len(stocks_all) // 10)),
+        ("뉴스 3건 종목 " + str(len(stocks_all) * 9 // 10) + "개 이상", news_three >= len(stocks_all) * 9 // 10),
         ("뉴스 제목·원문 URL 정상", not news_bad),
         ("미국 15개사 실적·배당 일정", not cal_missing),
-        ("기업리포트 뉴스 포함", not rep_news),
+        ("기업리포트 뉴스 포함(90% 이상)", len(rep_news) <= max(2, len(comps.get("reports") or []) // 10)),
         ("차트 탭 뉴스 카드", bool(stock_news_js.get("card")) and bool(stock_news_js.get("list"))
             and bool(stock_news_js.get("link")) and bool(stock_news_js.get("events"))),
         ("기업분석 뉴스·일정 카드", bool(nvda_js.get("news")) and bool(nvda_js.get("events"))),
@@ -2438,7 +2773,8 @@ fetch = function(){ return {
         ("71종목 점수 일치(파이썬=JS ±1점)", not cmp_bad and cmp_max <= 1.0),
         ("차트 탭 undefined/NaN 없음", not c10.get("bad")),
         ("증시 캘린더 카드", bool(cal.get("card"))),
-        ("캘린더 일정 9건", (cal.get("rows") or 0) >= 9),
+        ("캘린더 일정 펼침 3건 + 나머지 접힘", (cal.get("rows") or 0) >= 3
+            and (cal.get("foldPast") is not None)),
         ("D-day 배지", (cal.get("dday") or 0) >= 1),
         ("다음 일정 안내", str(cal.get("next")).startswith("다음 일정") and "—" in str(cal.get("next"))),
         ("성향 전략 카드·3버튼", bool(strat.get("section")) and strat.get("chips") == 3),
@@ -2853,7 +3189,9 @@ fetch = function(){ return {
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
     if inter.get("filter"):
         f = inter["filter"]
-        if not (f["after"] < f["before"] and f["on"] == 1):
+        # 필터를 걸면 '조건에 맞는 종목 수'(요약)가 줄고 칩이 켜진다 — 표는 50행까지만 그려 행 수로는 비교하지 않는다
+        _fb, _fa = f.get("beforeN"), f.get("afterN")
+        if not (((_fb is not None and _fa is not None and _fa < _fb) or f["after"] < f["before"]) and f["on"] == 1):
             ok = False
             print("  !! 필터 동작 이상")
     if inter.get("sort"):

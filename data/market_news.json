@@ -8,7 +8,7 @@
     {
       "key": "kr",
       "label": "국내 증시",
-      "icon": "🇰🇷",
+      "icon": "📊",
       "items": [
         {
           "id": "kr-kospi-5500",

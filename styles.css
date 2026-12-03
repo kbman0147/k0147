@@ -3046,7 +3046,7 @@ button.hm-stk-row, a.hm-stk-row { cursor: pointer; }
   white-space: nowrap; vertical-align: 1px;
 }
 .mn-sub { font-size: 12px; color: var(--text-faint); word-break: keep-all; }
-.mn-cats { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.mn-cats { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mn-cat {
   min-width: 0; padding: 12px 13px; border: 1px solid var(--line);
   border-radius: var(--radius-sm); background: var(--bg-soft);
@@ -3082,8 +3082,10 @@ a.mn-hl:hover { color: var(--accent); text-decoration: underline; }
 .mn-auto-note { margin: 8px 0 0; }
 .mn-note { margin-top: 10px; }
 
-@media (max-width: 640px) {
+@media (max-width: 860px) {
   .mn-cats { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
   .mn-cat { padding: 11px 12px; }
   .mn-title { font-size: 14px; }
   .mn-hl { font-size: 13px; }

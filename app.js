@@ -380,6 +380,7 @@
       });
     }
     STATE.favs = loadFavs();
+    try { STATE.macroOn = localStorage.getItem('si-macro') !== 'off'; } catch (e) { STATE.macroOn = true; }
     STATE.portfolio = loadPortfolio();
     STATE.strategy = loadStrategy();
     try { STATE.dartKey = localStorage.getItem('si-dart-key') || ''; } catch (e) { STATE.dartKey = ''; }
@@ -1051,6 +1052,8 @@
     renderMarketStrip();
     var mo = $('#marketOpinion');
     if (mo) mo.innerHTML = marketOpinionHtml(d);
+    var mg = $('#macroRegime');
+    if (mg) mg.innerHTML = macroCardHtml();
     var io = $('#indexOpinion');
     if (io) io.innerHTML = indexOpinionHtml(d);
     var cal = $('#marketCalendar');
@@ -1105,6 +1108,145 @@
       });
     });
     bindTargetCards($('#indexGrid'));
+  }
+
+  /* ---------------------------------------------------------------- 🌐 매크로 국면
+     유동성·국채금리·유가·미국 실업률·원/달러·D램 6대 외부 변수를 하나의 0~100점으로 묶은
+     '매크로 국면 점수'(market_data.json.macro_regime)를 지수·시황 탭에 보여 주고,
+     종목 발굴의 투자 우선순위·모의투자 진입 기준에 반영한다. */
+  function macroBlock() {
+    var m = (STATE.data || {}).macro_regime;
+    return (m && m.components && m.components.length) ? m : null;
+  }
+  function macroEnabled() { return STATE.macroOn !== false; }
+  function macroComp(key) {
+    var m = macroBlock();
+    if (!m) return null;
+    var hit = null;
+    (m.components || []).forEach(function (c) { if (c.key === key) hit = c; });
+    return hit;
+  }
+  function macroLabel() {
+    var m = macroBlock();
+    return m ? m.regime_label : '';
+  }
+
+  function macroGaugeHtml(score) {
+    var s = (typeof score === 'number' && isFinite(score)) ? score : null;
+    if (s === null) return '';
+    var p = Math.max(0, Math.min(100, s));
+    return '<div class="mg-gauge" role="img" aria-label="매크로 국면 점수 ' + fmt(s, 0) + '점">' +
+      '<span class="mg-fill" style="width:' + fmt(p, 1) + '%"></span>' +
+      '<i class="mg-tick at42" title="42점 이하 = 방어"></i>' +
+      '<i class="mg-tick at62" title="62점 이상 = 공격"></i></div>' +
+      '<div class="mg-scale"><span>방어 0~41</span><span>중립 42~61</span><span>공격 62~100</span></div>';
+  }
+
+  function macroCardHtml() {
+    var m = macroBlock();
+    if (!m) return '';
+    var tone = m.tone || 'neutral';
+    var comps = m.components || [];
+    var score = (typeof m.score === 'number') ? m.score : null;
+    var tiles = comps.map(function (c) {
+      var sc = (typeof c.score === 'number') ? c.score : null;
+      var contrib = (typeof c.contribution === 'number') ? c.contribution : null;
+      return '<div class="mg-tile ' + (c.tone || 'neutral') + '">' +
+        '<div class="mg-tile-top"><span class="mg-name">' + (c.emoji || '') + ' ' + c.name +
+        '<em>' + (c.weight || 0) + '%</em></span>' +
+        '<b class="mg-score">' + (sc === null ? '—' : fmt(sc, 0)) + '<i>점</i></b></div>' +
+        '<div class="mg-state">' + (c.state || '—') +
+        (contrib === null ? '' : '<span class="mg-contrib ' + cls(contrib) + '">' +
+          (contrib > 0 ? '+' : '') + fmt(contrib, 1) + '</span>') + '</div>' +
+        '<div class="mg-detail">' + (c.value || '—') + '</div>' +
+        '</div>';
+    }).join('');
+    var advice = (m.advice || []).slice(0, 2).map(function (t) { return '<li>' + t + '</li>'; }).join('');
+    var news = m.dram_news;
+    var newsHtml = news
+      ? '<p class="mg-news">📄 D램 업황 근거: ' +
+        '<a href="' + news.url + '" target="_blank" rel="noopener">' + escHtml(news.title) + '</a>' +
+        (news.date ? ' <span>(' + news.date + ' · ' + (news.source || 'TrendForce') + ')</span>' : '') + '</p>'
+      : '';
+    var comps2 = comps.map(function (c) {
+      var bits = (c.basis || []).join(' · ');
+      return '<li><b>' + c.name + '</b> ' + fmt(c.score, 0) + '점 · 비중 ' + c.weight + '% — ' +
+        bits + (c.asof ? ' <em>(기준 ' + c.asof + ')</em>' : '') + '</li>';
+    }).join('');
+    return '<div class="card macro-card ' + tone + '">' +
+      '<div class="mg-head">' +
+      '<div><div class="vh-kicker">🌐 매크로 국면 점수 <span>6대 외부 변수 가중합 · ' +
+        asOfStamp((STATE.data || {}).meta) + '</span></div>' +
+      '<div class="mg-verdict">' + (m.regime_label || '') +
+        (score === null ? '' : ' <b>' + fmt(score, 0) + '<i>점</i></b>') + '</div></div>' +
+      triPill(tone, m.regime === 'offense' ? '공격' : (m.regime === 'defense' ? '방어' : '중립'), 'lg') +
+      '</div>' +
+      macroGaugeHtml(score) +
+      (m.summary ? '<p class="mg-summary">' + m.summary + '</p>' : '') +
+      '<div class="mg-grid">' + tiles + '</div>' +
+      (advice ? '<ul class="mg-advice">' + advice + '</ul>' : '') +
+      newsHtml +
+      foldNote('계산 기준·출처',
+        '<ul class="mg-basis">' + comps2 + '</ul>' +
+        '<p>' + escHtml(m.note || '') + '</p>' +
+        '<p class="hint">' + (m.limits || []).map(function (t) { return escHtml(t); }).join(' ') + '</p>') +
+      '</div>';
+  }
+
+  /* 외부 매크로 변수를 종목의 투자 우선순위에 반영한다(±4점 상한).
+     · 방어 국면: 인버스·방어 업종·저PER·고배당 가점, 성장·고베타 감점
+     · 공격 국면: 반도체·수출·모멘텀 가점, 방어주는 소폭 감점
+     · 중립 국면: D램·유동성 점수에 따라 성장주만 ±1점 */
+  var MACRO_DEF_SECTOR = /통신|유틸|전기가스|전력|필수소비|식품|음료|생활용품|제약|보험|은행|금융|리츠/;
+  var MACRO_GROWTH_SECTOR = /반도체|전자|디스플레이|2차전지|배터리|바이오|게임|엔터|소프트웨어|인터넷|로봇|자동차|조선|기계/;
+
+  function macroAdjOf(s) {
+    var m = macroBlock();
+    if (!m || !macroEnabled() || s === undefined || s === null) return { adj: 0, why: '' };
+    var sector = String(s.sector || '');
+    var label = String(s.name || '') + ' ' + String(s.sector || '') + ' ' + String(s.asset_type || '');
+    var isInverse = /인버스/.test(label);
+    var isDefensive = MACRO_DEF_SECTOR.test(sector);
+    var isGrowth = MACRO_GROWTH_SECTOR.test(sector);
+    var per = numOrNull(s.per), dy = numOrNull(s.div_yield);
+    var adj = 0, why = [];
+    if (m.regime === 'defense') {
+      if (isInverse) { adj += 3; why.push('방어 국면 인버스'); }
+      else if (isDefensive) { adj += 2; why.push('방어 업종'); }
+      if (!isInverse && per !== null && per > 0 && per <= 10) { adj += 1; why.push('저PER'); }
+      if (!isInverse && dy !== null && dy >= 3) { adj += 1; why.push('고배당'); }
+      if (!isInverse && isGrowth && !isDefensive) { adj -= 3; why.push('성장·고베타 경계'); }
+      else if (!isInverse && !isDefensive && numOrNull(s.pbr) !== null && s.pbr >= 4) { adj -= 1; why.push('고밸류 경계'); }
+    } else if (m.regime === 'offense') {
+      if (isGrowth) { adj += 2; why.push('성장·수출 가점'); }
+      var dram = macroComp('dram');
+      if (isGrowth && dram && (dram.score || 0) >= 60) { adj += 1; why.push('반도체 업황 우호'); }
+      if (isDefensive) { adj -= 1; why.push('방어주 소폭 감점'); }
+    } else {
+      var d2 = macroComp('dram'), l2 = macroComp('liquidity');
+      if (isGrowth && d2 && d2.score !== null && d2.score >= 60) { adj += 1; why.push('반도체 업황 우호'); }
+      else if (isGrowth && d2 && d2.score !== null && d2.score <= 40) { adj -= 1; why.push('반도체 업황 부담'); }
+      if (isGrowth && l2 && l2.score !== null && l2.score <= 40) { adj -= 1; why.push('유동성 위축'); }
+    }
+    adj = Math.max(-4, Math.min(4, adj));
+    return { adj: adj, why: adj ? why.join('·') : '' };
+  }
+
+  /* 종목 발굴 상단 — 매크로 반영 중 표시 + 켜기/끄기 */
+  function macroBarHtml() {
+    var m = macroBlock();
+    if (!m) return '';
+    var on = macroEnabled();
+    var tone = m.tone || 'neutral';
+    var how = m.regime === 'defense' ? '방어주·인버스 +, 성장주 −'
+      : (m.regime === 'offense' ? '성장·수출 +, 방어주 −' : 'D램·유동성에 따라 성장주 ±1');
+    return '<div class="macro-bar' + (on ? ' on' : '') + '">' +
+      '<span class="macro-badge">' + (on ? '🌐 매크로 국면 반영 중' : '🌐 매크로 국면 꺼짐') + '</span>' +
+      '<span class="macro-state ' + tone + '">' + (m.regime_label || '') +
+        (m.score === null ? '' : ' <b>' + fmt(m.score, 0) + '점</b>') + '</span>' +
+      '<span class="hint">투자 우선순위에 ' + how + ' (최대 ±4점)</span>' +
+      '<button class="chip' + (on ? ' on' : '') + '" data-macro="' + (on ? 'off' : 'on') + '">' +
+        (on ? '반영 끄기' : '반영 켜기') + '</button></div>';
   }
 
   /* ---------------------------------------------------------------- 공유
@@ -4594,19 +4736,22 @@
       w += PRIORITY_W[k];
     });
     var raw = w ? t / w : 50;
+    // 🌐 외부 매크로 변수 반영 — 방어/공격/중립 국면에 따라 업종·밸류에 ±4점 가감
+    var mj = macroAdjOf(s);
+    var rawAdj = clampNum(raw + mj.adj, 0, 100);
     var kind = screenKind(s);
-    var value = raw, penalty = false;
+    var value = rawAdj, penalty = false;
     if (kind === 'sell') {
       // 매도 신호는 점수 상한을 두어, 사기 좋은 종목보다 항상 아래에 놓이게 한다.
       // (상한 안에서는 원래 점수 순서를 유지해 동점으로 뭉치지 않게 한다.)
-      value = Math.min(raw * 0.8, 45 + (raw / 100) * 1.4);
+      value = Math.min(rawAdj * 0.8, 45 + (rawAdj / 100) * 1.4);
       penalty = true;
     }
     return {
       value: Math.round(value * 10) / 10,
       raw: Math.round(raw * 10) / 10,
       kind: kind, covered: Math.round(w * 100) / 100, penalty: penalty,
-      pillar: pillar, rank: 0
+      pillar: pillar, rank: 0, macro: mj
     };
   }
 
@@ -4660,6 +4805,10 @@
     }
     if (pr.kind === 'sell') out.unshift('차트 신호 매도 우위');
     if (pr.covered < 0.6) out = out.slice(0, 1).concat('지표가 적어 차트 추세 중심으로 평가');
+    // 🌐 매크로 가감이 있으면 근거에 함께 남긴다(문장이 길어지지 않게 앞 항목 하나만 유지).
+    var mtxt = (pr.macro && pr.macro.adj) ? '🌐 ' + pr.macro.why + ' ' +
+      (pr.macro.adj > 0 ? '+' : '') + pr.macro.adj + '점' : '';
+    if (mtxt) return out.slice(0, 1).concat(mtxt).join(' · ');
     return out.slice(0, 2).join(' · ');
   }
 
@@ -4966,6 +5115,7 @@
       '</div>' +
       stratTrendHtml() +
       weightModeBarHtml() +
+      macroBarHtml() +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
       '<div class="chip-groups">' +
@@ -5006,6 +5156,13 @@
     var fbox = $('.scr-filter-box', box);
     if (fbox) fbox.addEventListener('toggle', function () { STATE.scrFilterOpen = fbox.open; });
 
+    $$('[data-macro]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.macroOn = b.getAttribute('data-macro') !== 'off';
+        try { localStorage.setItem('si-macro', STATE.macroOn ? 'on' : 'off'); } catch (e) {}
+        renderScreener();
+      });
+    });
     $$('[data-wmode]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.c10mode = b.getAttribute('data-wmode') === 'std' ? 'std' : 'opt';
@@ -8433,9 +8590,20 @@
         }).join('') +
         (t.weight_focus ? '<span class="pw-focus">' + t.weight_focus + '</span>' : '') + '</div>'
       : '';
+    var mm = macroBlock();
+    var mac = t.macro || {};
+    var adj = (typeof mac.adj === 'number') ? mac.adj
+      : ((mm && mm.regime === 'defense' && key !== 'C') ? 3 : 0);
+    var macChip = mm
+      ? '<span class="paper-macro-chip ' + ((mm.tone) || 'neutral') + '" title="' +
+        (mac.note || '매크로 국면이 방어이면 신규 진입 기준 점수를 올립니다') + '">🌐 ' +
+        (mac.label || mm.regime_label) + (adj ? ' · 진입 기준 +' + fmt(adj, 0) + '점' : ' · 기준 그대로') +
+        '</span>'
+      : '';
     return '<div class="paper-team">' +
       '<div class="paper-team-head">' +
       '<div><b>' + (t.emoji || '') + ' ' + (t.name || key) + '</b> <span class="hint">' + (t.style || '') + '</span>' +
+      macChip +
       '<p class="hint">' + (t.desc || '') + ' · ' + (t.rule || '') + '</p></div>' +
       '<div class="paper-team-kpi"><b class="' + cls(st.return_pct) + '">' + pct(st.return_pct, 2) + '</b>' +
       '<span>' + wonFmt(st.equity) + '</span></div>' +
@@ -8614,6 +8782,14 @@
         '<em>' + fmt(bench.start_close, 2) + ' → ' + fmt(bench.now_close, 2) + '</em></div>' +
       '</div>' +
       (fills.length ? '<div class="paper-fills"><b>최근 수집 체결 ' + fills.length + '건</b><span>' + fills.join(' · ') + '</span></div>' : '') +
+      (macroBlock() ? '<div class="paper-macro ' + ((macroBlock().tone) || 'neutral') + '">' +
+        '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
+        (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +
+        '<span>' + ((pt.macro || {}).regime === 'defense'
+          ? '방어(Risk-Off) 국면 — A·B·D·E 팀의 신규 진입 기준 점수를 +' +
+            fmt((pt.macro || {}).entry_adj || 3, 0) + '점 올렸습니다(C팀은 현금 20% 조건으로 그대로).'
+          : '신규 진입 기준 점수는 그대로입니다. 방어(Risk-Off)로 내려가면 A·B·D·E 팀 기준이 +3점 올라갑니다.') +
+        (macroBlock().summary ? ' ' + macroBlock().summary : '') + '</span></div>' : '') +
       '<div class="card">' +
         '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">총 평가자산·수익률·코스피 대비 초과수익 순으로 봅니다</span></div>' +
         '<div class="table-wrap"><table class="paper-table leader"><thead><tr>' +

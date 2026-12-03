@@ -5782,10 +5782,13 @@ def _paper_sell(team: Dict[str, Any], pos: Dict[str, Any], price: float, fx: flo
 def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, Any]],
                          indices: List[Dict[str, Any]], fx_rate: float,
                          today: str,
-                         now_kst: Optional[dt.datetime] = None) -> Dict[str, Any]:
+                         now_kst: Optional[dt.datetime] = None,
+                         macro: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """이전 상태를 이어받아 오늘 확정 종가 기준으로 A·B·C·D·E 5팀의 매매·평가를 갱신한다.
 
     same bar_date → same result(멱등)이고, 장중에 생성 중인 봉은 매매하지 않는다.
+    `macro`(매크로 국면 점수)가 방어(Risk-Off)면 신규 진입 기준 점수를 +3점 올린다(위험 관리).
+    이미 체결된 내역은 건드리지 않고, 앞으로의 진입 판단에만 적용한다.
     """
     pt: Dict[str, Any] = {}
     if isinstance(prev, dict) and isinstance(prev.get("teams"), dict):
@@ -5796,6 +5799,17 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         pt["teams"].setdefault(k, _empty_team(k))
         for f, v in _empty_team(k).items():
             pt["teams"][k].setdefault(f, v)
+
+    # 🌐 매크로 국면 연동 — 방어 국면이면 신규 진입 기준을 +3점 올린다(기준이 0인 C팀은 그대로).
+    macro_regime = str((macro or {}).get("regime") or "neutral")
+    macro_adj = 3.0 if macro_regime == "defense" else 0.0
+    pt["macro"] = {"regime": macro_regime,
+                   "label": (macro or {}).get("regime_label") or "중립(Neutral)",
+                   "score": (macro or {}).get("score"),
+                   "entry_adj": macro_adj,
+                   "note": ("매크로 국면이 방어(Risk-Off)일 때 A·B·D·E 팀의 신규 진입 기준 점수를 "
+                            "+3점 올립니다(C팀은 현금 20% 이상 조건으로 이미 방어적이라 그대로). "
+                            "이미 체결된 매매에는 적용하지 않습니다.")}
 
     by_code = {s.get("code"): s for s in stocks}
     c10map = {s.get("code"): (s.get("chart10") or {}) for s in stocks}
@@ -5816,6 +5830,11 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
     for key, cfg in PAPER_TEAMS.items():
         team = pt["teams"][key]
         slot = PAPER_INITIAL * (1 - cfg["cash_floor"]) / cfg["max_pos"]
+        base_min = float(cfg["min_score"] or 0)
+        min_score = base_min + (macro_adj if base_min > 0 else 0.0)
+        team["macro"] = {"regime": macro_regime, "label": pt["macro"]["label"],
+                         "score": pt["macro"]["score"], "base_min_score": base_min,
+                         "min_score": min_score, "adj": min_score - base_min}
         # --- 1) 새 확정 종가가 들어온 시장만 판정(같은 종가로 두 번 체결 방지)
         for market in ("KR", "US"):
             last = str(team["last_bar"].get(market) or "")
@@ -5862,7 +5881,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                          if ((c.get("s") or {}).get("market") or "KR") == market]
                 def _strict(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     """팀 기준을 만족하는 후보(차트 점수 기준 + B팀은 우선순위 기준)."""
-                    sel = [c for c in items if c["score"] >= cfg["min_score"]] if cfg["min_score"] else list(items)
+                    sel = [c for c in items if c["score"] >= min_score] if min_score else list(items)
                     if key == "B":
                         sel = [c for c in sel if (c.get("priority") or 0) >= 50]
                     return sel
@@ -5870,8 +5889,8 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                     # 1일 차: 기준 후보로 먼저 채우고, 3종목이 안 되면 기준에 가까운(-5점) 후보로 보충
                     picked = _strict(cands)[:free]
                     need_n = min(3, cfg["day1"])
-                    if len(picked) < need_n and cfg["min_score"]:
-                        near = [c for c in cands if c not in picked and c["score"] >= cfg["min_score"] - 5
+                    if len(picked) < need_n and min_score:
+                        near = [c for c in cands if c not in picked and c["score"] >= min_score - 5
                                 and (key != "B" or (c.get("priority") or 0) >= 45)]
                         picked += near[:need_n - len(picked)]
                     if len(picked) < need_n:
@@ -6511,16 +6530,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     rec_w = fa["recommended_weights"]
     for s in stocks:
         s["chart10_opt"] = opt_chart_block(s, rec_w)
+    # 🌐 매크로 국면 점수 — 유동성·금리·유가·실업률·환율·D램 6대 외부 변수를 0~100점으로 묶는다.
+    #   모의투자의 신규 진입 기준과 종목 발굴 가점에 쓰이므로 매매 판정보다 먼저 계산한다.
+    try:
+        import macro_regime as _mr             # scripts/ 디렉터리(이 파일과 같은 위치)
+        macro = _mr.build(fx=fx, bonds=bonds, liquidity_kr=kr_liquidity, indices=indices,
+                          stocks=stocks, liquidity=liquidity, prev=prev.get("macro_regime"))
+        print(f"[fetch] 매크로 국면 {macro.get('regime_label')} {macro.get('score')}점 — " +
+              " / ".join(f"{c['name']} {c['score']}" for c in macro.get("components") or []))
+    except Exception as e:                     # noqa: BLE001 — 실패해도 기존 값으로 화면을 채운다
+        warn(f"매크로 국면 점수 생성 실패 :: {e}")
+        macro = prev.get("macro_regime") or {}
+
     # A·B·C·D·E 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
     usdkrw = next((x.get("value") for x in (fx.get("items") or [])
                    if x.get("key") == "USDKRW"), None) or 0.0
     try:
-        paper = update_paper_trading(prev.get("paper_trading"), stocks, indices, float(usdkrw), today)
+        paper = update_paper_trading(prev.get("paper_trading"), stocks, indices, float(usdkrw), today,
+                                     macro=macro)
     except Exception as e:                     # 모의투자 계산 실패가 전체 수집을 막지 않게 한다
         warn(f"모의투자 갱신 실패 :: {e}")
         paper = prev.get("paper_trading") or {}
     if isinstance(paper, dict) and paper:
         paper["factor_analysis"] = fa
+        paper.setdefault("macro", {"regime": (macro or {}).get("regime") or "neutral",
+                                   "label": (macro or {}).get("regime_label") or "중립(Neutral)",
+                                   "score": (macro or {}).get("score"), "entry_adj": 0.0,
+                                   "note": "매크로 국면 점수"})
         paper["note"] = (paper.get("note") or "") + (
             " 팀별 가중치는 13대 차트 기법의 배분을 달리한 것이고, 성과 연관성 분석에서 나온 "
             "추천 가중치는 종목 발굴·보유종목 진단의 기본 기준으로 쓰입니다.")
@@ -6611,6 +6647,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "strategy_value_quality": strategy["counts"]["value_quality"],
                 "strategy_vcp": strategy["counts"]["vcp"],
                 "strategy_supply_trend": strategy["counts"]["supply_trend"],
+                "macro_components": len((macro or {}).get("components") or []),
             },
             "warnings": WARNINGS,
         },
@@ -6628,10 +6665,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "etf_list": etf_list,
         "market_events": events,
         "paper_trading": paper,
+        "macro_regime": macro,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
     }
+
+    # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
+    for _s in (macro or {}).get("sources") or []:
+        if not any((x or {}).get("name") == _s.get("name") for x in data["meta"]["sources"]):
+            data["meta"]["sources"].append(_s)
 
     # 시총 대비 예탁금·신용잔고 비중 시계열(2002~) — 따로 파일로 남기고 화면이 지연 로드한다.
     # 시가총액은 공개 데이터셋(parquet)에서 오므로 pyarrow 가 없으면 건너뛰고 기존 파일을 유지한다.

@@ -149,6 +149,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-krr]') attr = 'data-krr';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-wmode]') attr = 'data-wmode';
+  else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
   else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '.hm-tile') attr = 'data-sector';
@@ -318,6 +319,26 @@ try {
   out.indexOpinion.act = (ioh.match(/→ /g) || []).length;
   out.indexOpinion.bad = /\bundefined\b/.test(ioh) || /\bNaN\b/.test(ioh);
 } catch (e) { out.errors.push('indexOpinion: ' + e); }
+
+// ---- 🌐 매크로 국면 점수 카드(지수 탭) ----
+out.macroRegime = {};
+try {
+  var mh = (__els['#macroRegime'] || {})._html || '';
+  out.macroRegime.html = mh;
+  out.macroRegime.head = mh.indexOf('매크로 국면 점수') >= 0;
+  out.macroRegime.tiles = (mh.match(/class="mg-tile /g) || []).length;
+  out.macroRegime.names = ['유동성', '국채금리', '원/달러', '국제유가', '미국 실업률', 'D램']
+    .filter(function (n) { return mh.indexOf(n) >= 0; }).length;
+  out.macroRegime.gauge = mh.indexOf('mg-gauge') >= 0 && mh.indexOf('mg-tick at42') >= 0
+    && mh.indexOf('mg-tick at62') >= 0;
+  out.macroRegime.regime = /class="mg-verdict">(공격|중립|방어)/.test(mh);
+  out.macroRegime.score = /class="mg-verdict">[\s\S]*?<b>[\d.,]+<i>점<\/i><\/b>/.test(mh);
+  out.macroRegime.contrib = (mh.match(/class="mg-contrib /g) || []).length;
+  out.macroRegime.advice = (mh.match(/<li>/g) || []).length >= 1;
+  out.macroRegime.news = mh.indexOf('D램 업황 근거') >= 0;
+  out.macroRegime.basis = mh.indexOf('계산 기준·출처') >= 0;
+  out.macroRegime.bad = /\bundefined\b/.test(mh) || /\bNaN\b/.test(mh);
+} catch (e) { out.errors.push('macroRegime: ' + e); }
 
 // ---- 🏦 채권 탭 ----
 // ---- 업종·테마 등락 히트맵 ----
@@ -1724,6 +1745,23 @@ try {
   var scH2 = (__els['#screenBody'] || {})._html || '';
   out.paper.wmodeStd = scH2.indexOf('표준 가중치 적용 중') >= 0;
   if (wb && wb._h && wb._h.click) wb._h.click();
+  // 🌐 매크로 반영 배너 · 켜기/끄기
+  out.paper.macroBar = scH.indexOf('매크로 국면 반영 중') >= 0;
+  out.paper.macroToggle = (scH.match(/data-macro=/g) || []).length === 1;
+  var scNow = (__els['#screenBody'] || {})._html || '';
+  var mbtn = parseEls('[data-macro]', scNow)[0];
+  if (mbtn && mbtn._h && mbtn._h.click) mbtn._h.click();
+  var scH3 = (__els['#screenBody'] || {})._html || '';
+  out.paper.macroOff = scH3.indexOf('매크로 국면 꺼짐') >= 0;
+  var mbtn2 = parseEls('[data-macro]', scH3)[0];
+  if (mbtn2 && mbtn2._h && mbtn2._h.click) mbtn2._h.click();
+  var scH4 = (__els['#screenBody'] || {})._html || '';
+  out.paper.macroBack = scH4.indexOf('매크로 국면 반영 중') >= 0;
+  // 모의투자 화면의 매크로 줄·팀 배지
+  if (pTab && pTab._h && pTab._h.click) pTab._h.click();
+  var ph3 = (__els['#paperBody'] || {})._html || '';
+  out.paper.macroLine = ph3.indexOf('paper-macro') >= 0 && ph3.indexOf('🌐 매크로 국면') >= 0;
+  out.paper.macroChip = ph3.indexOf('paper-macro-chip') >= 0;
 } catch (e) { out.errors.push('paper: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 🧭 수급 탭: 주체별(외국인·기관·개인) 현물·선물 조합 해석 ----
@@ -3243,6 +3281,9 @@ fetch = function(){ return {
             and ((paper_md.get("factor_analysis") or {}).get("samples") or 0) >= 500),
         ("종목 발굴 최적 가중치 배너·토글", bool(paper.get("wmode")) and bool(paper.get("wmodeToggle"))
             and bool(paper.get("wmodeStd"))),
+        ("🌐 종목 발굴 매크로 반영 배너·토글", bool(paper.get("macroBar")) and bool(paper.get("macroToggle"))),
+        ("매크로 반영 끄기→켜기", bool(paper.get("macroOff")) and bool(paper.get("macroBack"))),
+        ("모의투자 매크로 국면 줄·팀 배지", bool(paper.get("macroLine")) and bool(paper.get("macroChip"))),
         ("보유종목 최적 가중치 카드", "pf-opt" in open(f"{ROOT}/app.js", encoding="utf-8").read()
             and "최적 가중치 차트 점수" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
@@ -3400,6 +3441,7 @@ fetch = function(){ return {
 
     # ---- 주요 지수 투자의견 요약 · 🏦 채권 탭 ----
     iop = res.get("indexOpinion") or {}
+    mg = res.get("macroRegime") or {}
     bd = res.get("bonds") or {}
     checks += [
         ("주요 지수 투자의견 요약 박스", bool(iop.get("head")) and bool(iop.get("verdict"))),
@@ -3411,6 +3453,13 @@ fetch = function(){ return {
         ("지수 의견 undefined/NaN 없음", not iop.get("bad")),
         ("지역 필터 칩보다 위에 지수 의견", INDEX_HTML.find('id="indexOpinion"') >= 0
             and INDEX_HTML.find('id="indexOpinion"') < INDEX_HTML.find('id="indexRegions"')),
+        ("🌐 매크로 국면 카드 자리", INDEX_HTML.find('id="macroRegime"') >= 0),
+        ("매크로 6개 변수 타일", (mg.get("tiles") or 0) == 6 and (mg.get("names") or 0) == 6),
+        ("매크로 점수 게이지·구간 눈금", bool(mg.get("gauge"))),
+        ("매크로 판정·점수 표시", bool(mg.get("regime")) and bool(mg.get("score"))),
+        ("매크로 변수별 기여도", (mg.get("contrib") or 0) >= 4),
+        ("매크로 계산 기준·출처 접힘", bool(mg.get("basis"))),
+        ("매크로 undefined/NaN 없음", not mg.get("bad")),
         ("🏦 채권 탭 버튼·패널", 'data-tab="bonds"' in INDEX_HTML and 'id="panel-bonds"' in INDEX_HTML
             and 'id="bondsBody"' in INDEX_HTML),
         ("채권 탭 전환·렌더", bd.get("hash") == "bonds" and bool(bd.get("opinion"))),

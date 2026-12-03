@@ -2949,3 +2949,75 @@ button.hm-stk-row, a.hm-stk-row { cursor: pointer; }
 @media (max-width: 420px) {
   .mg-grid { grid-template-columns: 1fr; }
 }
+
+/* ================================================================
+   2026-12-03 · 차트 해석 박스(💡 chart-insight)
+   유동성·채권(수익률 곡선·4대 거시 변수·금리차)·차트·시그널 차트 바로 아래에
+   '지금 이 차트가 무슨 뜻인지'를 읽어 주는 공통 콜아웃.
+   좁은 화면(390px)에서도 가로 넘침 없이 줄바꿈되도록 최소 폭을 두지 않는다.
+   ================================================================ */
+.chart-insight {
+  margin: 10px 0 6px;
+  padding: 10px 12px 11px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 11px;
+  background: var(--bg-soft);
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--text-dim);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.chart-insight .ci-head {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.chart-insight .ci-ico { font-size: 13px; line-height: 1; flex: 0 0 auto; }
+.chart-insight .ci-title { font-size: 12.5px; font-weight: 800; color: var(--text); }
+.chart-insight .ci-tag {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  font-size: 10.5px; font-weight: 700; line-height: 1.5;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.chart-insight .ci-tag.good { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chart-insight .ci-tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.chart-insight .ci-tag.buy { color: var(--up); border-color: color-mix(in srgb, var(--up) 40%, transparent);
+  background: color-mix(in srgb, var(--up) 9%, transparent); }
+.chart-insight .ci-tag.sell { color: var(--down); border-color: color-mix(in srgb, var(--down) 40%, transparent);
+  background: color-mix(in srgb, var(--down) 9%, transparent); }
+.chart-insight .ci-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.chart-insight .ci-lines li {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.chart-insight .ci-lines li > b {
+  font-size: 11px; font-weight: 800; line-height: 1.7;
+  color: var(--text-faint);
+}
+.chart-insight .ci-lines li > span { min-width: 0; color: var(--text-dim); }
+.chart-insight .ci-lines b { color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-insight .ci-foot {
+  margin: 7px 0 0; padding-top: 6px;
+  border-top: 1px dashed var(--line-soft);
+  font-size: 10.5px; line-height: 1.55; color: var(--text-faint);
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+.chart-insight.ci-chart { margin-top: 8px; }
+
+@media (max-width: 640px) {
+  .chart-insight { font-size: 12px; padding: 9px 10px 10px; line-height: 1.6; }
+  .chart-insight .ci-lines li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .chart-insight .ci-lines li > b { font-size: 10.5px; color: var(--text-faint); }
+  .chart-insight .ci-tag { margin-left: 0; }
+}

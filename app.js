@@ -379,6 +379,18 @@
         if (STATE.data && $('#sectorThemes')) renderSectors();   // 타일 크기는 화면 폭에 맞춰 다시 계산
       });
     }
+    // 업종·테마 트리맵 — 숨은 탭에서 그렸거나(폭 0) 화면 폭이 바뀌면 그린 폭과 달라지므로 다시 그린다.
+    if (typeof ResizeObserver !== 'undefined') {
+      var hmHost = $('#sectorThemes');
+      if (hmHost) {
+        STATE.hmRO = new ResizeObserver(function () {
+          if (!STATE.data) return;
+          var w = hmHost.clientWidth;
+          if (w >= 160 && Math.abs(w - (STATE.hmLayoutW || 0)) > 2) renderSectors();
+        });
+        try { STATE.hmRO.observe(hmHost); } catch (e) { STATE.hmRO = null; }
+      }
+    }
     STATE.favs = loadFavs();
     try { STATE.macroOn = localStorage.getItem('si-macro') !== 'off'; } catch (e) { STATE.macroOn = true; }
     STATE.portfolio = loadPortfolio();
@@ -570,6 +582,7 @@
       if (p) p.hidden = (t !== tab);
     });
     if (tab === 'rising' && STATE.data) renderRising();
+    if (tab === 'indices' && STATE.data) renderSectors();   // 숨은 동안 폭을 못 재고 못 그렸다면 여기서 그린다
     if (tab === 'bonds' && STATE.data) renderBonds();
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
@@ -1472,6 +1485,41 @@
     return out;
   }
 
+  /* 안전판 — squarify 결과가 상자를 거의 못 채우면(폭을 잘못 쟀거나 아주 좁은 화면)
+     넓이 비율을 지키는 단순 분할(slice-and-dice)로 다시 놓는다. 타일이 사라지지 않게 하는 최소 보장. */
+  function hmSliceDice(items, W, H) {
+    var out = [], total = 0, i;
+    for (i = 0; i < items.length; i++) total += hmWeight(items[i]);
+    if (!(total > 0) || !(W > 0) || !(H > 0)) return out;
+    var nodes = items.map(function (it) { return { it: it, area: hmWeight(it) / total }; });
+    function cut(list, x, y, w, h) {
+      if (!list.length || w <= 0 || h <= 0) return;
+      if (list.length === 1) { out.push({ it: list[0].it, x: x, y: y, w: w, h: h }); return; }
+      var sum = 0, k;
+      for (k = 0; k < list.length; k++) sum += list[k].area;
+      var acc = 0, split = 1;
+      for (k = 0; k < list.length - 1; k++) {
+        acc += list[k].area;
+        if (acc >= sum / 2) { split = k + 1; break; }
+        split = k + 2;
+      }
+      if (split < 1) split = 1;
+      if (split >= list.length) split = list.length - 1;
+      var a = list.slice(0, split), b = list.slice(split), sa = 0;
+      for (k = 0; k < a.length; k++) sa += a[k].area;
+      var frac = sum > 0 ? sa / sum : 0.5;
+      if (w >= h) {
+        cut(a, x, y, w * frac, h);
+        cut(b, x + w * frac, y, w * (1 - frac), h);
+      } else {
+        cut(a, x, y, w, h * frac);
+        cut(b, x, y + h * frac, w, h * (1 - frac));
+      }
+    }
+    cut(nodes, 0, 0, W, H);
+    return out;
+  }
+
   function hmBlock() {
     var d = STATE.data || {};
     var key = STATE.sectorView === 'themes' ? 'themes_kr' : 'sectors_kr';
@@ -1682,7 +1730,16 @@
     }
     if (!STATE.sectorPick) STATE.sectorPick = items[0].name;
 
-    var hostW = host.clientWidth || 900;
+    var hostW = host.clientWidth || 0;
+    // 숨은 탭(지수·시황이 아닌 탭)에서 먼저 그려지면 폭을 잴 수 없다.
+    // 그때 900 으로 짐작해 그리면 탭을 열었을 때 타일이 오른쪽으로 넘쳐 첫 타일만 꽉 차 보인다(2026-12-03 수정).
+    if (hostW < 160) {
+      STATE.hmPending = true;
+      host.innerHTML = '';
+      return;
+    }
+    STATE.hmPending = false;
+    STATE.hmLayoutW = hostW;                 // 어느 폭으로 그렸는지 — 폭이 바뀌면 다시 그린다
     var innerW = Math.max(280, hostW - (hostW < 560 ? 24 : 28));
     var mapH = hostW < 560
       ? Math.round(Math.min(Math.max(innerW * 1.36, 380), 560))
@@ -1692,7 +1749,14 @@
     var limit = hostW < 560 ? 24 : HM_LIMIT;
     var list = items.slice(0, limit);
     // 상자(#sectorMap)는 border-box 라 테두리 1px 씩을 뺀 내용 영역에 타일을 놓는다.
-    var tiles = hmSquarify(list, Math.max(160, innerW - 2), Math.max(120, mapH - 2));
+    var boxW = Math.max(160, innerW - 2), boxH = Math.max(120, mapH - 2);
+    var tiles = hmSquarify(list, boxW, boxH);
+    // 안전판 — 타일이 상자를 거의 못 채우거나 하나만 남으면 단순 분할로 다시 놓는다.
+    var cover = 0;
+    tiles.forEach(function (t) { cover += t.w * t.h; });
+    if (!tiles.length || cover < boxW * boxH * 0.85 || (tiles.length === 1 && list.length > 1)) {
+      tiles = hmSliceDice(list, boxW, boxH);
+    }
     var mapHtml = tiles.map(function (t) { return hmTileHtml(t, hmClass(t.it.change_pct)); }).join('');
 
     var tabBtn = function (key, label, count) {
@@ -1858,6 +1922,53 @@
     }
   }
 
+  /* ---------------------------------------------------------------- 차트 해석 박스(💡 공통 틀)
+     모든 주요 차트 아래에 같은 모양의 카드로 붙는다. 문구는 고정하지 않고,
+     그때 표시 중인 데이터(주기·종목·기간)로 호출부가 계산해 넘긴다. */
+  function ciSigned(v, d, unit) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return (v > 0 ? '+' : '') + fmt(v, d === undefined ? 2 : d) + (unit === undefined ? '%p' : unit);
+  }
+  function ciAvg(rows, key) {
+    var s = 0, c = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var v = rows[i][key];
+      if (v !== null && v !== undefined && isFinite(v)) { s += v; c++; }
+    }
+    return c ? s / c : null;
+  }
+  function ciMinMax(rows, key) {
+    var mn = null, mx = null;
+    for (var i = 0; i < rows.length; i++) {
+      var v = rows[i][key];
+      if (v === null || v === undefined || !isFinite(v)) continue;
+      if (mn === null || v < mn) mn = v;
+      if (mx === null || v > mx) mx = v;
+    }
+    return [mn, mx];
+  }
+  /* 값이 기간 최저~최고 사이 어디쯤인지(0=최저, 1=최고) */
+  function ciWhere(v, mn, mx) {
+    if (v === null || v === undefined || mn === null || mx === null || !(mx > mn)) return null;
+    return (v - mn) / (mx - mn);
+  }
+  function ciHtml(o) {
+    if (!o) return '';
+    var rows = (o.rows || []).filter(function (r) { return r && r.text; });
+    if (!rows.length) return '';
+    return '<div class="chart-insight' + (o.cls ? ' ' + o.cls : '') + '" role="note" aria-label="' +
+        escHtml(o.title || '차트 해석') + '">' +
+      '<div class="ci-head"><span class="ci-ico" aria-hidden="true">💡</span>' +
+      '<b class="ci-title">' + escHtml(o.title || '이 차트가 말하는 의미') + '</b>' +
+      (o.tag ? '<span class="ci-tag ' + (o.tone || 'neutral') + '">' + escHtml(o.tag) + '</span>' : '') +
+      '</div>' +
+      '<ul class="ci-lines">' + rows.map(function (r) {
+        return '<li><b>' + escHtml(r.label || '') + '</b><span>' + r.text + '</span></li>';
+      }).join('') + '</ul>' +
+      (o.foot ? '<p class="ci-foot">' + o.foot + '</p>' : '') +
+      '</div>';
+  }
+
   /* ---------------------------------------------------------------- 채권·금리 탭 */
   function bondByKey(k) {
     var list = (((STATE.data || {}).bonds || {}).items) || [];
@@ -1972,6 +2083,59 @@
     return '<svg class="yield-curve" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="미국 국채 수익률 곡선">' +
       grid + '<polyline points="' + line + '" fill="none" stroke="' + col + '" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>' +
       dots + '</svg>';
+  }
+
+  /* 수익률 곡선의 해석 — 단기(2년) → 중기(10년) → 장기(30년) 기울기와 오늘 변동으로 모양을 판정한다. */
+  function yieldInsightHtml() {
+    var us2 = bondByKey('US2Y'), us10 = bondByKey('US10Y'), us30 = bondByKey('US30Y');
+    var v2 = bondVal(us2), v10 = bondVal(us10), v30 = bondVal(us30);
+    if (v2 === null || v10 === null) return '';
+    var slope = v10 - v2;                                   // 10Y − 2Y
+    var longSp = (v30 === null) ? null : v30 - v10;          // 30Y − 10Y
+    var hump = (v30 !== null && v2 > v10 && v30 > v10);      // 중간이 꺼진 모양
+    var shape, tone, tag;
+    if (slope < -0.05) { shape = '역전(우하향)'; tone = 'warn'; tag = '역전 — 경기 둔화 신호'; }
+    else if (slope <= 0.15) { shape = '평탄'; tone = 'neutral'; tag = '평탄 — 방향 대기'; }
+    else if (longSp !== null && longSp >= 0.25) { shape = '가파른 정상(우상향)'; tone = 'good'; tag = '가파른 우상향'; }
+    else { shape = '정상(우상향)'; tone = 'good'; tag = '정상 우상향'; }
+
+    var pts = [];
+    pts.push('2년 ' + fmt(v2, 2) + '%');
+    pts.push('10년 ' + fmt(v10, 2) + '%');
+    if (v30 !== null) pts.push('30년 ' + fmt(v30, 2) + '%');
+    var line1 = pts.join(' → ') + ' — ' +
+      (hump ? '단기보다 중간(10년)이 낮고 장기(30년)가 다시 높은, 중간이 꺼진 모양입니다.'
+        : '오른쪽으로 갈수록 금리가 ' + (slope >= 0 ? '높아지는' : '낮아지는') + ' ' + shape + ' 곡선입니다.') +
+      ' 10Y−2Y ' + ciSigned(slope) + (longSp === null ? '' : ' · 30Y−10Y ' + ciSigned(longSp)) + '.';
+
+    var line2;
+    if (slope < -0.05) {
+      line2 = '단기 금리가 더 높다는 건 시장이 곧 금리 인하(=경기 둔화)를 예상한다는 뜻입니다. 과거엔 역전 뒤 6~18개월에 둔화가 드러나는 경우가 많았습니다.';
+    } else if (slope <= 0.15) {
+      line2 = '곡선이 평평하다는 건 시장이 경기·금리 방향을 정하지 못했다는 뜻입니다. 연준의 다음 결정을 기다리는 모양입니다.';
+    } else if (longSp !== null && longSp >= 0.25) {
+      line2 = '만기가 길수록 금리가 높고, 특히 30년물에 기간 프리미엄(재정·물가 부담)이 붙었습니다. 성장 기대는 살아 있지만 장기금리가 더 오르면 주식 할인율이 올라갑니다.';
+    } else {
+      line2 = '만기가 길수록 금리가 높다는 건 성장·물가 기대가 살아 있다는 뜻입니다. 연준의 급한 인하 기대는 크지 않고, 경기 침체 신호(역전)도 아닌 구간입니다.';
+    }
+
+    var level = v10 >= 4.5 ? '밸류에이션에 부담스러운 높은 수준 — 성장주(기술·바이오)보다 은행·보험·배당주가 상대적으로 유리합니다.'
+      : (v10 <= 3.6 ? '낮은 수준이라 성장주·리츠에 우호적입니다. 다만 경기 둔화 때문에 내려온 금리라면 지수 전체는 약할 수 있습니다.'
+        : '중간 수준이라 금리만으로 주식 방향이 정해지지 않습니다. 종목별 실적·수급을 더 중시하세요.');
+    var bp = [];
+    if (us2 && us2.bp !== null && us2.bp !== undefined) bp.push('2년 ' + bpTxt(us2.bp));
+    if (us10 && us10.bp !== null && us10.bp !== undefined) bp.push('10년 ' + bpTxt(us10.bp));
+    if (us30 && us30.bp !== null && us30.bp !== undefined) bp.push('30년 ' + bpTxt(us30.bp));
+    var line3 = '10년 ' + fmt(v10, 2) + '%는 ' + level +
+      (bp.length ? ' 오늘은 ' + bp.join('·') + '로 ' +
+        (Math.abs(us10.bp || 0) <= 1 && Math.abs((us30 || {}).bp || 0) <= 1 ? '거의 제자리입니다.' : '움직였습니다.') : '');
+
+    return ciHtml({
+      title: '이 차트가 말하는 의미', tag: tag, tone: tone,
+      rows: [{ label: '곡선 모양', text: line1 }, { label: '경기·금리', text: line2 }, { label: '주식시장', text: line3 }],
+      foot: (us10 && us10.asof ? '기준 ' + fmtDateTime(us10.asof) + ' · ' : '') +
+        '미 국채 2·10·30년 CNBC(Tradeweb) 시장 호가 · 3개월물은 수집하지 않아 단기 기준을 2년으로 봅니다'
+    });
   }
 
   function bondRateCard(x) {
@@ -2095,6 +2259,7 @@
         '<div class="block-title">📈 미국 국채 수익률 곡선(2년 → 10년 → 30년) <span class="hint" style="font-weight:400">' +
         curveState + '</span></div>' +
         '<div class="curve-wrap">' + yieldCurveSvg(pts) + '</div>' +
+        yieldInsightHtml() +
         '<p class="hint">곡선이 우상향이면 정상(장기물에 기간 프리미엄), 우하향이면 역전(경기 둔화 신호)입니다. ' +
         '단기물(2년)은 정책금리 기대, 장기물(10·30년)은 성장·물가·재정 기대를 반영합니다.</p>' +
         '</div>';
@@ -3094,6 +3259,75 @@
         (STATE.krr ? (STATE.krr.count || 0) : 0) + '거래일)</div>';
   }
 
+  /* 시총 대비 비중 차트의 해석 — 고른 주기의 표시 구간에서 평균·최근 변화·두 선의 격차를 계산한다. */
+  var KRR_RECENT = { daily: 20, weekly: 12, monthly: 12, quarterly: 8, yearly: 5 };
+  var KRR_UNIT = { daily: '거래일', weekly: '주', monthly: '개월', quarterly: '분기', yearly: '년' };
+
+  function krrInsightHtml(shown, period) {
+    if (!shown || shown.length < 3) return '';
+    var n = shown.length, last = shown[n - 1];
+    var unit = KRR_UNIT[period] || '구간';
+    var recentN = Math.min(n - 1, KRR_RECENT[period] || 12);
+    var prev = shown[n - 1 - recentN];
+    var drAvg = ciAvg(shown, 'dr'), crAvg = ciAvg(shown, 'cr');
+    var drMM = ciMinMax(shown, 'dr'), crMM = ciMinMax(shown, 'cr');
+    var drChg = prev ? last.dr - prev.dr : null;
+    var crChg = prev ? last.cr - prev.cr : null;
+    var gap = last.dr - last.cr;
+    var gapChg = prev ? gap - (prev.dr - prev.cr) : null;
+    var drPos = ciWhere(last.dr, drMM[0], drMM[1]);
+    var crPos = ciWhere(last.cr, crMM[0], crMM[1]);
+    var step = Math.max(0.01, (crMM[1] - crMM[0]) * 0.05);      // 주기별로 '의미 있는 변화' 크기
+
+    var tone = 'neutral', tag = '중립';
+    if (crChg !== null && crChg > step && last.cr >= crAvg) { tone = 'warn'; tag = '신용 과열 경계'; }
+    else if (crChg !== null && crChg < -step) { tone = 'good'; tag = '빚투 청산'; }
+    else if (drAvg !== null && last.dr >= drAvg * 1.03 && gapChg !== null && gapChg > 0) { tone = 'good'; tag = '대기 자금 여유'; }
+    else if (drAvg !== null && last.dr <= drAvg * 0.97 && gapChg !== null && gapChg < 0) { tone = 'warn'; tag = '대기 자금 얇음'; }
+
+    var drVsAvg = drAvg === null ? null : last.dr - drAvg;
+    var drWord = drPos === null ? '' : (drPos < 0.34 ? '기간 최저 쪽' : (drPos > 0.66 ? '기간 최고 쪽' : '기간 중간 정도'));
+    var drSay = drPos === null ? '' : (drPos < 0.35
+      ? '대기 자금이 얇아 지수가 밀릴 때 받아 줄 여력이 크지 않습니다.'
+      : (drPos > 0.65 ? '대기 자금이 두터워 하락을 받아 줄 여유가 있습니다.'
+        : '대기 자금은 평균 정도로, 수급이 한쪽으로 쏠린 상태는 아닙니다.'));
+    var line1 = '시총 대비 예탁금 <b>' + krrNum(last.dr, 2) + '%</b> — 표시 구간 평균 ' +
+      krrNum(drAvg, 2) + '%보다 ' + (drVsAvg === null ? '—' : Math.abs(drVsAvg).toFixed(2) + '%p ' +
+        (drVsAvg >= 0 ? '높음' : '낮음')) +
+      (drWord ? ' · ' + drWord : '') + (drChg === null ? '' : ' · 최근 ' + recentN + unit + ' ' + ciSigned(drChg)) +
+      '. ' + drSay;
+
+    var crSay = crChg === null ? '신용잔고 변화를 계산할 표본이 부족합니다.' : (crChg > step
+      ? (last.cr >= crAvg ? '빚을 내 산 주식이 늘어 반대매매(강제 청산) 위험이 커지는 쪽입니다.'
+        : '신용이 다시 늘고 있지만 아직 평균보다 낮아 과열로 단정하기는 이릅니다.')
+      : (crChg < -step ? '빚투가 줄어 반대매매 압력이 완화되는 쪽입니다.'
+        : '신용 비중은 큰 변화 없이 안정적입니다.'));
+    var line2 = '시총 대비 신용잔고 <b>' + krrNum(last.cr, 2) + '%</b> — ' +
+      (ciWhere(last.cr, crMM[0], crMM[1]) === null ? '' : (crPos > 0.66 ? '기간 최고 쪽 · ' : (crPos < 0.34 ? '기간 최저 쪽 · ' : ''))) +
+      (crChg === null ? '변화 —' : '최근 ' + recentN + unit + ' ' + ciSigned(crChg)) + '. ' + crSay;
+
+    var gapSay = gapChg === null ? '두 선의 격차 변화를 계산할 표본이 부족합니다.' : (gapChg > step
+      ? ((drChg !== null && drChg > 0 && crChg !== null && crChg <= 0)
+        ? '예탁금이 늘고 신용이 줄어 수급 탄력이 살아나는 신호 — 지수가 밀릴 때 매수 여력이 된다는 뜻입니다.'
+        : '현금이 신용보다 빨리 쌓여 수급 탄력이 살아나는 신호 — 지수가 밀릴 때 매수 여력이 된다는 뜻입니다.')
+      : (gapChg < -step
+        ? ((drChg !== null && drChg < 0 && crChg !== null && crChg >= 0)
+          ? '신용이 늘고 예탁금이 줄어 완충 여력이 빠르게 줄어드는 구도 — 상승이 과열되면 조정 폭이 커질 수 있습니다.'
+          : ((drChg !== null && drChg < 0 && (crChg === null || crChg < 0))
+            ? '예탁금이 신용보다 더 빠지고 있어 완충 여력이 줄어드는 구도 — 반등이 나와도 오래가기 어려울 수 있습니다.'
+            : '신용이 예탁금보다 빨리 늘어 완충 여력이 줄어드는 구도 — 상승이 과열되면 조정 폭이 커질 수 있습니다.'))
+        : '두 선이 나란히 움직여 수급 구조에 큰 변화가 없는 구간입니다.'));
+    var line3 = '예탁금−신용 격차 <b>' + krrNum(gap, 2) + '%p</b> — ' +
+      (gapChg === null ? '변화 —' : '최근 ' + recentN + unit + ' ' + ciSigned(gapChg)) + '. ' + gapSay;
+
+    return ciHtml({
+      title: '이 차트가 말하는 의미', tag: tag, tone: tone,
+      rows: [{ label: '대기 자금', text: line1 }, { label: '신용 위험', text: line2 }, { label: '수급 탄력', text: line3 }],
+      foot: '표시 구간 ' + krrDateLabel(shown[0].d, period) + '~' + krrDateLabel(last.d, period) + ' (' + n + unit +
+        ') · 평균은 이 구간 기준 · 분모는 코스피·코스닥 시가총액 합계'
+    });
+  }
+
   function krrCardHtml() {
     var K = STATE.krr;
     if (!K) {
@@ -3128,6 +3362,7 @@
       krrSvg(shown, period) +
       '<div class="krr-tip" hidden></div>' +
       '</div>' +
+      krrInsightHtml(shown, period) +
       '<div class="krr-legend">' +
       krrStatLine('예탁금/시총', 'acc', shown) +
       krrStatLine('신용/시총', 'warn', shown) +
@@ -3513,6 +3748,64 @@
         (period === 'daily' || period === 'weekly' ? '일·주 단위는 최근 3년' : '2002년 5월부터') + ')</div>';
   }
 
+  /* 금리·물가·유가·시총 시계열의 해석 — 실질금리·유가 추세·시총과의 동행/역행을 계산한다. */
+  /* 금리·물가·유가·시총 시계열의 해석 — 실질금리·유가 추세·시총과의 동행/역행을 계산한다.
+     변화는 '긴 구간 시작'이 아니라 최근 몇 구간(일 20·주 12·월 12·연 5) 기준으로 잰다 —
+     20년 전과 비교하면 수치가 커져 '지금 환경'을 읽기 어렵기 때문이다. */
+  var MX_RECENT = { daily: 20, weekly: 12, monthly: 12, yearly: 5 };
+
+  function mxInsightHtml(shown, period) {
+    if (!shown || shown.length < 3) return '';
+    var n = shown.length, last = shown[n - 1], first = shown[0];
+    var unit = { daily: '거래일', weekly: '주', monthly: '개월', yearly: '년' }[period] || '구간';
+    var has = function (v) { return v !== null && v !== undefined && isFinite(v); };
+    var rn = Math.min(n - 1, MX_RECENT[period] || 12);
+    var prev = shown[n - 1 - rn];
+    var recent = '최근 ' + rn + unit;
+    var real = (has(last.y) && has(last.c)) ? last.y - last.c : null;
+    var dy = (has(last.y) && has(prev.y)) ? last.y - prev.y : null;
+    var dc = (has(last.c) && has(prev.c)) ? last.c - prev.c : null;
+    var dw = (has(last.w) && prev.w) ? (last.w / prev.w - 1) * 100 : null;
+    var dm = (has(last.m) && prev.m) ? (last.m / prev.m - 1) * 100 : null;
+
+    var tone = 'neutral', tag = '중립';
+    if (real === null) { tone = 'neutral'; tag = '실질금리 계산 불가'; }
+    else if (real < 0) { tone = 'warn'; tag = '실질금리 마이너스'; }
+    else if (real >= 2) { tone = 'warn'; tag = '실질금리 제약'; }
+    else { tone = 'good'; tag = '실질금리 완만'; }
+    if (has(dy) && has(dm) && dy > 0 && dm < 0) { tone = 'warn'; tag = '금리 부담 우위'; }
+
+    var realSay = real === null ? '금리·물가 중 하나가 비어 계산하지 못했습니다.'
+      : (real < 0
+        ? '물가가 금리보다 높아 현금·채권의 실질 가치가 줄어드는 구간입니다. 실물자산·주식으로 자금이 갈 수 있지만, 물가가 높다는 뜻이기도 합니다.'
+        : (real >= 2
+          ? '물가를 빼도 이자가 남는 구간입니다. 예금·채권으로 구매력을 지킬 수 있어, 주식은 그보다 높은 이익 성장을 보여야 오릅니다.'
+          : '물가를 빼면 이자가 조금 남는 정도입니다. 채권과 주식이 극단으로 쏠리지 않는 중립 구간입니다.'));
+    var line1 = '국고 10년 ' + fmt(last.y, 2) + '% − 물가 ' + fmt(last.c, 2) + '% = 실질금리 <b>' +
+      (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2) + '%p') + '</b> — ' + realSay +
+      ((has(dy) || has(dc)) ? ' (' + recent + ' 금리 ' + ciSigned(dy) + '·물가 ' + ciSigned(dc, 2, '%p') + ')' : '');
+
+    var oilSay = dw === null ? '유가 시계열이 비어 추세를 계산하지 못했습니다.'
+      : (dw >= 8 ? '유가가 올라 인플레 압력을 더하는 중입니다. 금리 인하 기대를 늦출 수 있어 성장주에 부담입니다.'
+        : (dw <= -8 ? '유가가 내려 물가 부담을 덜었습니다. 금리와 주식 모두에 우호적인 방향입니다.'
+          : '유가가 옆걸음이라 물가 압력은 중립입니다.'));
+    var line2 = 'WTI 유가 $' + fmt(last.w, 2) + ' — ' + recent + ' ' + ciSigned(dw, 1, '%') + '. ' + oilSay;
+
+    var mcapSay = (dy === null || dm === null) ? '금리나 시총이 비어 동행·역행을 판단하지 못했습니다.'
+      : (dy > 0 && dm > 0 ? '금리가 올라도 시총이 늘어 이익·수급이 금리 부담을 이긴 구간입니다(강세 지속 여지, 다만 금리가 더 오르면 밸류에이션 압박).'
+        : (dy > 0 && dm < 0 ? '금리 상승이 시총을 누르는 구도입니다. 할인율에 민감한 성장주·장기채가 불리합니다.'
+          : (dy < 0 && dm > 0 ? '금리 하락과 시총 증가가 겹친 우호적인 조합입니다(할인율 하락 + 이익 기대).'
+            : '금리도 시총도 줄어 경기 둔화 우려가 금리 하락보다 크게 작용한 구간입니다.')));
+    var line3 = recent + ' 시총 ' + ciSigned(dm, 1, '%') + '·국고 10년 ' + ciSigned(dy) + ' — ' + mcapSay;
+
+    return ciHtml({
+      title: '이 차트가 말하는 의미', tag: tag, tone: tone,
+      rows: [{ label: '실질금리', text: line1 }, { label: '유가·물가', text: line2 }, { label: '시총 동행', text: line3 }],
+      foot: '표시 구간 ' + mxLabel(first.d, period) + '~' + mxLabel(last.d, period) + ' (' + n + unit +
+        ') · 변화는 최근 ' + rn + unit + ' 기준 · 실질금리 = 국고 10년 − 소비자물가(전년동월비)'
+    });
+  }
+
   function mxCardHtml() {
     var M = STATE.mx;
     if (!M) {
@@ -3550,6 +3843,7 @@
       '</div>' +
       mxKpis(shown, period) +
       '<div class="mx-chart-wrap">' + mxSvg(shown, period) + '<div class="mx-tip" hidden></div></div>' +
+      mxInsightHtml(shown, period) +
       '<div class="mx-legend" role="group" aria-label="지표 켜기/끄기">' + legend + '</div>' +
       '<p class="hint mx-basis">왼쪽 축은 %(국고채 10년·물가), 오른쪽 두 축은 시가총액(조원)과 WTI 유가($/배럴)입니다. ' +
       '범례를 누르면 그 선을 켜고 끕니다. 물가는 월 1회 발표 지표라 일·주 단위에서는 직전 발표치를 유지합니다.</p>' +
@@ -4034,6 +4328,100 @@
       '<div class="hint">최근 ' + shown.length + '개 표시 · 전체 ' + rows.length + '개 (' + whole + ')</div>';
   }
 
+  /* 미국 장단기 금리차 vs 주가 카드의 해석 — 지금이 역전 중인지·풀린 직후인지와 그 원인·주가 시사점. */
+  function usInsightHtml(shown, period) {
+    if (!shown || shown.length < 3) return '';
+    var n = shown.length;
+    var ls = usLast(shown, 's');
+    var s = ls.v;
+    if (s === null || s === undefined) return '';
+    var unit = { daily: '거래일', weekly: '주', monthly: '개월', yearly: '년' }[period] || '구간';
+    var i, lastNeg = -1;
+    for (i = n - 1; i >= 0; i--) { if (shown[i].s !== null && shown[i].s !== undefined && shown[i].s < 0) { lastNeg = i; break; } }
+    var since = lastNeg >= 0 ? (n - 1 - lastNeg) : null;      // 역전이 풀린 뒤 지난 구간 수
+    var run = 0;
+    if (s < 0) { for (i = n - 1; i >= 0; i--) { if (shown[i].s !== null && shown[i].s < 0) run++; else break; } }
+    var prevS = usPrev(shown, 's', n - 1);
+    var chg = prevS === null ? null : s - prevS;
+    var st = usStatus(s);
+    var fresh = 18;                                            // '해소 직후'로 보는 기간(월 기준)
+    if (period === 'daily') fresh = 18 * 21;
+    else if (period === 'weekly') fresh = 18 * 4;
+    else if (period === 'yearly') fresh = 2;
+    var tone = s < 0 ? 'warn' : (since !== null && since <= fresh ? 'warn' : (s < 0.5 ? 'neutral' : 'good'));
+    var tag = s < 0 ? ('역전 ' + run + unit + '째')
+      : (since !== null && since <= fresh ? '역전 해소 직후'
+        : (s < 0.5 ? '축소 구간' : '정상 구간'));
+
+    var line1;
+    if (s < 0) {
+      line1 = '10Y−2Y <b>' + ciSigned(s) + '</b> — 역전이 ' + run + unit + '째 이어지는 중입니다. 0 아래라는 건 단기(2년) 금리가 장기(10년)보다 높다는 뜻입니다.' +
+        (chg === null ? '' : ' ' + usPrevWord(period) + ' 대비 ' + ciSigned(chg) + '로 ' + (chg > 0 ? '역전이 조금 풀렸습니다.' : '역전이 더 깊어졌습니다.'));
+    } else if (since !== null) {
+      line1 = '10Y−2Y <b>' + ciSigned(s) + '</b> — 역전에서 풀려 플러스로 올라온 지 ' + since + unit + '째입니다(직전 역전 ' +
+        usLabel(shown[lastNeg].d, period) + '). ' +
+        (since <= fresh ? '역전 해소 직후는 둔화가 실제로 드러나는 국면과 겹치는 경우가 많습니다.'
+          : '과거엔 역전이 풀린 뒤 6~18개월 안에 둔화가 드러난 경우가 많았습니다.') +
+        (chg === null ? '' : ' ' + usPrevWord(period) + ' 대비 ' + ciSigned(chg) + '.');
+    } else {
+      line1 = '10Y−2Y <b>' + ciSigned(s) + '</b> — 표시 구간에서는 역전 없이 플러스가 이어졌습니다' +
+        (chg === null ? '' : ' (' + usPrevWord(period) + ' 대비 ' + ciSigned(chg) + ' ' + (chg > 0 ? '확대' : '축소') + ')') + '. 표시 구간에 역전이 없어 해소 여부는 판단하지 않습니다.';
+    }
+
+    var us2 = bondByKey('US2Y'), us10 = bondByKey('US10Y'), us30 = bondByKey('US30Y');
+    var b10 = (us10 && us10.bp !== null && us10.bp !== undefined) ? us10.bp : null;
+    var b2 = (us2 && us2.bp !== null && us2.bp !== undefined) ? us2.bp : null;
+    var b30 = (us30 && us30.bp !== null && us30.bp !== undefined) ? us30.bp : null;
+    var line2;
+    if (b10 === null || b2 === null) {
+      line2 = '오늘 금리 호가 변동 자료가 없어 장기·단기 어느 쪽이 금리차를 움직였는지는 가리지 못했습니다.';
+    } else {
+      var wid = b10 - b2;
+      var why;
+      if (Math.abs(wid) < 0.5) why = '두 금리가 거의 같이 움직여';
+      else if (b10 > 0 && b2 > 0) why = wid > 0 ? '장기(10년)가 더 올라' : '단기(2년)가 더 올라';
+      else if (b10 < 0 && b2 < 0) why = wid > 0 ? '단기(2년)가 더 내려' : '장기(10년)가 더 내려';
+      else if (b10 > 0 && b2 <= 0) why = '장기(10년)는 오르고 단기(2년)는 내려';
+      else why = '장기(10년)는 내리고 단기(2년)는 올라';
+      var move = Math.abs(wid) < 0.5 ? '금리차가 거의 제자리입니다.' : ('금리차가 ' + (wid > 0 ? '벌어졌습니다.' : '좁혀졌습니다.'));
+      var mosaic;
+      if (Math.abs(wid) < 0.5) mosaic = ' 두 금리가 함께 움직여 금리만으로 주식 방향을 바꿀 날은 아닙니다.';
+      else if (b10 > 0 && b2 > 0 && wid > 0) mosaic = ' 장기 금리 상승은 성장주 밸류에이션에 부담, 은행·보험에 우호적입니다.';
+      else if (b2 < 0 && b10 >= 0) mosaic = ' 단기 금리 하락은 유동성 기대에 우호적인 방향입니다.';
+      else if (b10 < 0 && b2 >= 0) mosaic = ' 단기 금리 상승은 유동성 기대를 약하게 만듭니다.';
+      else if (wid > 0) mosaic = ' 단기 금리가 더 내려 금리차가 벌어진 모양으로, 경기 둔화 우려가 먼저 반영된 경우가 많습니다.';
+      else mosaic = ' 장기 금리가 더 내려 할인율 부담은 줄었습니다.';
+      line2 = '오늘 ' + why + ' ' + move + ' (10년 ' + bpTxt(b10) + '·2년 ' + bpTxt(b2) +
+        (b30 === null ? '' : '·30년 ' + bpTxt(b30)) + ')' + mosaic;
+    }
+
+    var baseI = (lastNeg >= 0 && s >= 0) ? lastNeg : Math.max(0, n - 1 - 12);
+    var fp = shown[baseI] ? shown[baseI].p : null, lp = usLast(shown, 'p').v;
+    var fk = shown[baseI] ? shown[baseI].k : null, lk = usLast(shown, 'k').v;
+    var pRet = (fp && lp) ? (lp / fp - 1) * 100 : null;
+    var kRet = (fk && lk) ? (lk / fk - 1) * 100 : null;
+    var stocks = [];
+    if (pRet !== null) stocks.push('S&P 500 ' + ciSigned(pRet, 1, '%'));
+    if (kRet !== null) stocks.push('코스피 ' + ciSigned(kRet, 1, '%'));
+    var baseWord = (lastNeg >= 0 && s >= 0) ? '역전이 풀린 뒤' : '최근 ' + Math.max(1, n - 1 - baseI) + unit;
+    var line3 = (stocks.length ? baseWord + ' ' + stocks.join('·') + '. ' : '') +
+      (since !== null && s >= 0 && since <= fresh
+        ? '역전이 풀린 뒤에도 지수가 올랐다면 이익·수급이 금리 신호를 이긴 구간입니다. 다만 과거엔 신호보다 주가가 먼저 움직여, 둔화가 드러날 때 조정이 뒤따른 경우가 있었습니다.'
+        : (s < 0
+          ? '역전 중에도 주가가 오르는 경우가 많았습니다. 신호 자체보다 금리차가 0을 향해 올라오는지가 실제 둔화 시점의 단서입니다.'
+          : (chg !== null && chg < 0
+            ? '금리차가 좁혀지는 구간은 경기 기대가 약해지거나 단기 금리가 오르는 국면입니다. 주가는 그 신호보다 먼저 움직였습니다.'
+            : '금리차가 확대되는 구간은 경기 기대가 살아 있다는 뜻이지만, 장기 금리가 너무 빨리 오르면 주식 할인율이 올라 부담이 됩니다.')));
+
+    var live = usLiveSpread();
+    return ciHtml({
+      title: '이 차트가 말하는 의미', tag: tag, tone: tone,
+      rows: [{ label: '금리차', text: line1 }, { label: '원인', text: line2 }, { label: '주가', text: line3 }],
+      foot: '금리차는 FRED 확정 종가(T10Y2Y)' + (live === null ? '' : ' · 실시간 호가 10Y−2Y ' + ciSigned(live, 3)) +
+        ' · 표시 구간 ' + usLabel(shown[0].d, period) + '~' + usLabel(shown[n - 1].d, period) + ' (' + n + unit + ')'
+    });
+  }
+
   function usCardHtml() {
     var M = STATE.us;
     if (!M) {
@@ -4080,6 +4468,7 @@
       '</div></div>' +
       usKpis(shown, period) +
       '<div class="us-chart-wrap">' + usSvg(shown, period) + '<div class="us-tip" hidden></div></div>' +
+      usInsightHtml(shown, period) +
       '<div class="us-legend" role="group" aria-label="계열 켜기/끄기">' + legend + '</div>' +
       '<p class="hint us-basis">왼쪽 축은 미국 국채 10년−2년 금리차(%p, 점선 0.00 = 역전 경계), 오른쪽 축은 지수입니다. ' +
       '붉은 띠가 역전 구간이고, 지수는 ' + (mode === 'base' ? '구간 시작=100 으로 맞춘 상대 흐름' : '실제 지수 값') +
@@ -6240,6 +6629,93 @@
       '<button class="chip ghost" data-tech="all">전체 표시</button></div>';
   }
 
+  /* 차트·시그널 — 지금 캔들 그림이 어떤 자리인지(추세·구름·밴드·VWAP·슈퍼트렌드)를 쉬운 말로 요약한다. */
+  function chartShapeHtml(cur) {
+    var o = cur && cur.obj;
+    var c = o && o.candles;
+    if (!c || !c.close || c.close.length < 30) return '';
+    var a = chart10Series(c), d = a.detail || {}, n = c.close.length, i = n - 1;
+    var close = a.close[i];
+    if (!isFinite(close)) return '';
+    var has = function (v) { return v !== null && v !== undefined && isFinite(v); };
+    var rel = function (ref) { return (has(ref) && ref !== 0) ? (close / ref - 1) * 100 : null; };
+    var ma20 = d.ma20 ? d.ma20[i] : null, ma60 = d.ma60 ? d.ma60[i] : null, ma200 = d.ma200 ? d.ma200[i] : null;
+    var r20 = rel(ma20), r60 = rel(ma60), r200 = rel(ma200);
+    var order = (has(ma20) && has(ma60) && has(ma200))
+      ? (ma20 > ma60 && ma60 > ma200 ? 'up' : (ma20 < ma60 && ma60 < ma200 ? 'down' : 'mixed')) : '';
+
+    var where = [];
+    if (r20 !== null) where.push('MA20 ' + (r20 >= 0 ? '위' : '아래'));
+    if (r60 !== null) where.push('MA60 ' + (r60 >= 0 ? '위' : '아래'));
+    if (r200 !== null) where.push('MA200 ' + (r200 >= 0 ? '위' : '아래'));
+    var orderTxt = order === 'up' ? '이동평균은 정배열(MA20이 가장 위, MA200이 가장 아래)이라 추세가 위로 정렬돼 있습니다.'
+      : (order === 'down' ? '이동평균은 역배열(MA20이 가장 아래, MA200이 가장 위)이라 추세가 아래로 정렬돼 있습니다.'
+        : '이동평균은 서로 엇갈려 추세가 한 방향으로 정리되지 않았습니다.');
+    var line1 = '가격은 ' + (where.length ? where.join('·') : '이동평균 계산 전') +
+      (r200 !== null ? ' (MA200보다 ' + fmt(Math.abs(r200), 1) + '% ' + (r200 >= 0 ? '위' : '아래') + ')' : '') + '. ' + orderTxt;
+
+    var sa = d.spanA ? d.spanA[i] : null, sb = d.spanB ? d.spanB[i] : null;
+    var cloudTxt = '';
+    if (has(sa) && has(sb)) {
+      var top = Math.max(sa, sb), bot = Math.min(sa, sb);
+      if (close > top) cloudTxt = '일목 구름대 위(구름 상단 +' + fmt((close / top - 1) * 100, 1) + '%)라 구름이 지지선';
+      else if (close < bot) cloudTxt = '일목 구름대 아래(구름 아래 −' + fmt((1 - close / bot) * 100, 1) + '%)라 구름이 저항';
+      else cloudTxt = '일목 구름대 안(상단까지 +' + fmt((top / close - 1) * 100, 1) + '%)에서 방향을 정하는 중';
+    }
+    var bu = d.bbU ? d.bbU[i] : null, bl = d.bbL ? d.bbL[i] : null;
+    var bbTxt = '';
+    if (has(bu) && has(bl) && bu > bl) {
+      var pb = (close - bl) / (bu - bl);
+      bbTxt = '볼린저 ' + (pb >= 0.8 ? '상단 밴드 부근(단기 과열)' : (pb >= 0.5 ? '중심선 위(강세 쪽)' : (pb >= 0.2 ? '중심선 아래(약세 쪽)' : '하단 밴드 부근(과매도)')));
+    }
+    var v20 = d.vwap20 ? d.vwap20[i] : null, v60 = d.vwap60 ? d.vwap60[i] : null;
+    var vwTxt = '';
+    if (has(v20) && has(v60)) {
+      if (close >= v20 && close >= v60) vwTxt = 'VWAP20·60 위(매수 평균가보다 높아 매수자가 이익 구간)';
+      else if (close >= v20) vwTxt = 'VWAP20 위·VWAP60 아래(단기 매수자만 이익, 60일 평균가가 저항)';
+      else if (close >= v60) vwTxt = 'VWAP20 아래·VWAP60 위(단기 매수자가 손실, 60일선이 지지)';
+      else vwTxt = 'VWAP20·60 아래(평균 매수자가 손실 구간이라 반등 때 물량 소화가 필요)';
+    }
+    var pieces = [cloudTxt, bbTxt, vwTxt].filter(function (x) { return !!x; });
+    var verdict = (cloudTxt && cloudTxt.indexOf('아래') >= 0 && r200 !== null && r200 < 0)
+      ? '반등이 추세 전환인지 확인이 필요한 자리입니다.'
+      : ((r20 !== null && r20 > 0 && r60 !== null && r60 > 0 && r200 !== null && r200 > 0)
+        ? '추세·구름·매수 평균가가 대체로 위쪽을 가리키는 자리입니다.'
+        : '서로 엇갈려 방향 확인이 필요한 자리입니다.');
+    var line2 = (pieces.length ? pieces.join(', ') + '. ' : '') + verdict;
+
+    var stT = d.stTrend ? d.stTrend[i] : null;
+    var flip = 0;
+    if (has(stT)) { for (var k = i; k > 0; k--) { if (d.stTrend[k] === stT) flip++; else break; } }
+    var stTxt = !has(stT) ? '' : (stT > 0
+      ? '슈퍼트렌드 상승(' + flip + '봉 전 전환)' : '슈퍼트렌드 하락(' + flip + '봉 전 전환)');
+    var c10 = chart10For(o);
+    var c10Txt = c10 ? '13대 기법 종합 ' + fmt(c10.score, 1) + '점(' + (c10.verdict || '—') + ')' : '';
+    var action;
+    if (c10 && c10.score >= 62 && r60 !== null && r60 >= 0 && r200 !== null && r200 >= 0) {
+      action = '추세를 따라 분할 매수 쪽이 유리합니다.';
+    } else if (c10 && c10.score >= 62) {
+      action = '매수 신호지만 중기선(MA60·MA200) 아래라, 돌파를 확인한 뒤 비중을 늘리는 편이 안전합니다.';
+    } else if (c10 && c10.score <= 42) {
+      action = '반등이 나와도 추격 매수는 위험합니다. 최근 저점을 손절선으로 두고 비중을 줄이는 쪽입니다.';
+    } else {
+      action = '방향이 정해지지 않았습니다. 박스 상단 돌파나 하단 이탈을 기다리는 편이 낫습니다.';
+    }
+    var line3 = [stTxt, c10Txt].filter(function (x) { return !!x; }).join(' · ') +
+      (stTxt || c10Txt ? ' — ' : '') + action;
+
+    var tone = c10 && c10.kind === 'buy' ? 'buy' : (c10 && c10.kind === 'sell' ? 'sell' : 'neutral');
+    var tag = c10 ? (c10.kind === 'buy' ? '매수 우위' : (c10.kind === 'sell' ? '매도 우위' : '중립·관망')) : '지표 계산 중';
+    var shownBars = (typeof c.time !== 'undefined' && STATE.period) ? Math.min(n, ((PERIODS.filter(function (p) {
+      return p.key === STATE.period; })[0] || {}).bars || n)) : n;
+    return ciHtml({
+      title: '현재 차트 모양 해석', tag: tag, tone: tone,
+      rows: [{ label: '추세 자리', text: line1 }, { label: '구름·밴드', text: line2 }, { label: '추세 신호', text: line3 }],
+      foot: '일봉 ' + n + '봉 전체에서 계산(보이는 구간 최근 ' + shownBars + '봉) · 지표 토글과 무관하게 같은 값 · ' +
+        (cur.kind === 'stock' ? cur.name + ' ' + cur.code : cur.name)
+    });
+  }
+
   function renderChartTab() {
     var cur = currentSeries();
     if (!cur) {
@@ -6379,6 +6855,7 @@
         '<div class="chart-stack">' +
           '<div class="pane-label"><span>' + cur.name + ' · ' + cur.code + '</span><span id="ohlcNow"></span></div>' +
           '<div id="priceChart"></div>' +
+          chartShapeHtml(cur) +
           rsiPane +
           macdPane +
           stochPane +

@@ -131,6 +131,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfexport]') attr = 'data-pfexport';
   else if (sel === '[data-bond-etf]') attr = 'data-bond-etf';
   else if (sel === '[data-us]') attr = 'data-us';
+  else if (sel === '[data-mx]') attr = 'data-mx';
   else if (sel === '[data-usleg]') attr = 'data-usleg';
   else if (sel === '[data-usmode]') attr = 'data-usmode';
   else if (sel === '[data-pfimport]') attr = 'data-pfimport';
@@ -479,6 +480,15 @@ try {
   }
 } catch (e) { out.errors.push('share: ' + (e && e.stack ? e.stack : e)); }
 
+  // 💡 차트 해석 박스 — 카드 HTML 에서 이 카드의 해석 블록만 잘라 본다.
+  var ciOf = function (h) {
+    var i = (h || '').indexOf('class="chart-insight');
+    if (i < 0) return '';
+    var j = (h || '').indexOf('</ul>', i);
+    return (h || '').slice(i, j < 0 ? (h || '').length : j);
+  };
+  var ciLines = function (h) { return (ciOf(h).match(/<li>/g) || []).length; };
+
 out.bonds = {};
 try {
   var bTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'bonds'; })[0];
@@ -505,6 +515,18 @@ try {
   out.bonds.krUs = bHtml.indexOf('한미 금리차') >= 0;
   out.bonds.curve = bHtml.indexOf('class="yield-curve"') >= 0 && (bHtml.match(/curve-dot/g) || []).length >= 3;
   out.bonds.curveTenors = bHtml.indexOf('>2년<') >= 0 && bHtml.indexOf('>10년<') >= 0 && bHtml.indexOf('>30년<') >= 0;
+  // 💡 수익률 곡선 해석 박스 — 곡선 모양·경기 의미·주식 시사점 3줄
+  var __curveHtml = bHtml.slice(Math.max(0, bHtml.indexOf('class="bond-curve-card"')));
+  out.bonds.curveInsight = {
+    card: ciOf(__curveHtml) !== '',
+    lines: ciLines(__curveHtml),
+    shape: __curveHtml.indexOf('곡선 모양') >= 0,
+    slope: __curveHtml.indexOf('10Y−2Y') >= 0,
+    economics: __curveHtml.indexOf('경기·금리') >= 0,
+    stocks: __curveHtml.indexOf('주식시장') >= 0,
+    tenors3: __curveHtml.indexOf('3개월물은 수집하지 않아') >= 0,
+    bad: /\bundefined\b|\bNaN\b/.test(ciOf(__curveHtml))
+  };
   out.bonds.etfRows = (bHtml.match(/bond-etf-row/g) || []).length;
   out.bonds.tlt = bHtml.indexOf('TLT') >= 0;
   out.bonds.etfTable = bHtml.indexOf('bond-etf-table') >= 0;
@@ -549,6 +571,33 @@ try {
       first: (s.months || [])[0], asof: (s.months || [])[(s.months || []).length - 1] };
   })();
 
+  // 💡 국고채금리·물가·유가·시총 시계열 해석 박스 — 실질금리·유가·시총 동행
+  out.macro.insight = {};
+  out.macro.insight.card = ciOf(mx) !== '' && mx.indexOf('💡') >= 0;
+  out.macro.insight.lines = ciLines(mx);
+  out.macro.insight.real = ciOf(mx).indexOf('실질금리') >= 0 && ciOf(mx).indexOf('물가') >= 0;
+  out.macro.insight.oil = ciOf(mx).indexOf('WTI 유가') >= 0;
+  out.macro.insight.mcap = ciOf(mx).indexOf('시총 동행') >= 0;
+  out.macro.insight.bad = /\bundefined\b|\bNaN\b/.test(ciOf(mx));
+  (function () {
+    var byId = {};
+    fresh('[data-mx]', '#mxHost').forEach(function (b) { byId[b.getAttribute('data-mx')] = b; });
+    var seen = {};
+    ['daily', 'weekly', 'monthly', 'yearly'].forEach(function (pid) {
+      if (!byId[pid] || !byId[pid]._h || !byId[pid]._h.click) return;
+      try {
+        byId[pid]._h.click();
+        seen[pid] = ciOf((__els['#mxHost'] || {})._html || '');
+      } catch (e) { out.errors.push('mx insight ' + pid + ': ' + e); }
+    });
+    out.macro.insight.switch = {
+      lens: ['daily', 'weekly', 'monthly', 'yearly'].map(function (k) { return (seen[k] || '').length; }),
+      distinct: [seen.daily, seen.weekly, seen.monthly, seen.yearly]
+        .filter(function (v, i, a) { return v && a.indexOf(v) === i; }).length
+    };
+    try { if (byId.monthly && byId.monthly._h) byId.monthly._h.click(); } catch (e) {}
+  })();
+
   // 미국 장단기 금리차(10Y−2Y) vs S&P 500·코스피 —채권 탭 두 번째 시계열 카드(out.us)
   out.usspread = {};
   var us = (__els['#usHost'] || {})._html || '';
@@ -574,6 +623,15 @@ try {
   out.usspread.sources = us.indexOf('T10Y2Y') >= 0 && us.indexOf('^GSPC') >= 0 && us.indexOf('^KS11') >= 0;
   out.usspread.rows = (us.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1;
   out.usspread.bad = /\bundefined\b/.test(us) || /\bNaN\b/.test(us);
+  // 💡 금리차 vs 주가 해석 박스 — 지금 위치·원인(장기/단기)·주가 시사점
+  out.usspread.insight = {
+    card: ciOf(us) !== '' && us.indexOf('💡') >= 0,
+    lines: ciLines(us),
+    place: ciOf(us).indexOf('금리차') >= 0 && ciOf(us).indexOf('역전') >= 0,
+    cause: ciOf(us).indexOf('원인') >= 0,
+    stocks: ciOf(us).indexOf('주가') >= 0,
+    bad: /\bundefined\b|\bNaN\b/.test(ciOf(us))
+  };
   out.usspread.series = (function () {
     var U = (DATA || {}).us_spread_series || {};
     var s = U.series || {}, d = U.daily || {};
@@ -615,6 +673,7 @@ try {
           on: h.indexOf('class="mx-seg-btn on" role="tab" data-us="' + pid + '"') >= 0,
           rows: (h.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1,
           lines: (h.match(/class="us-line /g) || []).length,
+          insight: ciOf(h),
           bad: /\bundefined\b|\bNaN\b/.test(h)
         };
       } catch (e) { out.errors.push('us switch ' + pid + ': ' + e); }
@@ -950,6 +1009,31 @@ if (sel && sel._h && sel._h.change) {
     link: /news-list"><li><a href="https?:/.test(nmHtml),
     events: nmHtml.indexOf('주요 일정') >= 0
   };
+  // 💡 현재 차트 모양 해석 박스 — 캔들 바로 아래, 종목이 바뀌면 문구도 그 종목 데이터로 바뀐다
+  out.chartShape = {};
+  try {
+    var cb = function () { return (__els['#chartBody'] || {})._html || ''; };
+    var ci1 = ciOf(cb());
+    out.chartShape.card = ci1 !== '' && cb().indexOf('현재 차트 모양 해석') >= 0;
+    out.chartShape.lines = ciLines(cb());
+    out.chartShape.labels = ['추세 자리', '구름·밴드', '추세 신호'].filter(function (t) { return ci1.indexOf(t) >= 0; }).length;
+    out.chartShape.ma = ci1.indexOf('MA20') >= 0 && ci1.indexOf('MA200') >= 0;
+    out.chartShape.ichimoku = ci1.indexOf('일목 구름대') >= 0;
+    out.chartShape.vwap = ci1.indexOf('VWAP') >= 0;
+    out.chartShape.supertrend = ci1.indexOf('슈퍼트렌드') >= 0;
+    out.chartShape.boll = ci1.indexOf('볼린저') >= 0;
+    out.chartShape.score = ci1.indexOf('13대 기법 종합') >= 0;
+    out.chartShape.bad = /\bundefined\b|\bNaN\b/.test(ci1);
+    var sel3 = __els['#symbolSelect'];
+    if (sel3 && sel3._h && sel3._h.change) {
+      sel3.value = 'stock:005930';
+      sel3._h.change();
+      var ci2 = ciOf(cb());
+      out.chartShape.switch = { symbol: 'stock:005930', changed: ci2 !== '' && ci2 !== ci1, lines: ciLines(cb()) };
+      sel3.value = 'stock:NVDA';
+      sel3._h.change();
+    }
+  } catch (e) { out.errors.push('chart shape: ' + e); }
 } else {
   out.inter.selectChange = 'select 핸들러 없음';
 }
@@ -1872,6 +1956,34 @@ try {
 } catch (e) { out.errors.push('prog: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 📉 유동성 탭: 시총 대비 예탁금·신용잔고 비중 시계열(일·주·월·분기·연) ----
+// ---- 업종·테마 트리맵: 숨은 탭(폭 0)에서 먼저 그려도 깨지지 않는지 ----
+out.sectors.reflow = {};
+try {
+  var __hmHost = __els['#sectorThemes'];
+  var __keepW = __hmHost.clientWidth;
+  __hmHost.clientWidth = 0;
+  __sc2.setSectorView('industries');
+  out.sectors.reflow.skipHidden = ((__hmHost._html || '').match(/class="hm-tile/g) || []).length === 0;
+  __hmHost.clientWidth = 390;
+  __sc2.setSectorView('industries');
+  var __h2 = __hmHost._html || '';
+  var __tileRe = /style="left:([\d.]+)px;top:([\d.]+)px;width:([\d.]+)px;height:([\d.]+)px"/g, __tm;
+  var __outside = 0, __tcount = 0, __boxArea = 0;
+  while ((__tm = __tileRe.exec(__h2))) {
+    __tcount++;
+    var __x = +__tm[1], __y = +__tm[2], __w = +__tm[3], __h = +__tm[4];
+    if (__x + __w > 370 || __y + __h > 600) __outside++;
+    __boxArea += __w * __h;
+  }
+  out.sectors.reflow.tiles = (__h2.match(/class="hm-tile/g) || []).length;
+  out.sectors.reflow.insideTiles = __tcount;
+  out.sectors.reflow.outside = __outside;
+  out.sectors.reflow.area = Math.round(__boxArea);
+  out.sectors.reflow.mobileLimit = out.sectors.reflow.tiles <= 24;
+  __hmHost.clientWidth = __keepW;
+  __sc2.setSectorView('industries');
+} catch (e) { out.errors.push('sectors reflow: ' + e); }
+
 out.krr = {};
 try {
   var lqTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'liquidity'; })[0];
@@ -1918,6 +2030,25 @@ try {
   click('daily');
   out.krr.rowsBackDaily = rowsOf(krr());
   out.krr.windowNote = krr().indexOf('기간 말 잔고/종가 기준') >= 0;
+  // 💡 시총 대비 비중 차트 해석 박스 — 주기마다 그 주기의 실제 수치로 다시 쓴다
+  out.krr.insight = {};
+  out.krr.insight.card = krr().indexOf('class="chart-insight') >= 0 && krr().indexOf('💡') >= 0;
+  out.krr.insight.title = krr().indexOf('이 차트가 말하는 의미') >= 0;
+  out.krr.insight.lines = ciLines(krr());
+  out.krr.insight.indices = krr().indexOf('예탁금−신용 격차') >= 0 && krr().indexOf('반대매매') >= 0;
+  out.krr.insight.bad = /\bundefined\b|\bNaN\b/.test(ciOf(krr()));
+  var __krrCiDaily = ciOf(krr());
+  click('yearly');
+  var __krrCiYearly = ciOf(krr());
+  click('monthly');
+  var __krrCiMonthly = ciOf(krr());
+  click('daily');
+  out.krr.insight.switch = {
+    daily: __krrCiDaily.length, yearly: __krrCiYearly.length, monthly: __krrCiMonthly.length,
+    changed: __krrCiDaily !== __krrCiYearly && __krrCiYearly !== __krrCiMonthly
+      && __krrCiDaily !== __krrCiMonthly
+  };
+  out.krr.insight.yearlyWord = __krrCiYearly.indexOf('년') >= 0;
 } catch (e) { out.errors.push('krr: ' + (e && e.stack ? e.stack : e)); }
 
 out.errors = out.errors.concat(__errors);
@@ -1976,6 +2107,25 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     out: List[Tuple[str, bool]] = []
+
+    def insight_probe(pg, card_sel: str):
+        """카드 안의 💡 해석 박스를 실제 브라우저에서 잰다(줄 수·넘침·undefined)."""
+        return pg.evaluate("""(sel) => {
+          const card = document.querySelector(sel);
+          if (!card) return { found: false, why: 'no card' };
+          const ci = card.querySelector('.chart-insight');
+          if (!ci) return { found: false, why: 'no insight' };
+          const r = ci.getBoundingClientRect(), cr = card.getBoundingClientRect();
+          const tag = ci.querySelector('.ci-tag');
+          return { found: true, lines: ci.querySelectorAll('.ci-lines li').length,
+                   title: (ci.querySelector('.ci-title') || {}).textContent || '',
+                   tag: tag ? tag.textContent : '',
+                   text: (ci.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 220),
+                   ciW: r.width, cardW: cr.width,
+                   over: r.right > cr.right + 1 || r.left < cr.left - 1,
+                   docW: document.documentElement.scrollWidth, vw: innerWidth,
+                   bad: /undefined|NaN/.test(ci.innerText || '') };
+        }""", card_sel)
 
     TAB_JS = r"""
     () => {
@@ -2322,6 +2472,35 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px 금리차 카드 0.00%p 기준선·상태 배지 {usm.get('badges')}",
                      bool(usm.get("zero")) and len(usm.get("badges") or []) >= 1),
                 ]
+
+                # (4-b-3) 💡 차트 해석 박스 — 수익률 곡선·4대 거시 변수·금리차 카드 아래에 3줄씩
+                _cy = insight_probe(pg, '.bond-curve-card')
+                _mxi = insight_probe(pg, '.mx-card')
+                _usi = insight_probe(pg, '.us-card')
+                out += [
+                    (f"{w}px 💡 수익률 곡선 해석 박스 {_cy.get('lines')}줄 '{str(_cy.get('tag'))[:14]}'",
+                     bool(_cy.get("found")) and _cy.get("lines") == 3 and not _cy.get("over")
+                     and not _cy.get("bad") and ("곡선" in (_cy.get("text") or ""))),
+                    (f"{w}px 💡 4대 거시 변수 해석 박스 {_mxi.get('lines')}줄 '{str(_mxi.get('tag'))[:14]}'",
+                     bool(_mxi.get("found")) and _mxi.get("lines") == 3 and not _mxi.get("over")
+                     and not _mxi.get("bad") and ("실질금리" in (_mxi.get("text") or ""))),
+                    (f"{w}px 💡 금리차 해석 박스 {_usi.get('lines')}줄 '{str(_usi.get('tag'))[:14]}'",
+                     bool(_usi.get("found")) and _usi.get("lines") == 3 and not _usi.get("over")
+                     and not _usi.get("bad") and ("금리차" in (_usi.get("text") or ""))),
+                    (f"{w}px 해석 박스 3개 모두 카드 폭 안(문서 {(_mxi.get('docW') or 0)} ≤ 화면 {w})",
+                     all((x.get("docW") or 0) <= w + 1 for x in (_cy, _mxi, _usi))
+                     and all((x.get("ciW") or 0) <= (x.get("cardW") or 0) + 0.5 for x in (_cy, _mxi, _usi))),
+                ]
+                # 단위를 바꾸면 해석 문구도 그 단위 데이터로 바뀐다(월 → 연)
+                _mx_before = _mxi.get("text") or ""
+                pg.locator('.mx-card [data-mx="yearly"]').click()
+                pg.wait_for_timeout(250)
+                _mx_after = insight_probe(pg, '.mx-card')
+                pg.locator('.mx-card [data-mx="monthly"]').click()
+                pg.wait_for_timeout(200)
+                out.append((f"{w}px 해석 문구가 단위(월→연)에 맞춰 바뀜",
+                            bool(_mx_after.get("found")) and (_mx_after.get("text") or "") != _mx_before
+                            and ("년" in (_mx_after.get("text") or "") or "연" in (_mx_after.get("text") or ""))))
                 ctx.close()
 
             # (4) 데스크톱은 기존 10칸 한 줄 유지
@@ -2345,6 +2524,85 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 (f"1280px 소속 종목 가로 넘침 없음(문서 {st['docScrollW']}px)", st["over"] == 0
                  and st["listW"] <= st["boxW"] + 0.6),
             ]
+
+            # (4-b-0) 💡 유동성·차트·시그널 해석 박스(모바일 390) — 주기/종목을 바꾸면 문구도 바뀐다
+            _js_e = []
+            ctxm = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
+                                      has_touch=True, device_scale_factor=2)
+            pgm = ctxm.new_page()
+            pgm.on("pageerror", lambda e: _js_e.append(str(e)))
+            pgm.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            pgm.locator('#tab-liquidity').click()
+            pgm.wait_for_selector('.krr-chart', timeout=30000)
+            pgm.wait_for_timeout(250)
+            _k1 = insight_probe(pgm, '.krr-card')
+            pgm.locator('.krr-card [data-krr="yearly"]').click()
+            pgm.wait_for_timeout(250)
+            _k2 = insight_probe(pgm, '.krr-card')
+            pgm.locator('.krr-card [data-krr="daily"]').click()
+            pgm.wait_for_timeout(200)
+            out += [
+                (f"390px 💡 유동성 해석 박스 {_k1.get('lines')}줄 '{str(_k1.get('tag'))[:14]}'",
+                 bool(_k1.get("found")) and _k1.get("lines") == 3 and not _k1.get("over")
+                 and not _k1.get("bad") and ("예탁금" in (_k1.get("text") or ""))),
+                ("390px 유동성 해석 문구가 주기(일→연)에 맞춰 바뀜",
+                 bool(_k2.get("found")) and (_k2.get("text") or "") != (_k1.get("text") or "")
+                 and ("년" in (_k2.get("text") or ""))),
+            ]
+            pgm.locator('#tab-chart').click()
+            pgm.wait_for_selector('#priceChart', timeout=30000)
+            pgm.wait_for_timeout(400)
+            _c1 = insight_probe(pgm, '.chart-stack')
+            _opts = pgm.evaluate("() => [...document.querySelectorAll('#symbolSelect option')].map(o => o.value)")
+            _cur = pgm.evaluate("() => (document.querySelector('#symbolSelect') || {}).value || ''")
+            _other = next((o for o in _opts if o.startswith('stock:') and o != _cur), None)
+            if _other:
+                pgm.select_option('#symbolSelect', _other)
+                pgm.wait_for_timeout(400)
+            _c2 = insight_probe(pgm, '.chart-stack')
+            out += [
+                (f"390px 💡 현재 차트 모양 해석 박스 {_c1.get('lines')}줄 '{str(_c1.get('tag'))[:14]}'",
+                 bool(_c1.get("found")) and _c1.get("lines") == 3 and not _c1.get("over")
+                 and not _c1.get("bad") and ("차트" in (_c1.get("title") or ""))),
+                ("390px 차트 해석이 종목을 바꾸면 그 종목 데이터로 바뀜",
+                 bool(_c2.get("found")) and _other is not None and (_c2.get("text") or "") != (_c1.get("text") or "")),
+                ("390px 해석 박스 넣은 뒤 자바스크립트 오류 없음", not _js_e),
+            ]
+            ctxm.close()
+
+            # (4-b-4) 숨은 탭(#bonds)에서 먼저 그려도 업종·테마 트리맵이 폭에 맞게 다시 그려지는지
+            TREEMAP_JS = """() => {
+              const map = document.querySelector('#sectorMap');
+              if (!map) return { err: 'no map' };
+              const mr = map.getBoundingClientRect();
+              const tiles = [...map.querySelectorAll('.hm-tile')].map(t => {
+                const r = t.getBoundingClientRect();
+                return { x: r.x - mr.x, y: r.y - mr.y, w: r.width, h: r.height };
+              });
+              const inside = tiles.filter(t => t.x >= -0.5 && t.y >= -0.5
+                                             && t.x + t.w <= mr.width + 1 && t.y + t.h <= mr.height + 1).length;
+              const area = tiles.reduce((s, t) => s + t.w * t.h, 0);
+              const biggest = Math.max(0, ...tiles.map(t => t.w * t.h));
+              return { count: tiles.length, inside: inside, mapW: mr.width, mapH: mr.height,
+                       cover: mr.width * mr.height ? area / (mr.width * mr.height) : 0,
+                       biggest: mr.width * mr.height ? biggest / (mr.width * mr.height) : 1 };
+            }"""
+            for w, h in ((390, 844), (1440, 900)):
+                ctxt = browser.new_context(viewport={"width": w, "height": h}, is_mobile=(w < 600), has_touch=(w < 600))
+                pgt = ctxt.new_page()
+                pgt.goto(base + "/index.html#bonds", wait_until="networkidle", timeout=90000)
+                pgt.locator("#tab-indices").click()
+                pgt.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+                pgt.wait_for_timeout(400)
+                _tm = pgt.evaluate(TREEMAP_JS) or {}
+                out += [
+                    (f"{w}px 숨은 탭에서 그린 뒤 지수·시황을 열어도 트리맵 타일 {_tm.get('count')}개가 상자 안에",
+                     (_tm.get("count") or 0) >= 8 and _tm.get("inside") == _tm.get("count")
+                     and (_tm.get("cover") or 0) >= 0.85),
+                    (f"{w}px 트리맵이 한 타일로 덮이지 않음(가장 큰 타일 {100 * (_tm.get('biggest') or 0):.0f}% ≤ 60%)",
+                     (_tm.get("biggest") or 1) <= 0.6),
+                ]
+                ctxt.close()
 
             # (4-c) 🏦 채권 탭 — 국고채금리·물가·유가·시총 시계열의 일·주·월·연 전환(데스크톱)
             pg.locator('#tab-bonds').click()
@@ -2382,6 +2640,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append((f"범례 클릭 → 유가선 끔(선 {off.get('lines')}개·off {off.get('legendOff')}) → 되살림({back.get('lines')}개)",
                         off.get("lines") == 3 and off.get("legendOff") == 1 and back.get("lines") == 4))
             # 크로스헤어 툴팁 — 네 지표가 한 번에 보이는지
+            pg.locator('.mx-chart').scroll_into_view_if_needed()
+            pg.wait_for_timeout(150)
             _box = pg.evaluate("""() => { const r = document.querySelector('.mx-chart').getBoundingClientRect();
               return { x: r.x, y: r.y, w: r.width, h: r.height }; }""")
             pg.mouse.move(_box["x"] + _box["w"] * 0.55, _box["y"] + _box["h"] * 0.5)
@@ -2442,6 +2702,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append((f"금리차 카드 범례 클릭 → 코스피선 끔(선 {uoff.get('lines')}개·off {uoff.get('legendOff')}) → 되살림({uback.get('lines')}개)",
                         uoff.get("lines") == 2 and uoff.get("legendOff") == 1 and uback.get("lines") == 3))
             # 크로스헤어 툴팁 — 금리차·S&P 500·코스피가 한 번에, 지수는 실제 값으로
+            pg.locator('.us-chart').scroll_into_view_if_needed()
+            pg.wait_for_timeout(150)
             _ubox = pg.evaluate("""() => { const r = document.querySelector('.us-chart').getBoundingClientRect();
               return { x: r.x, y: r.y, w: r.width, h: r.height }; }""")
             pg.mouse.move(_ubox["x"] + _ubox["w"] * 0.6, _ubox["y"] + _ubox["h"] * 0.5)
@@ -2818,7 +3080,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             ctx.close()
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
-        print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}")
+        import traceback as _tb; print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}"); print(_tb.format_exc()[-1800:])
         return None
     finally:
         srv.shutdown()
@@ -3162,6 +3424,7 @@ fetch = function(){ return {
     cal_missing = [s.get("code") for s in cal_us if not s.get("events")]
     rep_news = [c.get("code") for c in (comps.get("reports") or []) if not c.get("news")]
     stock_news_js = (res.get("inter") or {}).get("stockNews") or {}
+    cs_js = res.get("chartShape") or {}
     hl = res.get("health") or {}
     tr = res.get("transfer") or {}
     nv = res.get("nav") or {}
@@ -3185,6 +3448,13 @@ fetch = function(){ return {
         ("기업리포트 뉴스 포함(90% 이상)", len(rep_news) <= max(2, len(comps.get("reports") or []) // 10)),
         ("차트 탭 뉴스 카드", bool(stock_news_js.get("card")) and bool(stock_news_js.get("list"))
             and bool(stock_news_js.get("link")) and bool(stock_news_js.get("events"))),
+        ("💡 현재 차트 모양 해석 박스(추세 자리·구름·밴드·추세 신호 3줄)",
+         bool(cs_js.get("card")) and cs_js.get("lines") == 3 and cs_js.get("labels") == 3
+         and bool(cs_js.get("ma")) and bool(cs_js.get("ichimoku")) and bool(cs_js.get("vwap"))
+         and bool(cs_js.get("supertrend")) and bool(cs_js.get("boll")) and bool(cs_js.get("score"))),
+        ("차트 해석이 종목을 바꾸면 그 종목 데이터로 바뀜",
+         bool((cs_js.get("switch") or {}).get("changed")) and (cs_js.get("switch") or {}).get("lines") == 3),
+        ("차트 해석 undefined/NaN 없음", not cs_js.get("bad")),
         ("기업분석 뉴스·일정 카드", bool(nvda_js.get("news")) and bool(nvda_js.get("events"))),
         ("타이밍 알림 배너·칩", bool(hl.get("banner")) and (hl.get("chips") or 0) >= 1),
         ("비중·리스크 건강검진 진단", bool(hl.get("section")) and bool(hl.get("diag"))),
@@ -3472,6 +3742,12 @@ fetch = function(){ return {
         ("금리차 카드(10Y-2Y·한미차)", (bd.get("spreads") or 0) >= 2
             and bool(bd.get("spread102")) and bool(bd.get("krUs"))),
         ("미국 수익률 곡선 SVG(2·10·30년)", bool(bd.get("curve")) and bool(bd.get("curveTenors"))),
+        ("💡 수익률 곡선 해석 박스(곡선 모양·경기·주식 3줄)",
+         bool((bd.get("curveInsight") or {}).get("card")) and (bd.get("curveInsight") or {}).get("lines") == 3
+         and bool((bd.get("curveInsight") or {}).get("shape")) and bool((bd.get("curveInsight") or {}).get("economics"))
+         and bool((bd.get("curveInsight") or {}).get("stocks")) and bool((bd.get("curveInsight") or {}).get("slope"))),
+        ("곡선 해석에 10Y−2Y·30Y−10Y·3개월물 한계 표기", bool((bd.get("curveInsight") or {}).get("tenors3"))
+         and not (bd.get("curveInsight") or {}).get("bad")),
         ("채권 ETF 표·TLT", bool(bd.get("etfTable")) and (bd.get("etfRows") or 0) >= 5 and bool(bd.get("tlt"))),
         ("채권 ETF 클릭 연결(차트/보유)", (bd.get("linkCount") or 0) >= 5
             and bd.get("afterClick") in ("chart", "portfolio")),
@@ -3499,6 +3775,14 @@ fetch = function(){ return {
             and min(_mcounts) >= 280 and str(ms.get("first")) [:4] == "2002"),
         ("시계열 일별 4계열 700일 이상", (ms.get("days") or 0) >= 700 and min(_mdays) >= 650),
         ("장기 시계열 undefined/NaN 없음", not mc.get("bad")),
+        ("💡 4대 거시 변수 해석 박스(실질금리·유가·시총 동행 3줄)",
+         bool((mc.get("insight") or {}).get("card")) and (mc.get("insight") or {}).get("lines") == 3
+         and bool((mc.get("insight") or {}).get("real")) and bool((mc.get("insight") or {}).get("oil"))
+         and bool((mc.get("insight") or {}).get("mcap"))),
+        ("4대 거시 해석이 일·주·월·연마다 다시 계산됨",
+         len([x for x in (((mc.get("insight") or {}).get("switch") or {}).get("lens") or []) if x > 100]) == 4
+         and ((mc.get("insight") or {}).get("switch") or {}).get("distinct", 0) >= 4),
+        ("4대 거시 해석 undefined/NaN 없음", not (mc.get("insight") or {}).get("bad")),
     ]
 
     # ---- 📉 미국 장단기 금리차 vs S&P 500·코스피 (채권 탭 두 번째 시계열 카드) ----
@@ -3533,6 +3817,14 @@ fetch = function(){ return {
         ("금리차 값이 실제 역전 구간 포함", (uss.get("neg") or 0) >= 6
          and (uss.get("inverted") or 0) >= 6 and (uss.get("minV") or 0) < -0.5 and (uss.get("maxV") or 0) > 1.5),
         ("금리차 카드 undefined/NaN 없음", not usr.get("bad")),
+        ("💡 금리차 vs 주가 해석 박스(위치·원인·주가 3줄)",
+         bool((usr.get("insight") or {}).get("card")) and (usr.get("insight") or {}).get("lines") == 3
+         and bool((usr.get("insight") or {}).get("place")) and bool((usr.get("insight") or {}).get("cause"))
+         and bool((usr.get("insight") or {}).get("stocks"))),
+        ("금리차 해석이 단위마다 다시 계산됨(일·주·월·연)",
+         len(set(((usr.get("switch") or {}).get(k) or {}).get("insight") or ""
+                 for k in ("daily", "weekly", "monthly", "yearly"))) == 4),
+        ("금리차 해석 undefined/NaN 없음", not (usr.get("insight") or {}).get("bad")),
     ]
 
     # ---- 📊 업종별·테마별 등락 히트맵(트리맵) ----
@@ -3558,6 +3850,12 @@ fetch = function(){ return {
         ("업종 79개·테마 260개 이상 수집", (_sec.get("count") or 0) >= 70 and (_thm.get("count") or 0) >= 200),
         ("업종 타일에 시총 비중·주도주 값", all((it.get("weight_pct") is not None and it.get("leader"))
                                           for it in (_sec.get("items") or [])[:10])),
+        ("숨은 탭(폭 0)에서 먼저 그려도 타일을 그리지 않고 보류",
+         bool((hs.get("reflow") or {}).get("skipHidden"))),
+        ("폭이 생기면 그 폭으로 다시 그려 타일이 상자 안에 들어감(모바일 390px)",
+         (hs.get("reflow") or {}).get("tiles", 0) >= 8 and (hs.get("reflow") or {}).get("outside") == 0
+         and (hs.get("reflow") or {}).get("insideTiles") == (hs.get("reflow") or {}).get("tiles")
+         and bool((hs.get("reflow") or {}).get("mobileLimit"))),
     ]
 
     # ---- 🌡️ 큐브(타일) 클릭 → 소속 기업 리스트·등락률 ----
@@ -3715,6 +4013,14 @@ fetch = function(){ return {
         ("집계 기준(기간 말) 안내", bool(k.get("windowNote"))),
         ("시총 분모(보통주 합계) 안내", bool(k.get("basisFold"))),
         ("비중 카드 undefined/NaN 없음", not k.get("bad")),
+        ("💡 시총 대비 비중 해석 박스(대기 자금·신용 과열·수급 탄력 3줄)",
+         bool((k.get("insight") or {}).get("card")) and (k.get("insight") or {}).get("lines") == 3
+         and bool((k.get("insight") or {}).get("title")) and bool((k.get("insight") or {}).get("indices"))),
+        ("해석 문구가 주기(일·월·연)마다 그 주기 데이터로 바뀜",
+         3 == len(set((k.get("insight") or {}).get("switch", {}).get(x) for x in ("daily", "yearly", "monthly")))
+         and ((k.get("insight") or {}).get("switch") or {}).get("changed") is not False
+         and all(((k.get("insight") or {}).get("switch") or {}).get(x) or 0 > 100 for x in ("daily", "yearly"))),
+        ("해석 박스 undefined/NaN 없음", not (k.get("insight") or {}).get("bad")),
     ]
     checks += color_checks
 

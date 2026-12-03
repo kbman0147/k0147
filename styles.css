@@ -863,15 +863,25 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
   .strat-row .gap { grid-column: 3; justify-self: end; }
   .bt-row { grid-template-columns: 64px 1fr 76px; }
   .paper-team-kpi { text-align: left; }
-  /* 기법별 성과 연관성 — 좁은 화면에서는 두 줄로 접어 가로를 지킨다 */
-  .fa-row { grid-template-columns: 1fr 56px; row-gap: 2px; }
-  .fa-name { grid-column: 1; }
-  .fa-val { grid-column: 2; }
-  .fa-track { grid-column: 1 / -1; }
-  .fa-meta { grid-column: 1; white-space: normal; }
-  .fa-w { grid-column: 2; text-align: right; }
+  /* 기법별 성과 연관성 — 좁은 화면에서는 줄을 나눠 가로를 지킨다 */
+  .fa-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .fa-name { flex: 1 1 auto; }
+  .fa-val { flex: 0 0 auto; }
+  .fa-track { flex: 1 1 100%; }
+  .fa-meta { flex: 1 1 100%; white-space: normal; }
+  .fa-w { flex: 1 1 100%; white-space: normal; text-align: left; }
   .wmode-top { white-space: normal; }
   .fa-kpis { grid-template-columns: 1fr 1fr; }
+}
+
+@media (max-width: 900px) and (min-width: 721px) {
+  /* 태블릿 세로폭에서도 분석 행을 접어 가로 넘침을 막는다 */
+  .fa-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .fa-name { flex: 1 1 140px; }
+  .fa-val { flex: 0 0 auto; }
+  .fa-track { flex: 1 1 100%; }
+  .fa-meta { flex: 1 1 auto; white-space: normal; }
+  .fa-w { flex: 0 0 auto; }
 }
 
 @media print {
@@ -2148,7 +2158,7 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
   table.m-cards td > small {
     flex: 0 0 auto; margin-left: 4px; font-size: 10.5px; color: var(--text-faint);
   }
-  table.m-cards td.m-full { grid-column: 1 / -1; }
+  table.m-cards td.m-full { grid-column: 1 / -1; flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
   table.m-cards td.m-full > b:first-of-type { margin-left: auto; }
   table.m-cards td.m-title {
     grid-column: 1 / -1; display: block; text-align: left;

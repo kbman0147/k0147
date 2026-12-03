@@ -2252,9 +2252,9 @@ def supertrend_series(highs: Sequence[float], lows: Sequence[float], closes: Seq
 
 
 def chart10_series(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """봉별 10대 기법 점수(0~100)와 가중치 종합 점수(0~100)를 계산한다.
+    """봉별 13대 기법 점수(0~100)와 가중치 종합 점수(0~100)를 계산한다.
 
-    기법별 점수는 CHART10 의 키(ma·ichimoku·macd·obv·adx·rsi·stoch·boll·cci·fib)에,
+    기법별 점수는 CHART10 의 키(ma·ichimoku·supertrend·macd·vwap·obv·mfi·adx·rsi·stoch·boll·cci·fib)에,
     계산에 쓴 원시 지표는 'i_' 접두사 키에 담는다(이름 충돌 방지).
     """
     closes = [r["c"] for r in rows]
@@ -2438,7 +2438,7 @@ def _lv(v: Optional[float]) -> str:
 
 
 def chart10_block(rows: List[Dict[str, Any]], limit: int = CANDLE_DAYS) -> Dict[str, Any]:
-    """마지막 봉 기준 10대 기법 가중치 점수 카드(기법별 점수·가중치·한 줄 해석)."""
+    """마지막 봉 기준 13대 기법 가중치 점수 카드(기법별 점수·가중치·한 줄 해석)."""
     sel = rows[-limit:]
     if len(sel) < 30:
         return {"available": False, "reason": f"일봉 {len(sel)}개로는 계산에 부족합니다(최소 30개)."}
@@ -5658,7 +5658,7 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
                 continue
             vr = s.get("volume_ratio") or 0
             out.append({"s": s, "score": score, "rank_key": (score, vr),
-                        "basis": f"10대 점수 {score:.1f} · 거래량 {vr:.1f}배"})
+                        "basis": f"13대 점수 {score:.1f} · 거래량 {vr:.1f}배"})
         elif key == "B":
             if is_etf or str(s.get("market")) not in ("KR", "US"):
                 continue

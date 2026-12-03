@@ -8580,7 +8580,7 @@
         '<td class="name-cell"><b>' + (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
         '<td class="num">' + wonFmt(s.equity) + '</td>' +
         '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
-        '<td class="num"><span class="' + cls(s.realized) + '">' + signed(s.realized) + '원</span> / ' +
+        '<td class="num m-full"><span class="' + cls(s.realized) + '">' + signed(s.realized) + '원</span> / ' +
           '<span class="' + cls(s.unrealized) + '">' + signed(s.unrealized) + '원</span></td>' +
         '<td class="num">' + (s.win_rate === null || s.win_rate === undefined ? '—' : fmt(s.win_rate, 0) + '%') +
           ' <small>' + (s.wins || 0) + '승 ' + (s.losses || 0) + '패</small></td>' +

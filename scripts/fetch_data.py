@@ -5704,10 +5704,29 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
     return out
 
 
+def _close_on(s: Dict[str, Any], bd: str) -> Optional[float]:
+    """그 종목 일봉의 'bd 날짜' 종가 — 체결을 그 봉의 종가로 맞추기 위해 쓴다.
+
+    수집이 장중에 돌면 현재가(장중가)로 체결되는 문제가 생기므로, 확정된 봉의
+    종가를 직접 찾아 쓴다(봉이 없으면 None → 호출부에서 현재가로 대체한다).
+    """
+    cd = s.get("candles") or {}
+    times = cd.get("time") or []
+    closes = cd.get("close") or []
+    for i in range(len(times) - 1, max(-1, len(times) - 8), -1):
+        d = dt.datetime.fromtimestamp(times[i], dt.timezone.utc).astimezone().date().isoformat()
+        if d == bd:
+            return closes[i]
+        if d < bd:
+            break
+    return None
+
+
 def _paper_buy(team: Dict[str, Any], cfg: Dict[str, Any], cand: Dict[str, Any],
-               fx: float, date: str, slot: float, reason_prefix: str) -> bool:
+               fx: float, date: str, slot: float, reason_prefix: str,
+               price_override: Optional[float] = None) -> bool:
     s = cand["s"]
-    price = s.get("close")
+    price = price_override or s.get("close")
     market = s.get("market") or "KR"
     if not price:
         return False
@@ -5764,7 +5783,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                          indices: List[Dict[str, Any]], fx_rate: float,
                          today: str,
                          now_kst: Optional[dt.datetime] = None) -> Dict[str, Any]:
-    """이전 상태를 이어받아 오늘 종가 기준으로 A·B·C 3팀의 매매·평가를 갱신한다.
+    """이전 상태를 이어받아 오늘 확정 종가 기준으로 A·B·C·D·E 5팀의 매매·평가를 갱신한다.
 
     same bar_date → same result(멱등)이고, 장중에 생성 중인 봉은 매매하지 않는다.
     """
@@ -5809,11 +5828,14 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
             if bd < PAPER_START or bd > PAPER_END:
                 team["last_bar"][market] = bd
                 continue
+            # 그 봉의 종가로만 체결한다(수집 시각이 마감 뒤여도 장중가로 사지 않도록).
+            px = {sl.get("code"): (_close_on(sl, bd) or price.get(sl.get("code")))
+                  for sl in stocks if (sl.get("market") or "KR") == market}
             # 익절·손절
             for pos in list(team["positions"]):
                 if (pos.get("market") or "KR") != market:
                     continue
-                p = price.get(pos.get("code"))
+                p = px.get(pos.get("code"))
                 if not p:
                     continue
                 ret = (p / pos["avg_price"] - 1) * 100
@@ -5863,7 +5885,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                         break
                     first_day = not team["day1_done"]
                     why = ("1일 차 초기 분산 매수" if first_day else "신호 매수") + " · " + str(c.get("basis") or "")
-                    if _paper_buy(team, cfg, c, fx_rate, bd, slot, why):
+                    if _paper_buy(team, cfg, c, fx_rate, bd, slot, why, px.get(c["s"].get("code"))):
                         facts.append(f"{cfg['name']} {c['s']['name']} 매수")
             team["last_bar"][market] = bd
         team["day1_done"] = team["day1_done"] or bool(team["positions"] or team["trades"])

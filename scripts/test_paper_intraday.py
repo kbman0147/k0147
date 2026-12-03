@@ -1,4 +1,4 @@
-"""모의투자(A·B·C)가 장중 1시간 수집에서 중복·과도 체결되지 않는지 확인하는 테스트.
+"""모의투자(A~E 5팀)가 장중 1시간 수집에서 중복·과도 체결되지 않는지 확인하는 테스트.
 
 실행: python3 scripts/test_paper_intraday.py
 네트워크를 쓰지 않고, data/market_data.json 의 종목·지수 스냅샷을 그대로 이용한다.
@@ -125,6 +125,17 @@ check("장중 실행도 오늘 봉을 확정으로 쓰지 않음",
 check("장중 실행은 확정된 전일 봉까지만 따라잡음",
       all(mid["teams"][k]["last_bar"].get("KR") in (None, PREV_DAY) for k in fd.PAPER_TEAMS),
       {k: mid["teams"][k]["last_bar"] for k in fd.PAPER_TEAMS})
+
+# 체결 가격은 그 봉의 종가 — 장중 수집이라도 현재가로 사지 않는다.
+shifted = shift_bars(stocks, DAY, PREV_DAY)
+by_code = {s.get("code"): s for s in shifted}
+bad_px = []
+for k in fd.PAPER_TEAMS:
+    for t in mid["teams"][k]["trades"]:
+        c0 = fd._close_on(by_code.get(t["code"]) or {}, str(t.get("date")))
+        if c0 and abs(float(t["price"]) - float(c0)) > 1e-6:
+            bad_px.append((k, t["name"], t["price"], c0))
+check("체결 가격 = 그 봉의 종가", not bad_px, bad_px)
 
 print()
 print("실패:", fails if fails else "없음")

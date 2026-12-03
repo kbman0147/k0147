@@ -773,7 +773,8 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .paper-table.wmatrix td.w4 { background: color-mix(in srgb, var(--accent) 42%, transparent); font-weight: 800; color: var(--text); }
 .paper-table.wmatrix th.num, .paper-table.wperf td.num { white-space: nowrap; }
 .paper-table.wmatrix { min-width: 460px; }
-.paper-table.wmatrix th, .paper-table.wmatrix td { text-align: center; }
+.paper-table.wmatrix th, .paper-table.wmatrix td { text-align: center; border-left: 1px solid var(--line-soft); }
+.paper-table.wmatrix th:first-child, .paper-table.wmatrix td:first-child { border-left: 0; }
 .paper-table.wmatrix td.name-cell { text-align: left; }
 
 /* 모의투자 — 기법별 성과 연관성 분석 */

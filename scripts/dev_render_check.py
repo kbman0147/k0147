@@ -148,6 +148,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-region]') attr = 'data-region';
   else if (sel === '[data-krr]') attr = 'data-krr';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
+  else if (sel === '[data-wmode]') attr = 'data-wmode';
+  else if (sel === '[data-tech]') attr = 'data-tech';
   else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '.hm-tile') attr = 'data-sector';
   if (attr) {
@@ -1621,8 +1623,12 @@ try {
   out.c10.cards = (chartH.match(/class="tech-card c10 /g) || []).length;
   out.c10.weights = weights;
   out.c10.weightSum = weights.reduce(function (a, b) { return a + b; }, 0);
-  out.c10.sumCard = chartH.indexOf('c10-sum') >= 0 && chartH.indexOf('10개 기법') >= 0;
-  out.c10.hero = chartH.indexOf('10대 기법 가중치 점수') >= 0;
+  out.c10.sumCard = chartH.indexOf('c10-sum') >= 0 && chartH.indexOf('13개 기법') >= 0;
+  out.c10.hero = chartH.indexOf('13대 기법 가중치 점수') >= 0;
+  out.c10.quick = chartH.indexOf('c10-quick') >= 0 && chartH.indexOf('MFI') >= 0
+    && chartH.indexOf('슈퍼트렌드') >= 0 && chartH.indexOf('VWAP') >= 0;
+  out.c10.overlayChips = (chartH.match(/data-tech="(vwap|supertrend)"/g) || []).length;
+  out.c10.optLine = chartH.indexOf('최적 가중치 적용 시') >= 0;
   out.c10.breakdown = chartH.indexOf('c10-breakdown') >= 0;
   out.c10.btCard = chartH.indexOf('bt-card') >= 0;
   out.c10.btBars = chartH.indexOf('신호 매매') >= 0 && chartH.indexOf('단순 보유') >= 0;
@@ -1692,11 +1698,32 @@ try {
   out.paper.tradeRows = Math.max(0, (tradeTable.match(/<tr/g) || []).length - 1);
   out.paper.basis = ph.indexOf('paper-basis') >= 0;
   out.paper.kpis = (ph.match(/class="paper-kpis"/g) || []).length;
+  out.paper.weightBadges = (ph.match(/class="pw-badge/g) || []).length;
+  out.paper.weightFocus = ph.indexOf('pw-focus') >= 0;
+  var wm = (ph.match(/<table class="paper-table wmatrix[^"]*">[\s\S]*?<\/table>/) || [''])[0];
+  out.paper.wmatrixRows = Math.max(0, (wm.match(/<tr><td class="name-cell">/g) || []).length);
+  out.paper.wmatrixCols = (wm.match(/<th[ >]/g) || []).length;
+  out.paper.wperfRows = (ph.match(/<table class="paper-table wperf">/) || []).length > 0;
+  out.paper.faRows = (ph.match(/class="fa-row"/g) || []).length;
+  out.paper.factor = ph.indexOf('13대 차트 기법별 실제 수익 연관성') >= 0;
+  out.paper.faReco = ph.indexOf('데이터 기반 추천 가중치') >= 0;
   var bTab = parseEls('[data-paperteam]', ph).filter(function (b) { return b.getAttribute('data-paperteam') === 'B'; })[0];
   if (bTab && bTab._h && bTab._h.click) bTab._h.click();
   var ph2 = (__els['#paperBody'] || {})._html || '';
   out.paper.switched = ph2.indexOf('균형형 종합 우선순위') >= 0;
-  out.paper.bad = /undefined|NaN/.test(ph2);
+  out.paper.bad = /undefined|NaN/.test(ph) || /undefined|NaN/.test(ph2);
+  // 종목 발굴 — 최적 가중치 배너·토글
+  var sTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTab && sTab._h && sTab._h.click) sTab._h.click();
+  var scH = (__els['#screenBody'] || {})._html || '';
+  out.paper.wmode = scH.indexOf('최적 가중치 적용 중') >= 0;
+  out.paper.wmodeToggle = (scH.match(/data-wmode=/g) || []).length === 1;
+  // 표준 가중치로 전환했을 때 배지가 바뀌는지
+  var wb = parseEls('[data-wmode]', scH)[0];
+  if (wb && wb._h && wb._h.click) wb._h.click();
+  var scH2 = (__els['#screenBody'] || {})._html || '';
+  out.paper.wmodeStd = scH2.indexOf('표준 가중치 적용 중') >= 0;
+  if (wb && wb._h && wb._h.click) wb._h.click();
 } catch (e) { out.errors.push('paper: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 🧭 수급 탭: 주체별(외국인·기관·개인) 현물·선물 조합 해석 ----
@@ -2865,7 +2892,7 @@ fetch = function(){ return {
         ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
             and "기업분석" in res["html"]["#screenBody"]),
         ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
-        ("차트 탭 시그널", "10대 기법 가중치 종합" in res["afterTabs"]["chart"]),
+        ("차트 탭 시그널", "13대 기법 가중치 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),
         ("차트 판단 기준 접힘", "판단 기준·시세 출처" in res["afterTabs"]["chart"]),
         ("면책 문구", len(res["html"]["#disclaimer"]) > 20),
@@ -2975,7 +3002,7 @@ fetch = function(){ return {
     if field_miss:
         print("  !! 미국 종목 필드 누락:", field_miss)
     checks += [
-        ("차트 분석 10대 기법 카드", res["afterTabs"]["chart"].count('class="tech-card ') == 10),
+        ("차트 분석 13대 기법 카드", res["afterTabs"]["chart"].count('class="tech-card ') == 13),
         ("매매 타이밍 조언 카드", "advice-card" in res["afterTabs"]["chart"]),
         ("유동성 국채금리", "주요국 국채금리" in res["html"]["#liquidityBody"]),
         ("유동성 금리차 해석", "금리차 해석" in res["html"]["#liquidityBody"]),
@@ -3162,11 +3189,14 @@ fetch = function(){ return {
     m_events = (mdata.get("market_events") or {}).get("items") or []
     paper_md = mdata.get("paper_trading") or {}
     checks += [
-        ("10대 기법 카드 10장", c10.get("cards") == 10),
+        ("13대 기법 카드 13장", c10.get("cards") == 13),
         ("가중치 합 100%", c10.get("weightSum") == 100),
-        ("가중치 순서(18·14·13·12·10·10·8·5·5·5)",
-         c10.get("weights") == [18, 14, 13, 12, 10, 10, 8, 5, 5, 5]),
+        ("가중치 순서(14·11·11·10·10·9·8·8·7·5·3·2·2)",
+         c10.get("weights") == [14, 11, 11, 10, 10, 9, 8, 8, 7, 5, 3, 2, 2]),
         ("가중치 종합 점수 카드", bool(c10.get("sumCard"))),
+        ("VWAP·MFI·슈퍼트렌드 요약", bool(c10.get("quick"))),
+        ("VWAP·슈퍼트렌드 차트표시 버튼", (c10.get("overlayChips") or 0) >= 2),
+        ("13대 기법 카드의 최적 가중치 점수", bool(c10.get("optLine"))),
         ("5초 결론 카드 가중치 점수", bool(c10.get("hero"))),
         ("기법 기여도 표", bool(c10.get("breakdown"))),
         ("1년 신호 백테스트 카드", bool(c10.get("btCard")) and bool(c10.get("btBars"))),
@@ -3187,16 +3217,34 @@ fetch = function(){ return {
         ("부족 영역 추천·차트 바로가기",
          (strat.get("picks") or 0) >= 1 and bool(strat.get("chartBtn"))),
         ("성향 전환 반영(공격 성장형)", bool(strat.get("switched")) and strat.get("stored") == "growth"),
-        ("모의투자 탭·리더보드 3팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
-            and paper.get("leaderRows") == 3 and bool(paper.get("leaderHasRank"))),
+        ("모의투자 탭·리더보드 5팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
+            and paper.get("leaderRows") == 5 and bool(paper.get("leaderHasRank"))),
         ("모의투자 기간 배너", bool(paper.get("banner"))),
-        ("모의투자 팀 탭 3개", paper.get("teams") == 3),
+        ("모의투자 팀 탭 5개", paper.get("teams") == 5),
         ("모의투자 보유 포지션 3종목 이상", (paper.get("posRows") or 0) >= 3),
         ("모의투자 체결 일지", (paper.get("tradeRows") or 0) >= 3),
         ("모의투자 팀 전환", bool(paper.get("switched"))),
+        ("팀별 적용 가중치 TOP3 배지", (paper.get("weightBadges") or 0) >= 3
+            and paper.get("weightFocus") is True),
+        ("13대 기법 가중치 분포표(13행 × 7열)", (paper.get("wmatrixRows") or 0) == 13
+            and (paper.get("wmatrixCols") or 0) == 7 and bool(paper.get("wperfRows"))),
+        ("기법별 성과 연관성 13행 분석", (paper.get("faRows") or 0) == 13
+            and bool(paper.get("factor")) and bool(paper.get("faReco"))),
         ("모의투자 undefined/NaN 없음", not paper.get("bad")),
-        ("모의투자 원금 1억·3팀 저장", paper_md.get("initial_capital") == 100000000
-            and len(paper_md.get("teams") or {}) == 3),
+        ("모의투자 원금 1억·5팀 저장", paper_md.get("initial_capital") == 100000000
+            and len(paper_md.get("teams") or {}) == 5),
+        ("팀별 chart_weights 합계 100 · 13기법", all(
+            sum((t.get("chart_weights") or {}).values()) == 100
+            and len(t.get("chart_weights") or {}) == 13
+            for t in (paper_md.get("teams") or {}).values())),
+        ("factor_analysis 13기법 · 추천가중치 합100",
+         len(((paper_md.get("factor_analysis") or {}).get("items") or [])) == 13
+            and sum((((paper_md.get("factor_analysis") or {}).get("recommended_weights")) or {}).values()) == 100
+            and ((paper_md.get("factor_analysis") or {}).get("samples") or 0) >= 500),
+        ("종목 발굴 최적 가중치 배너·토글", bool(paper.get("wmode")) and bool(paper.get("wmodeToggle"))
+            and bool(paper.get("wmodeStd"))),
+        ("보유종목 최적 가중치 카드", "pf-opt" in open(f"{ROOT}/app.js", encoding="utf-8").read()
+            and "최적 가중치 차트 점수" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
     ]
 
@@ -3663,7 +3711,7 @@ fetch = function(){ return {
         ok = False
         print("  !! 셀렉트 변경 반영 안 됨")
 
-    print("\n== 10대 기법·백테스트·캘린더·성향 전략·모의투자 ==")
+    print("\n== 13대 기법·백테스트·캘린더·성향 전략·모의투자 ==")
     for k in ("c10", "cal", "strat", "paper"):
         v = dict(res.get(k) or {})
         if k == "c10":

@@ -753,6 +753,84 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .paper-side.buy { color: var(--buy); background: color-mix(in srgb, var(--buy) 14%, transparent); }
 .paper-side.sell { color: var(--sell); background: color-mix(in srgb, var(--sell) 14%, transparent); }
 
+/* 모의투자 — 팀별 적용 가중치 배지 */
+.paper-weights { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 2px; }
+.pw-h { font-size: 11px; font-weight: 700; color: var(--text-faint); }
+.pw-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--text-dim); white-space: nowrap;
+  background: color-mix(in srgb, var(--card) 70%, transparent); }
+.pw-badge b { font-variant-numeric: tabular-nums; color: var(--text); }
+.pw-badge.p1 { border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.pw-badge.p2 { border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pw-focus { font-size: 11px; color: var(--text-faint); }
+
+/* 모의투자 — 13대 기법 가중치 분포표 */
+.paper-table.wmatrix td.w0 { color: var(--text-faint); }
+.paper-table.wmatrix td.w1 { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.paper-table.wmatrix td.w2 { background: color-mix(in srgb, var(--accent) 17%, transparent); font-weight: 700; }
+.paper-table.wmatrix td.w3 { background: color-mix(in srgb, var(--accent) 28%, transparent); font-weight: 800; }
+.paper-table.wmatrix td.w4 { background: color-mix(in srgb, var(--accent) 42%, transparent); font-weight: 800; color: var(--text); }
+.paper-table.wmatrix th.num, .paper-table.wperf td.num { white-space: nowrap; }
+.paper-table.wmatrix { min-width: 460px; }
+.paper-table.wmatrix th, .paper-table.wmatrix td { text-align: center; }
+.paper-table.wmatrix td.name-cell { text-align: left; }
+
+/* 모의투자 — 기법별 성과 연관성 분석 */
+.fa-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.fa-kpis > div { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; background: var(--bg-soft); }
+.fa-kpis span { display: block; font-size: 11px; color: var(--text-faint); font-weight: 700; }
+.fa-kpis b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.fa-kpis em { display: block; font-style: normal; font-size: 10.5px; color: var(--text-faint); }
+.fa-bars { display: flex; flex-direction: column; gap: 5px; margin: 6px 0 10px; }
+.fa-row { display: grid; grid-template-columns: 118px 1fr 62px 168px 150px; align-items: center; gap: 8px;
+  font-size: 11.5px; padding: 3px 0; border-bottom: 1px solid var(--line-soft); }
+.fa-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fa-track { display: block; height: 8px; border-radius: 4px; background: var(--bg-soft); overflow: hidden; }
+.fa-track i { display: block; height: 100%; border-radius: 4px; }
+.fa-track i.up { background: var(--up); }
+.fa-track i.down { background: var(--down); }
+.fa-val { text-align: right; font-variant-numeric: tabular-nums; }
+.fa-meta, .fa-w { font-size: 11px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fa-w b { color: var(--text); }
+.fa-w em { font-style: normal; }
+.fa-reco { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 11px; border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent); font-size: 12px; }
+.fa-reco span { font-variant-numeric: tabular-nums; }
+.fa-reco em { font-style: normal; font-size: 11px; color: var(--text-faint); }
+.fa-sum { margin: 8px 0 0; }
+
+/* 최적 가중치 배너 — 종목 발굴 */
+.wmode-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 6px;
+  padding: 8px 11px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line); background: var(--bg-soft); }
+.wmode-bar.on { border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.wmode-badge { font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.wmode-top { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; }
+.wmode-top b { font-variant-numeric: tabular-nums; }
+.wmode-bar .hint { flex: 1 1 220px; }
+
+/* 차트 탭 — VWAP·MFI·슈퍼트렌드 요약 */
+.c10-quick { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.cq-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; }
+.cq-row span { color: var(--text-faint); font-weight: 700; white-space: nowrap; }
+.cq-row b { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.cq-row b.buy { color: var(--up); }
+.cq-row b.sell { color: var(--down); }
+.cq-row b em { font-style: normal; color: var(--text-faint); font-weight: 400; }
+.cq-opt { border-top: 1px dashed var(--line); padding-top: 5px; }
+.c10-opt { display: block; margin-top: 4px; font-size: 11.5px; color: var(--text-dim); }
+.c10-opt b { color: var(--text); }
+
+/* 보유종목 — 최적 가중치 점수 */
+.pf-opt { margin: 4px 0 6px; font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+  display: inline-block; border: 1px solid var(--line); background: var(--bg-soft); }
+.pf-opt.buy { color: var(--up); border-color: color-mix(in srgb, var(--up) 35%, transparent); }
+.pf-opt.sell { color: var(--down); border-color: color-mix(in srgb, var(--down) 35%, transparent); }
+.pf-opt em { font-style: normal; font-weight: 400; color: var(--text-faint); }
+
 /* 탭이 10개 — 좁은 화면에서는 줄바꿈 대신 가로 1줄 스와이프 바로 둔다.
    세로 공간은 한 줄만 차지하고, 활성 탭은 app.js 가 가운데로 스크롤한다. */
 @media (max-width: 1199px) {
@@ -785,6 +863,15 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
   .strat-row .gap { grid-column: 3; justify-self: end; }
   .bt-row { grid-template-columns: 64px 1fr 76px; }
   .paper-team-kpi { text-align: left; }
+  /* 기법별 성과 연관성 — 좁은 화면에서는 두 줄로 접어 가로를 지킨다 */
+  .fa-row { grid-template-columns: 1fr 56px; row-gap: 2px; }
+  .fa-name { grid-column: 1; }
+  .fa-val { grid-column: 2; }
+  .fa-track { grid-column: 1 / -1; }
+  .fa-meta { grid-column: 1; white-space: normal; }
+  .fa-w { grid-column: 2; text-align: right; }
+  .wmode-top { white-space: normal; }
+  .fa-kpis { grid-template-columns: 1fr 1fr; }
 }
 
 @media print {

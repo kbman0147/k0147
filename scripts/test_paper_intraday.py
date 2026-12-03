@@ -117,8 +117,13 @@ mid = fd.update_paper_trading(copy.deepcopy(empty), shift_bars(stocks, DAY, PREV
 today_trades = [t for k in fd.PAPER_TEAMS for t in mid["teams"][k]["trades"]
                 if str(t.get("date")) >= DAY]
 check("장중(11:00) 수집은 오늘 날짜로 체결하지 않음", not today_trades, today_trades)
-check("장중 실행은 last_bar KR 을 앞당기지 않음",
-      all(not mid["teams"][k]["last_bar"].get("KR") for k in fd.PAPER_TEAMS),
+# 새 팀을 11:00 에 처음 돌리면, 장중 봉(오늘) 대신 그 앞의 확정 봉(전일)까지 따라잡아 체결한다.
+# (장중 봉으로 체결하지 않는다는 원칙은 그대로 — 오늘 날짜로는 기록되지 않는다.)
+check("장중 실행도 오늘 봉을 확정으로 쓰지 않음",
+      all(mid["teams"][k]["last_bar"].get("KR") != DAY for k in fd.PAPER_TEAMS),
+      {k: mid["teams"][k]["last_bar"] for k in fd.PAPER_TEAMS})
+check("장중 실행은 확정된 전일 봉까지만 따라잡음",
+      all(mid["teams"][k]["last_bar"].get("KR") in (None, PREV_DAY) for k in fd.PAPER_TEAMS),
       {k: mid["teams"][k]["last_bar"] for k in fd.PAPER_TEAMS})
 
 print()

@@ -15,7 +15,9 @@
     chartEls: [],
     syncing: false,
     region: 'ALL',           // 지수 카드 지역 필터
-    tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false, sr: true, fib: true, stoch: true },
+    tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false, sr: true, fib: true, stoch: true,
+            vwap: false, supertrend: false },
+    c10mode: 'opt',          // 차트 점수 기준(opt 최적 가중치 / std 표준 가중치) — 종목 발굴·보유종목 공통
     period: '6M',            // 차트 기간 3M / 6M / 1Y
     company: null,           // 상세 리포트 객체
     companyBasic: null,      // 상세 미수록 종목의 기본정보(krx_list)
@@ -243,8 +245,8 @@
   var TECH_ORDER = ['ma', 'bb', 'macd', 'rsi', 'ichimoku'];
   var TECH_LABEL = { ma: '이동평균선', bb: '볼린저 밴드', macd: 'MACD', rsi: 'RSI', ichimoku: '일목균형표' };
   var BIAS_LABEL = { buy: '매수 우위', sell: '매도 우위', neutral: '중립' };
-  var OVERLAY_ORDER = ['sr', 'fib'];
-  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치' };
+  var OVERLAY_ORDER = ['sr', 'fib', 'vwap', 'supertrend'];
+  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치', vwap: 'VWAP(20·60)', supertrend: '슈퍼트렌드' };
   var PERIODS = [{ key: '3M', bars: 63, label: '3개월' }, { key: '6M', bars: 126, label: '6개월' },
                  { key: '1Y', bars: 250, label: '1년' }];
 
@@ -1637,7 +1639,8 @@
       for (var c0 = 0; c0 < TABLE_CARD_CLASSES.length; c0++) {
         if (t.classList && t.classList.contains(TABLE_CARD_CLASSES[c0])) isCard = true;
       }
-      if (isCard && t.classList && !t.classList.contains('m-cards')) t.classList.add('m-cards');
+      if (isCard && t.classList && !t.classList.contains('m-cards')
+          && !t.classList.contains('no-mcards')) t.classList.add('m-cards');
       for (var b = 0; b < t.tBodies.length; b++) {
         var rows = t.tBodies[b].rows;
         for (var r = 0; r < rows.length; r++) {
@@ -4381,8 +4384,35 @@
     return isFinite(n) ? n : null;
   }
 
-  // 종목의 10대 기법 가중치 점수(수집 단계 계산값 우선, 없으면 일봉에서 직접 계산)
+  // 종목의 13대 기법 가중치 점수(수집 단계 계산값 우선, 없으면 일봉에서 직접 계산)
+  // · 기본은 데이터 기반 '최적 가중치' 점수이고, 표준 가중치로 전환해 볼 수 있다(STATE.c10mode).
+  function optWeights() {
+    var d = STATE.data || {};
+    var pt = d.paper_trading || {};
+    var fa = pt.factor_analysis || d.factor_analysis || null;
+    return (fa && fa.recommended_weights) || null;
+  }
+  function weightModeIsOpt() { return STATE.c10mode !== 'std' && !!optWeights(); }
+  function optScoreOf(s) {
+    if (!s) return null;
+    if (s.chart10_opt && typeof s.chart10_opt.score === 'number') return s.chart10_opt.score;
+    var w = optWeights();
+    if (!w) return null;
+    var c10 = (s.chart10 && s.chart10.items && s.chart10.items.length) ? s.chart10
+      : ((s.candles && (s.candles.close || []).length >= 30) ? chart10Latest(s.candles) : null);
+    if (!c10 || !c10.items || !c10.items.length) return null;
+    var tot = 0, ws = 0;
+    c10.items.forEach(function (it) {
+      var ww = (w[it.key] === undefined) ? 0 : w[it.key];
+      tot += it.score * ww; ws += ww;
+    });
+    return ws ? tot / ws : null;
+  }
   function chart10ScoreOf(s) {
+    if (weightModeIsOpt()) {
+      var o = optScoreOf(s);
+      if (o !== null && o !== undefined) return o;
+    }
     if (s && s.chart10 && typeof s.chart10.score === 'number') return s.chart10.score;
     if (s && s.candles && (s.candles.close || []).length >= 30) {
       var w = chart10Latest(s.candles);
@@ -4581,14 +4611,37 @@
   }
 
   // 선정 핵심 이유 — 점수에 가장 크게 기여한 축에서 쉬운 말로 1~2가지를 고른다.
+  // 🎯 최적 가중치 배너(종목 발굴) — 기본값은 데이터 기반 최적 가중치, 표준 가중치와 바로 비교할 수 있다.
+  function weightModeBarHtml() {
+    var w = optWeights();
+    if (!w) return '';
+    var on = weightModeIsOpt();
+    var pt = (STATE.data && STATE.data.paper_trading) || {};
+    var fa = pt.factor_analysis || (STATE.data && STATE.data.factor_analysis) || {};
+    var top = C10.slice().sort(function (a, b) {
+      return ((w[b.key] || 0) - (w[a.key] || 0)) || (a.w - b.w);
+    }).slice(0, 3);
+    return '<div class="wmode-bar' + (on ? ' on' : '') + '">' +
+      '<span class="wmode-badge">' + (on ? '🎯 최적 가중치 적용 중' : '📐 표준 가중치 적용 중') + '</span>' +
+      '<span class="wmode-top">' + top.map(function (t) {
+        return t.name + ' <b>' + (w[t.key] || 0) + '%</b>';
+      }).join(' · ') + '</span>' +
+      '<span class="hint">' + (fa.samples ? '향후 10일 수익 연관성 ' + fmt(fa.samples, 0) + '구간에서 뽑은 가중치 · ' : '') +
+        '모의투자 우승 가중치가 확정되기 전까지 데이터 갱신마다 함께 고도화됩니다.</span>' +
+      '<button class="chip' + (on ? ' on' : '') + '" data-wmode="' + (on ? 'std' : 'opt') + '">' +
+        (on ? '표준 가중치로 보기' : '🎯 최적 가중치로 보기') + '</button></div>';
+  }
+
+  // 선정 핵심 이유 — 점수에 가장 크게 기여한 축에서 쉬운 말로 1~2가지를 고른다.
   function priorityReason(s, pr) {
     var c = pr.pillar.chart, tg = pr.pillar.target, sp = pr.pillar.supply, fd = pr.pillar.funda;
     var sg = pr.pillar.strat;
     var cand = [];
     if (c && c.c10 !== null && c.c10 !== undefined && c.c10 >= 55) {
-      cand.push({ w: PRIORITY_W.chart * c.score, t: '10대 차트 점수 ' + fmt(c.c10, 0) + '점' });
+      cand.push({ w: PRIORITY_W.chart * c.score,
+        t: (weightModeIsOpt() ? '최적 가중치 차트 점수 ' : '13대 차트 점수 ') + fmt(c.c10, 0) + '점' });
     } else if (c && c.buy > c.sell) {
-      cand.push({ w: PRIORITY_W.chart * c.score, t: '차트 매수 신호 ' + c.buy + '개(10개 중)' });
+      cand.push({ w: PRIORITY_W.chart * c.score, t: '차트 매수 신호 ' + c.buy + '개(13개 중)' });
     }
     if (tg && tg.upside !== null && tg.upside >= 15) cand.push({ w: PRIORITY_W.target * tg.score, t: '목표가까지 ' + (tg.upside > 0 ? '+' : '') + Math.round(tg.upside) + '% 여력' });
     if (sp && sp.both) cand.push({ w: PRIORITY_W.supply * sp.score, t: '외국인·기관 동반 순매수' });
@@ -4912,6 +4965,7 @@
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
       '</div>' +
       stratTrendHtml() +
+      weightModeBarHtml() +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
       '<div class="chip-groups">' +
@@ -4952,6 +5006,12 @@
     var fbox = $('.scr-filter-box', box);
     if (fbox) fbox.addEventListener('toggle', function () { STATE.scrFilterOpen = fbox.open; });
 
+    $$('[data-wmode]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.c10mode = b.getAttribute('data-wmode') === 'std' ? 'std' : 'opt';
+        renderScreener();
+      });
+    });
     $$('[data-asset]', box).forEach(function (b) {
       b.addEventListener('click', function () { STATE.asset = b.getAttribute('data-asset'); renderScreener(); });
     });
@@ -5185,7 +5245,7 @@
       '<small>최대 ' + fmt(v.max_vol_ratio, 1) + '배</small></td>' +
       '<td class="rise-day">' + (v.surge_date || '—') +
       '<small class="' + cls(v.surge_day_change_pct) + '">당일 ' + pct(v.surge_day_change_pct) + '</small></td>' +
-      '<td class="num rise-score-cell" title="10대 기법 가중치 종합 점수">' +
+      '<td class="num rise-score-cell" title="13대 기법 가중치 종합 점수">' +
       (score === null ? '—' : fmt(score, 1) + '점') + ' ' + triPill(kind, null, 'sm') + '</td>' +
       '<td class="scr-act"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
       '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></td>' +
@@ -5635,8 +5695,8 @@
   }
 
   /* ---- ① 5초 결론 카드 ---- */
-  var C10_CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
-  var C10_TOGGLE = ['ma', 'bb', 'macd', 'rsi', 'ichimoku', 'stoch', 'fib'];
+  var C10_CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩', '⑪', '⑫', '⑬'];
+  var C10_TOGGLE = ['ma', 'bb', 'macd', 'rsi', 'ichimoku', 'stoch', 'fib', 'vwap', 'supertrend'];
 
   /* 10대 기법 가중치 점수 → 5초 결론 카드의 세 줄(지금·최근·그래서) */
   function c10HeroLines(c10, p) {
@@ -5658,7 +5718,7 @@
     } else if (neg.length) {
       why = neg.slice(0, 3).map(function (x) { return x.t; }).join(' · ') + ' 등 대부분의 기법이 매도 쪽이에요.';
     } else {
-      why = '10개 기법이 매수·매도 어느 쪽으로도 크게 기울지 않았어요.';
+      why = '13개 기법이 매수·매도 어느 쪽으로도 크게 기울지 않았어요.';
     }
     var lines = [{ k: '지금', v: why }];
     var recent = recentSignalText(p);
@@ -5700,7 +5760,7 @@
 
     var details = '<details class="vh-more"><summary>점수와 판단 근거 자세히 보기</summary>' +
       '<div class="vh-nums">' +
-      '<span>10대 기법 가중치 <b>' + fmt(c10.score, 1) + '</b> / 100</span>' +
+      '<span>13대 기법 가중치 <b>' + fmt(c10.score, 1) + '</b> / 100</span>' +
       (p ? '<span>4축 종합 <b>' + signed(p.score, 1) + '</b> / 100</span>' : '') +
       (p && p.verdict ? '<span>4축 판정 <b>' + p.verdict + '</b></span>' : '') +
       (typeof a.score === 'number' ? '<span>5기법 합산 <b>' + signed(a.score, 0) + '</b> / 10</span>' : '') +
@@ -5721,7 +5781,7 @@
       '<div class="vh-verdict">' + TRI[kind] + '</div>' +
       '<div class="vh-sub">' + TRI_HEAD[kind] + (sub ? ' · <em>' + sub + '</em>' : '') + '</div>' +
       '<div class="vh-score"><b>' + fmt(c10.score, 1) + '</b><span>점 / 100</span>' +
-      '<em>10대 기법 가중치 점수 · ' + c10.verdict + '</em></div>' +
+      '<em>13대 기법 가중치 점수 · ' + c10.verdict + '</em></div>' +
       '</div>' +
       '<div class="vh-right">' + triBoardHtml((c10.score - 50) * 2, kind) + '</div>' +
       '</div>' +
@@ -5839,14 +5899,19 @@
         '</div>';
     }).join('');
     var counts = c10.counts || {};
+    var optS = optScoreOf({ chart10: c10 });
+    var optLine = (optS === null || optS === undefined) ? ''
+      : '<span class="c10-opt">🎯 최적 가중치 적용 시 <b>' + fmt(optS, 1) + '점</b> (' +
+        (optS >= C10_BUY ? '매수 우위' : (optS <= C10_SELL ? '매도 우위' : '중립')) +
+        ') — 종목 발굴·보유종목 진단 기본 기준</span>';
     return '<div class="card" style="margin-bottom:12px">' +
-      '<div class="block-title">④ 차트 분석 10대 기법 · 가중치 점수 <span class="hint" style="font-weight:400">' +
+      '<div class="block-title">④ 차트 분석 13대 기법 · 가중치 점수 <span class="hint" style="font-weight:400">' +
       '기법별 0~100점에 가중치(합 100%)를 곱해 100점 만점으로 합산합니다. 카드를 누르면 그 지표를 차트에 켜고 끕니다.</span></div>' +
       '<div class="c10-sum">' +
       '<div class="c10-sum-num ' + c10.kind + '">' + fmt(c10.score, 1) + '<i>점</i></div>' +
       '<div class="c10-sum-txt"><b>' + c10.verdict + '</b>' +
       '<span>매수 ' + (counts.buy || 0) + ' · 중립 ' + (counts.neutral || 0) + ' · 매도 ' + (counts.sell || 0) +
-      ' (10개 기법) · ' + C10_BUY + '점 이상 매수, ' + C10_SELL + '점 이하 청산</span></div>' +
+      ' (13개 기법) · ' + C10_BUY + '점 이상 매수, ' + C10_SELL + '점 이하 청산</span>' + optLine + '</div>' +
       '</div>' +
       '<div class="tech-guide">' + cards + '</div></div>';
   }
@@ -5874,7 +5939,7 @@
       (bt.open.inDate ? kstDate(bt.open.inDate) + ' 진입, ' : '') + '평가 ' + pct(bt.open.ret, 1) + '</div>' : '';
     return '<div class="card bt-card">' +
       '<div class="block-title">⑤ 🧪 지난 1년 신호 백테스트 <span class="hint" style="font-weight:400">' +
-      '10대 기법 점수 ' + C10_BUY + '점 이상 매수 · ' + C10_SELL + '점 이하 또는 -7% 손절 시 청산</span></div>' +
+      '13대 기법 점수 ' + C10_BUY + '점 이상 매수 · ' + C10_SELL + '점 이하 또는 -7% 손절 시 청산</span></div>' +
       '<div class="bt-bars">' +
       bar('신호 매매', bt.signalRet, 'signal') +
       bar('단순 보유', bt.holdRet, 'hold') +
@@ -5889,7 +5954,7 @@
       (trades ? '<div class="bt-recent"><span class="bt-recent-h">최근 매매</span><ul>' + trades + '</ul></div>' : '') +
       openNote +
       foldNote('백테스트 계산 기준',
-        '최근 1년 일봉(최대 250봉, 지표 계산을 위해 앞 60봉은 관찰 구간)에서 10대 기법 가중치 점수를 매일 계산해, ' +
+        '최근 1년 일봉(최대 250봉, 지표 계산을 위해 앞 60봉은 관찰 구간)에서 13대 기법 가중치 점수를 매일 계산해, ' +
         C10_BUY + '점 이상이면 종가로 매수하고 ' + C10_SELL + '점 이하이거나 진입가 대비 -7%가 되면 종가로 청산한 결과입니다. ' +
         '한 번에 한 종목만 보유하고 수수료·세금·슬리피지는 반영하지 않은 참고용 시뮬레이션이며, 과거 결과가 앞으로의 수익을 보장하지 않습니다.') +
       '</div>';
@@ -6115,6 +6180,9 @@
 
     var p100 = o.precision || null;
     var c10 = chart10For(o);
+    var c10map = {};
+    ((c10 && c10.items) || []).forEach(function (it) { c10map[it.key] = it; });
+    var optS = optScoreOf(o);
     var kind3 = c10 ? c10.kind : triOfGrade((p100 && p100.grade) || sig.grade || 3);
     var score100 = c10 ? (c10.score - 50) * 2
       : ((p100 && typeof p100.score === 'number') ? p100.score
@@ -6159,7 +6227,7 @@
           stochPane +
         '</div>' +
         '<div class="signal-card">' +
-          '<div class="signal-head"><div><div class="hint">' + (c10 ? '10대 기법 가중치 종합' : '기술적 지표 종합') + '</div>' +
+          '<div class="signal-head"><div><div class="hint">' + (c10 ? '13대 기법 가중치 종합' : '기술적 지표 종합') + '</div>' +
           '<div class="signal-label">' + (isIndex ? fmt(o.close, 2) : fmtPrice(o.close, cur.currency)) +
           ' <em class="chg ' + cls(o.change_pct) + '">' + pct(o.change_pct) + '</em></div></div>' +
           triPill(kind3, null, 'lg') + '</div>' +
@@ -6169,12 +6237,22 @@
             return '<div class="level"><span>' + l[0] + '</span><b>' +
               (isIndex ? fmt(l[1], 2) : fmtPrice(l[1], cur.currency)) + '</b></div>';
           }).join('') + '</div>' +
-          '<details class="sig-detail"><summary>이렇게 판단했어요 (10가지 기법 · 가중치)</summary>' +
+          '<details class="sig-detail"><summary>이렇게 판단했어요 (13가지 기법 · 가중치)</summary>' +
           '<ul class="reason-list">' + reasonItems + '</ul></details>' +
           '<div class="badges" style="margin-top:12px">' +
           '<span class="badge">' + (o.trend || '—') + '</span><span class="badge">' + (o.ma_alignment || '—') + '</span>' +
           '<span class="badge">RSI ' + fmt(o.rsi14, 1) + '</span>' +
           '<span class="badge">거래량 ' + fmt(o.volume_ratio, 2) + '배</span></div>' +
+          '<div class="c10-quick">' + ['vwap', 'mfi', 'supertrend'].map(function (kk) {
+            var it = c10map[kk];
+            if (!it) return '';
+            return '<div class="cq-row"><span>' + it.name + '</span><b class="' + it.bias + '">' + it.value + '</b></div>';
+          }).join('') +
+          (optS !== null && optS !== undefined
+            ? '<div class="cq-row cq-opt"><span>🎯 최적 가중치 점수</span><b class="' + (optS >= 62 ? 'buy' : (optS <= 42 ? 'sell' : 'neutral')) + '">' +
+              fmt(optS, 1) + '점 · ' + (optS >= 62 ? '매수 우위' : (optS <= 42 ? '매도 우위' : '중립')) +
+              ' <em>(표준 ' + fmt(c10 ? c10.score : null, 1) + '점)</em></b></div>' : '') +
+          '</div>' +
           '<div style="margin-top:14px">' + fundamentals + '</div>' +
         '</div>' +
       '</div>' +
@@ -6183,8 +6261,8 @@
       axisCardsHtml(o.precision) +
       precisionIndicatorsHtml(o.precision, cur.currency, isIndex) +
       foldNote('판단 기준·시세 출처',
-        '매수·매도 판단은 이동평균선(18%)·일목균형표(14%)·MACD(13%)·OBV(12%)·ADX(10%)·RSI(10%)·스토캐스틱(8%)·' +
-        '볼린저밴드(5%)·CCI(5%)·피보나치(5%) 10대 기법을 각각 0~100점으로 점수화하고 가중치를 곱해 100점 만점으로 합산한 참고 시그널입니다. ' +
+        '매수·매도 판단은 이동평균선(14%)·일목균형표(11%)·슈퍼트렌드(11%)·MACD(10%)·VWAP(10%)·OBV(9%)·' +
+        'MFI(8%)·ADX(8%)·RSI(7%)·스토캐스틱(5%)·볼린저밴드(3%)·CCI(2%)·피보나치(2%) 13대 기법을 각각 0~100점으로 점수화하고 가중치를 곱해 100점 만점으로 합산한 참고 시그널입니다. ' +
         '추세·모멘텀·변동성·수급 4축 점수는 보조로 함께 봅니다. ' +
         '지지·저항과 목표·손절 가격대는 일봉 실데이터(이동평균·볼린저밴드·일목균형표·스윙 고저점·피보나치·피봇·ATR)로 계산한 참고 수치입니다.<br>' +
         '시세: ' + (cur.kind === 'stock' && o.asset_type === 'ETF' && o.market === 'KR'
@@ -6310,16 +6388,19 @@
      · 62점 이상 매수 신호, 42점 이하 청산 신호(신호 백테스트도 같은 규칙)
      ================================================================ */
   var C10 = [
-    { key: 'ma', name: '이동평균선', w: 18, sub: 'MA 5·20·60·200' },
-    { key: 'ichimoku', name: '일목균형표', w: 14, sub: '전환 9 · 기준 26 · 구름 52' },
-    { key: 'macd', name: 'MACD', w: 13, sub: '12·26·9' },
-    { key: 'obv', name: 'OBV 거래량 누적', w: 12, sub: '종가 방향 × 거래량 누적' },
-    { key: 'adx', name: 'ADX 추세강도+DI', w: 10, sub: '14 · +DI / -DI' },
-    { key: 'rsi', name: 'RSI', w: 10, sub: '14일' },
-    { key: 'stoch', name: '스토캐스틱 %K/%D', w: 8, sub: '14 · 3 · 3' },
-    { key: 'boll', name: '볼린저 밴드', w: 5, sub: '20일 · ±2σ' },
-    { key: 'cci', name: 'CCI', w: 5, sub: '20일' },
-    { key: 'fib', name: '피보나치 되돌림', w: 5, sub: '최근 120봉 스윙' }
+    { key: 'ma', name: '이동평균선', w: 14, sub: 'MA 5·20·60·200' },
+    { key: 'ichimoku', name: '일목균형표', w: 11, sub: '전환 9 · 기준 26 · 구름 52' },
+    { key: 'supertrend', name: '슈퍼트렌드', w: 11, sub: 'ATR 10 · 배수 3.0' },
+    { key: 'macd', name: 'MACD', w: 10, sub: '12·26·9' },
+    { key: 'vwap', name: 'VWAP(20·60일)', w: 10, sub: '거래량 가중 평균가' },
+    { key: 'obv', name: 'OBV 거래량 누적', w: 9, sub: '종가 방향 × 거래량 누적' },
+    { key: 'mfi', name: 'MFI 자금흐름', w: 8, sub: '14일' },
+    { key: 'adx', name: 'ADX 추세강도+DI', w: 8, sub: '14 · +DI / -DI' },
+    { key: 'rsi', name: 'RSI', w: 7, sub: '14일' },
+    { key: 'stoch', name: '스토캐스틱 %K/%D', w: 5, sub: '14 · 3 · 3' },
+    { key: 'boll', name: '볼린저 밴드', w: 3, sub: '20일 · ±2σ' },
+    { key: 'cci', name: 'CCI', w: 2, sub: '20일' },
+    { key: 'fib', name: '피보나치 되돌림', w: 2, sub: '최근 120봉 스윙' }
   ];
   var C10_BUY = 62, C10_SELL = 42;
   var C10_MAP = {};
@@ -6437,6 +6518,78 @@
     return { tenkan: tenkan, kijun: kijun, spanA: spanA, spanB: spanB };
   }
 
+  function atrWilderCalc(highs, lows, closes, n) {
+    n = n || 10;
+    var size = closes.length, out = new Array(size).fill(null);
+    if (size < n) return out;
+    var tr = new Array(size).fill(0);
+    tr[0] = highs[0] - lows[0];
+    for (var i = 1; i < size; i++) {
+      tr[i] = Math.max(highs[i] - lows[i], Math.abs(highs[i] - closes[i - 1]), Math.abs(lows[i] - closes[i - 1]));
+    }
+    var s = 0;
+    for (i = 0; i < n; i++) s += tr[i];
+    out[n - 1] = s / n;
+    for (i = n; i < size; i++) out[i] = (out[i - 1] * (n - 1) + tr[i]) / n;
+    return out;
+  }
+
+  function vwapCalc(highs, lows, closes, vols, n) {
+    var size = closes.length, out = new Array(size).fill(null), tp = [];
+    var i, pv = 0, vv = 0;
+    for (i = 0; i < size; i++) tp.push((highs[i] + lows[i] + closes[i]) / 3);
+    for (i = 0; i < size; i++) {
+      var v = vols[i] || 0;
+      pv += tp[i] * v; vv += v;
+      if (i >= n) { var v0 = vols[i - n] || 0; pv -= tp[i - n] * v0; vv -= v0; }
+      if (i >= n - 1 && vv > 0) out[i] = pv / vv;
+    }
+    return out;
+  }
+
+  function mfiCalc(highs, lows, closes, vols, n) {
+    n = n || 14;
+    var size = closes.length, out = new Array(size).fill(null), tp = [], pos = new Array(size).fill(0), neg = new Array(size).fill(0);
+    var i, j;
+    for (i = 0; i < size; i++) tp.push((highs[i] + lows[i] + closes[i]) / 3);
+    for (i = 1; i < size; i++) {
+      var flow = tp[i] * (vols[i] || 0);
+      if (tp[i] > tp[i - 1]) pos[i] = flow;
+      else if (tp[i] < tp[i - 1]) neg[i] = flow;
+    }
+    for (i = n; i < size; i++) {
+      var mp = 0, mn = 0;
+      for (j = i - n + 1; j <= i; j++) { mp += pos[j]; mn += neg[j]; }
+      if (mp + mn <= 0) out[i] = 50;
+      else if (mn <= 0) out[i] = 100;
+      else out[i] = 100 - 100 / (1 + mp / mn);
+    }
+    return out;
+  }
+
+  function supertrendCalc(highs, lows, closes, period, mult) {
+    period = period || 10; mult = mult || 3;
+    var size = closes.length;
+    var upper = new Array(size).fill(null), lower = new Array(size).fill(null),
+        line = new Array(size).fill(null), trend = new Array(size).fill(0);
+    var atr = atrWilderCalc(highs, lows, closes, period), i;
+    for (i = 0; i < size; i++) {
+      if (i < period || atr[i] === null || atr[i] === undefined) continue;
+      var hl2 = (highs[i] + lows[i]) / 2, up = hl2 + mult * atr[i], lo = hl2 - mult * atr[i];
+      if (upper[i - 1] === null || trend[i - 1] === 0) {
+        upper[i] = up; lower[i] = lo; trend[i] = closes[i] >= hl2 ? 1 : -1;
+      } else {
+        var pu = upper[i - 1], pl = lower[i - 1];
+        upper[i] = (up < pu || closes[i - 1] > pu) ? up : pu;
+        lower[i] = (lo > pl || closes[i - 1] < pl) ? lo : pl;
+        if (trend[i - 1] > 0) trend[i] = closes[i] < lower[i] ? -1 : 1;
+        else trend[i] = closes[i] > upper[i] ? 1 : -1;
+      }
+      line[i] = trend[i] > 0 ? lower[i] : upper[i];
+    }
+    return { upper: upper, lower: lower, line: line, trend: trend, atr: atr };
+  }
+
   function chart10Series(candles) {
     var closes = (candles && candles.close) || [], highs = (candles && candles.high) || [],
       lows = (candles && candles.low) || [], vols = (candles && candles.volume) || [];
@@ -6456,9 +6609,14 @@
     var obv = obvCalc(closes, vols);
     var cci = cciCalc(highs, lows, closes, 20);
     var ich = ichimokuCalc(highs, lows, closes);
+    var vwap20 = vwapCalc(highs, lows, closes, vols, 20), vwap60 = vwapCalc(highs, lows, closes, vols, 60);
+    var mfiS = mfiCalc(highs, lows, closes, vols, 14);
+    var stf = supertrendCalc(highs, lows, closes, 10, 3);
     arr.detail = { ma20: ma20, ma60: ma60, ma120: ma120, ma200: ma200, macd: line, macdHist: hist,
       rsi: rsiS, bbU: bb.upper, bbL: bb.lower, k: stK, d: stD, adx: adxS, pdi: pdiS, ndi: ndiS,
-      atr: atrS, obv: obv, cci: cci, tenkan: ich.tenkan, kijun: ich.kijun, spanA: ich.spanA, spanB: ich.spanB };
+      atr: atrS, obv: obv, cci: cci, tenkan: ich.tenkan, kijun: ich.kijun, spanA: ich.spanA, spanB: ich.spanB,
+      vwap20: vwap20, vwap60: vwap60, mfi: mfiS, stTrend: stf.trend, stLine: stf.line,
+      stUpper: stf.upper, stLower: stf.lower, stAtr: stf.atr };
 
     function gapOf(x, mult, atrV) {
       if (x === null || x === undefined || !atrV) return 0;
@@ -6544,6 +6702,37 @@
       for (var q = loW; q <= i; q++) { if (highs[q] > hiV) hiV = highs[q]; if (lows[q] < loV) loV = lows[q]; }
       var posv = hiV > loV ? (c - loV) / (hiV - loV) : 0.5;
       arr.fib[i] = clampv(20 + posv * 80, 0, 100);
+
+      // ⑪ VWAP(20·60일)
+      var v20 = vwap20[i], v60 = vwap60[i];
+      var g20 = (v20 && a14) ? c1((c - v20) / a14 / 2.5) : 0;
+      var g60 = (v60 && a14) ? c1((c - v60) / a14 / 3) : 0;
+      var order = (v20 && v60) ? 0.5 * sgn(v20 - v60) : 0;
+      arr.vwap[i] = clampv(50 + 50 * (0.42 * g20 + 0.33 * g60 + 0.25 * order), 0, 100);
+
+      // ⑫ MFI(14일)
+      var mfv = mfiS[i];
+      if (mfv === null || mfv === undefined) {
+        arr.mfi[i] = 50;
+      } else {
+        var msc = clampv(50 + (50 - mfv) * 0.8, 5, 95);
+        if (mfv <= 25) msc += 8;
+        if (mfv >= 80) msc -= 8;
+        if (mfv > 50 && mfiS[i - 1] !== null && mfiS[i - 1] !== undefined && mfv > mfiS[i - 1]) msc += 6;
+        arr.mfi[i] = clampv(msc, 0, 100);
+      }
+
+      // ⑬ 슈퍼트렌드(ATR 10 · 3.0)
+      var stv = stf.trend[i], stl = stf.line[i];
+      if (!stv || stl === null || stl === undefined || !c) {
+        arr.supertrend[i] = 50;
+      } else {
+        var dist = stv > 0 ? ((c - stl) / c * 100) : ((stl - c) / c * 100);
+        var fit = dist <= 0 ? 0 : Math.min(1, dist / 3);
+        var flipped = i >= 2 && stf.trend[i - 1] !== stv;
+        var ssc = stv > 0 ? (68 + 12 * fit + (flipped ? 6 : 0)) : (32 - 12 * fit - (flipped ? 6 : 0));
+        arr.supertrend[i] = clampv(ssc, 0, 100);
+      }
 
       var sumv = 0;
       C10.forEach(function (t) { sumv += arr[t.key][i] * t.w; });
@@ -6638,6 +6827,29 @@
       out.value = '스윙 ' + lvText(loV) + '~' + lvText(hiV) + '의 ' + fmt(pos2 * 100, 0) + '% 위치';
       out.note = sc >= 55 ? '스윙 고점에 가까운 강한 위치예요.'
         : (sc <= 45 ? '스윙 저점에 가까운 약한 위치예요.' : '스윙 중간 위치예요.');
+    } else if (key === 'vwap') {
+      var v20 = d.vwap20[i], v60 = d.vwap60[i];
+      var d20 = v20 ? (c / v20 - 1) * 100 : null, d60 = v60 ? (c / v60 - 1) * 100 : null;
+      out.value = (v20 && v60) ? ('VWAP20 ' + lvText(v20) + ' (' + (d20 >= 0 ? '+' : '') + fmt(d20, 1) + '%) · VWAP60 ' +
+        lvText(v60) + ' (' + (d60 >= 0 ? '+' : '') + fmt(d60, 1) + '%)') : '—';
+      out.note = sc >= 55 ? '가격이 20·60일 거래량 가중 평균가 위에 있어 수익권 매수세가 이기고 있어요.'
+        : (sc <= 45 ? '가격이 거래량 가중 평균가 아래라 그 위 물량이 매물 저항으로 남아 있어요.'
+          : '가격이 거래량 가중 평균가 근처에서 엇갈리고 있어요.');
+    } else if (key === 'mfi') {
+      var mfv = d.mfi[i];
+      out.value = (mfv === null || mfv === undefined) ? '—' : ('MFI ' + fmt(mfv, 1) + ' · ' +
+        (mfv <= 25 ? '과매도(자금 유입 대기)' : (mfv >= 80 ? '과열' : '중립')));
+      out.note = sc >= 55 ? '자금이 빠져나간 뒤라 저점 매수 자금이 들어올 자리예요(MFI 낮음).'
+        : (sc <= 45 ? '자금이 과하게 몰린 구간이라 차익 매물이 나올 수 있어요(MFI 높음).'
+          : '자금 흐름이 중간 수준이에요.');
+    } else if (key === 'supertrend') {
+      var tr = d.stTrend[i], stl = d.stLine[i], dist = null;
+      if (stl !== null && stl !== undefined) dist = tr > 0 ? (c - stl) / c * 100 : (stl - c) / c * 100;
+      out.value = (tr && stl !== null && stl !== undefined)
+        ? ((tr > 0 ? '상승' : '하락') + ' 추세 · 스톱 ' + lvText(stl) +
+           (dist === null ? '' : ' · 여유 ' + fmt(dist, 1) + '%')) : '—';
+      out.note = sc >= 55 ? '상승 추세가 이어지고 있어 스톱선만 지키면 보유할 자리예요.'
+        : (sc <= 45 ? '하락 추세로 돌아서 스톱선 위에 있어 비중을 줄일 자리예요.' : '추세 방향이 막 바뀐 자리라 확인이 필요해요.');
     }
     return out;
   }
@@ -6843,6 +7055,30 @@
       addLine(priceChart, bb.mid, 'rgba(140,160,200,.45)', { lineWidth: 1, lineStyle: 3 });
       addLine(priceChart, bb.lower, 'rgba(140,160,200,.7)', { lineWidth: 1, lineStyle: 2 });
     }
+    // 7) VWAP(20·60일) — 거래량 가중 평균가 두 줄
+    var vwap20S = vwapCalc(c.high, c.low, c.close, c.volume || [], 20);
+    var vwap60S = vwapCalc(c.high, c.low, c.close, c.volume || [], 60);
+    if (STATE.tech.vwap) {
+      addLine(priceChart, tail(vwap20S), '#38bdf8', { lineWidth: 1.6, lineStyle: 2 });
+      addLine(priceChart, tail(vwap60S), '#a78bfa', { lineWidth: 1.8 });
+    }
+    // 8) 슈퍼트렌드(ATR 10 · 3.0) — 상승/하락 구간을 색으로 나눠 계단선을 그린다.
+    var stcS = supertrendCalc(c.high, c.low, c.close, 10, 3);
+    var stLineT = tail(stcS.line), stTrendT = tail(stcS.trend);
+    var mfiSFull = mfiCalc(c.high, c.low, c.close, c.volume || [], 14);
+    if (STATE.tech.supertrend) {
+      var upArr = [], dnArr = [], si;
+      for (si = 0; si < stLineT.length; si++) {
+        upArr.push(stTrendT[si] > 0 ? stLineT[si] : null);
+        dnArr.push(stTrendT[si] < 0 ? stLineT[si] : null);
+        if (si > 0 && stTrendT[si] !== stTrendT[si - 1]) {
+          upArr[si - 1] = stLineT[si - 1];
+          dnArr[si - 1] = stLineT[si - 1];
+        }
+      }
+      addLine(priceChart, upArr, cssVar('--up'), { lineWidth: 2.2 });
+      addLine(priceChart, dnArr, cssVar('--down'), { lineWidth: 2.2 });
+    }
     // 5) 일목균형표(전환·기준·선행스팬1·2)
     if (STATE.tech.ichimoku && o.ichimoku) {
       var ich = o.ichimoku;
@@ -6971,6 +7207,10 @@
       if (rsiT[idx] !== null) bits.push('RSI ' + fmt(rsiT[idx], 1));
       if (mv.hist[idx] !== null) bits.push('MACD ' + (mv.hist[idx] >= 0 ? '+' : '') + fmt(mv.hist[idx], 2));
       if (stK[idx] !== null) bits.push('Stoch ' + fmt(stK[idx], 1) + '/' + fmt(stD[idx], 1));
+      if (vwap20S[start + idx] !== null && vwap20S[start + idx] !== undefined) bits.push('VWAP20 ' + fmt(vwap20S[start + idx], priceDigits));
+      if (vwap60S[start + idx] !== null && vwap60S[start + idx] !== undefined) bits.push('VWAP60 ' + fmt(vwap60S[start + idx], priceDigits));
+      if (mfiSFull[start + idx] !== null && mfiSFull[start + idx] !== undefined) bits.push('MFI ' + fmt(mfiSFull[start + idx], 1));
+      if (stTrendT[idx]) bits.push('슈퍼트렌드 ' + (stTrendT[idx] > 0 ? '상승' : '하락'));
       return bits.join('  ·  ');
     }
     if ($('#ohlcNow')) $('#ohlcNow').textContent = readout(lastIdx);
@@ -7072,6 +7312,17 @@
     reasons.push('평균 매수가 ' + fmtPrice(h.avg, (s.market === 'US' ? 'USD' : 'KRW')) +
       ' → 현재가 ' + fmtPrice(cur, (s.market === 'US' ? 'USD' : 'KRW')) + ' (' + pct(ret, 2) + ')');
 
+    // 최적 가중치(데이터 기반) 차트 점수 — 종목 발굴·모의투자와 같은 기준으로 진단한다.
+    var optS = optScoreOf(s);
+    var stdS = (s.chart10 && typeof s.chart10.score === 'number') ? s.chart10.score : null;
+    var optKind = (optS === null || optS === undefined) ? null
+      : (optS >= 62 ? 'buy' : (optS <= 42 ? 'sell' : 'neutral'));
+    if (optS !== null && optS !== undefined) {
+      reasons.push('최적 가중치 차트 점수 ' + fmt(optS, 1) + '점 · ' +
+        (optKind === 'buy' ? '매수 우위' : (optKind === 'sell' ? '매도 우위' : '중립')) +
+        (stdS !== null && Math.abs(optS - stdS) >= 0.05 ? ' (표준 ' + fmt(stdS, 1) + '점)' : ''));
+    }
+
     if (ret <= -stopPct) {
       action = '손절 기준 도달 · 비중 축소'; tone = 'strong-sell';
       reasons.push('설정한 손절 기준 -' + fmt(stopPct, 1) + '%를 넘었습니다. 손실 확대를 막는 쪽이 우선입니다.');
@@ -7130,7 +7381,8 @@
     var atTarget = L.target1 ? (L.target1.price - h.avg) * h.qty : null;
     var atStop = L.stop ? (L.stop.price - h.avg) * h.qty : null;
     return { action: action, tone: tone, reasons: reasons, levels: levels, currency: cur2,
-             atTarget: atTarget, atStop: atStop, targetPct: targetPct, stopPct: stopPct };
+             atTarget: atTarget, atStop: atStop, targetPct: targetPct, stopPct: stopPct,
+             opt: { score: (optS === undefined ? null : optS), std: stdS, kind: optKind } };
   }
 
   /* 상세 일봉·4축 차트가 없는 ETF(ETF 목록에만 있는 나머지 국내 ETF)의 보유자 판단.
@@ -7368,6 +7620,11 @@
             ' · 비중 ' + (m.valueKrw && r.weight ? fmt(r.weight, 1) + '%' : '—') +
             ' · 목표 +' + fmt(t.targetPct, 0) + '% / 손절 -' + fmt(t.stopPct, 0) + '%' +
             (t.etfOnly ? ' · <span class="pf-etf-tag">상세 차트 미수록 ETF</span>' : '') + '</div>' +
+          (t.opt && t.opt.score !== null && t.opt.score !== undefined
+            ? '<div class="pf-opt ' + (t.opt.kind || 'neutral') + '">🎯 최적 가중치 차트 ' + fmt(t.opt.score, 1) + '점 · ' +
+              (t.opt.kind === 'buy' ? '매수 우위' : (t.opt.kind === 'sell' ? '매도 우위' : '중립')) +
+              (t.opt.std !== null && t.opt.std !== undefined && Math.abs(t.opt.std - t.opt.score) >= 0.05
+                ? ' <em>(표준 ' + fmt(t.opt.std, 1) + '점)</em>' : '') + '</div>' : '') +
           '<ul class="pf-reasons">' + t.reasons.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>' +
           '<div class="pf-levels">' + lv + '</div>' +
           (t.atTarget !== null && t.atTarget !== undefined
@@ -8168,6 +8425,14 @@
     var spark = curve.length >= 5
       ? sparkline(curve, (st.return_pct || 0) >= 0 ? cssVar('--up') : cssVar('--down'), 46)
       : '';
+    var wtop = (t.weights_top || []);
+    var wbadges = wtop.length
+      ? '<div class="paper-weights"><span class="pw-h">⚖️ 적용 차트 가중치 TOP3</span>' +
+        wtop.map(function (x, i) {
+          return '<span class="pw-badge p' + (i + 1) + '">' + x.name + ' <b>' + x.weight + '%</b></span>';
+        }).join('') +
+        (t.weight_focus ? '<span class="pw-focus">' + t.weight_focus + '</span>' : '') + '</div>'
+      : '';
     return '<div class="paper-team">' +
       '<div class="paper-team-head">' +
       '<div><b>' + (t.emoji || '') + ' ' + (t.name || key) + '</b> <span class="hint">' + (t.style || '') + '</span>' +
@@ -8175,6 +8440,7 @@
       '<div class="paper-team-kpi"><b class="' + cls(st.return_pct) + '">' + pct(st.return_pct, 2) + '</b>' +
       '<span>' + wonFmt(st.equity) + '</span></div>' +
       '</div>' +
+      wbadges +
       '<div class="paper-kpis">' +
       '<div><span>현금</span><b>' + wonFmt(st.cash) + '</b><em>투자 ' + fmt(st.invested_pct, 1) + '%</em></div>' +
       '<div><span>실현 손익</span><b class="' + cls(st.realized) + '">' + signed(st.realized) + '원</b><em>완료 ' + (st.closed || 0) + '건</em></div>' +
@@ -8193,6 +8459,104 @@
         ? '<div class="table-wrap"><table class="paper-table trades"><thead><tr><th>날짜</th><th>구분</th><th>종목</th><th>수량</th>' +
           '<th>가격</th><th>금액</th><th>손익</th><th>사유</th></tr></thead><tbody>' + tradeRows + '</tbody></table></div>'
         : '<p class="hint">체결 내역이 없습니다.</p>') +
+      '</div>';
+  }
+
+  /* ⚖️ 팀별 차트 가중치 & 성과 비교표 — 5팀을 같은 축에서 나란히 본다. */
+  function paperWeightsCompareHtml(pt) {
+    var teams = pt.teams || {};
+    var keys = Object.keys(teams).sort();
+    if (keys.length < 2) return '';
+    var perf = keys.map(function (k) {
+      var t = teams[k], s = t.stats || {};
+      var top = (t.weights_top || []).map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(' · ');
+      return '<tr class="' + (s.rank === 1 ? 'leader' : '') + '">' +
+        '<td class="name-cell"><b>' + (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
+        '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
+        '<td class="num">' + (s.win_rate === null || s.win_rate === undefined ? '—' : fmt(s.win_rate, 0) + '%') + '</td>' +
+        '<td class="num">' + (s.profit_factor === null || s.profit_factor === undefined ? '—' : fmt(s.profit_factor, 2)) + '</td>' +
+        '<td class="num down">' + pct(s.mdd, 2) + '</td>' +
+        '<td class="paper-basis">' + (top || '—') + '</td></tr>';
+    }).join('');
+
+    var head = '<th>차트 기법</th><th class="num">표준</th>' + keys.map(function (k) {
+      return '<th class="num">' + (teams[k].emoji || '') + ' ' + k + '</th>';
+    }).join('');
+    function cell(w, max) {
+      if (!w) return '<td class="num w0">0</td>';
+      var lv = (w >= max && max >= 12) ? 'w4' : (w >= 12 ? 'w3' : (w >= 7 ? 'w2' : 'w1'));
+      return '<td class="num ' + lv + '">' + w + '</td>';
+    }
+    var body = C10.map(function (t) {
+      var ws = keys.map(function (k) { return ((teams[k] || {}).chart_weights || {})[t.key] || 0; });
+      var mx = Math.max.apply(null, ws.concat([t.w]));
+      return '<tr><td class="name-cell">' + t.name + '<small>' + (t.sub || '') + '</small></td>' +
+        '<td class="num w0">' + t.w + '</td>' +
+        keys.map(function (k, i) { return cell(ws[i], mx); }).join('') + '</tr>';
+    }).join('');
+
+    return '<div class="card" style="margin:12px 0">' +
+      '<div class="block-title">⚖️ 팀별 차트 가중치 & 성과 비교표 ' +
+      '<span class="hint" style="font-weight:400">같은 13대 기법을 팀마다 다른 비중으로 적용합니다(합계 100%). 숫자는 그 팀의 가중치 %입니다.</span></div>' +
+      '<div class="table-wrap"><table class="paper-table wperf"><thead><tr>' +
+      '<th>팀 · 전략</th><th>수익률</th><th>승률</th><th>손익비</th><th>MDD</th><th>적용 가중치 TOP3</th>' +
+      '</tr></thead><tbody>' + perf + '</tbody></table></div>' +
+      '<div class="paper-sec-h">13대 기법 가중치 분포 <span class="hint">굵은 칸일수록 그 기법에 무게를 둔 팀입니다</span></div>' +
+      '<div class="table-wrap"><table class="paper-table wmatrix no-mcards"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      foldNote('가중치 비교 기준',
+        '각 팀은 13대 차트 기법 점수(0~100)를 자기 가중치로 가중평균한 팀 점수로 종목을 고릅니다. ' +
+        '표준 열은 차트·시그널 탭과 종목 발굴의 표준 가중치이고, A·B팀이 이 표준을 씁니다. ' +
+        '승률·손익비는 청산이 끝난 매매 기준이라 거래가 없으면 —로 표시합니다.') +
+      '</div>';
+  }
+
+  /* 🔬 13대 기법별 실제 수익 연관성 & 최적 가중치 분석 */
+  function paperFactorHtml(pt) {
+    var fa = pt.factor_analysis;
+    if (!fa || !(fa.items || []).length) return '';
+    var rec = fa.recommended_weights || {};
+    var items = fa.items.slice().sort(function (a, b) { return (b.corr_10d || -9) - (a.corr_10d || -9); });
+    var maxAbs = 0.01;
+    items.forEach(function (it) { if (it.corr_10d !== null && Math.abs(it.corr_10d) > maxAbs) maxAbs = Math.abs(it.corr_10d); });
+    var rows = items.map(function (it) {
+      var c = it.corr_10d;
+      var w = maxAbs ? Math.max(2, Math.abs(c || 0) / maxAbs * 100) : 2;
+      var recW = rec[it.key] === undefined ? 0 : rec[it.key];
+      var diff = recW - (it.weight_std || 0);
+      return '<div class="fa-row">' +
+        '<span class="fa-name">' + it.name + '</span>' +
+        '<span class="fa-track"><i class="' + (c >= 0 ? 'up' : 'down') + '" style="width:' + fmt(w, 0) + '%"></i></span>' +
+        '<b class="fa-val ' + cls(c) + '">' + (c === null ? '—' : (c >= 0 ? '+' : '') + fmt(c, 3)) + '</b>' +
+        '<span class="fa-meta">상위30% ' + (it.top_ret_10d === null ? '—' : pct(it.top_ret_10d, 2)) +
+          ' · 승률 ' + (it.win_rate_10d === null ? '—' : fmt(it.win_rate_10d, 0) + '%') + '</span>' +
+        '<span class="fa-w">표준 ' + (it.weight_std || 0) + '% → 추천 <b>' + recW + '%</b>' +
+          (diff ? ' <em class="' + cls(diff) + '">' + (diff > 0 ? '+' : '') + diff + '%p</em>' : '') + '</span></div>';
+    }).join('');
+    var topRec = C10.slice().sort(function (a, b) { return (rec[b.key] || 0) - (rec[a.key] || 0); }).slice(0, 4);
+    var rank = (pt.ranking || []).filter(function (k) { return pt.teams && pt.teams[k]; });
+    var bestK = rank[0];
+    var bestT = bestK ? pt.teams[bestK] : null;
+    var topCorr = items.slice(0, 3).filter(function (it) { return (it.corr_10d || 0) > 0; })
+      .map(function (it) { return it.name + ' ' + (it.corr_10d >= 0 ? '+' : '') + fmt(it.corr_10d, 3); }).join(' · ');
+    return '<div class="card" style="margin:12px 0">' +
+      '<div class="block-title">🔬 13대 차트 기법별 실제 수익 연관성 & 최적 가중치 분석 ' +
+      '<span class="hint" style="font-weight:400">기법 점수와 그 시점 이후 10영업일 수익률의 관계를 유니버스 전체에서 측정했습니다.</span></div>' +
+      '<div class="fa-kpis">' +
+      '<div><span>분석 표본</span><b>' + fmt(fa.samples || 0, 0) + '구간</b><em>종목 ' + fmt(fa.stocks || 0, 0) + '개 · 5봉 간격</em></div>' +
+      '<div><span>예측 구간</span><b>' + (fa.horizon_days || 10) + '영업일</b><em>점수 시점 → 이후 수익률</em></div>' +
+      '<div><span>수익 연관성 1위</span><b>' + (topCorr || '—') + '</b><em>피어슨 상관계수</em></div>' +
+      '<div><span>현재 1위 팀</span><b>' + (bestT ? ((bestT.emoji || '') + ' ' + (bestT.name || bestK)) : '—') + '</b><em>' +
+        (bestT ? pct((bestT.stats || {}).return_pct, 2) + ' · ' + ((bestT.weights_top || [])[0] ? bestT.weights_top[0].name + ' ' + bestT.weights_top[0].weight + '%' : '') : '') + '</em></div>' +
+      '</div>' +
+      '<div class="fa-bars">' + rows + '</div>' +
+      '<div class="fa-reco"><b>🎯 데이터 기반 추천 가중치</b><span>' + topRec.map(function (t) {
+        return t.name + ' <b>' + (rec[t.key] || 0) + '%</b>';
+      }).join(' · ') + '</span>' +
+      '<em>합계 ' + fmt(Object.keys(rec).reduce(function (a, k) { return a + (rec[k] || 0); }, 0), 0) + '% · 종목 발굴·보유종목 진단에 기본 적용</em></div>' +
+      '<p class="hint fa-sum">' + (fa.method || '') + ' ' + (fa.blend ? '표본 잡음으로 한 기법에 몰리지 않게 ' + (fa.blend.note || '') + '. ' : '') +
+      '모의투자 우승 가중치가 확정되기 전까지 이 추천 가중치가 종목 발굴·보유종목의 기본 기준으로 쓰이고, 데이터 갱신마다 최신 상관성에 따라 함께 고도화됩니다.</p>' +
+      foldNote('분석 방법·한계', (fa.note || '') + ' 상관계수는 표본이 클수록 작은 값도 유의해지므로, 0.05 전후의 차이는 큰 의미를 두지 않는 편이 좋습니다.' +
+        ' 상위30% 평균수익·승률은 기법 점수 상위 30% 표본의 값입니다.') +
       '</div>';
   }
 
@@ -8229,6 +8593,8 @@
 
     var sel = STATE.paperTeam || order[0];
     if (!teams[sel]) sel = order[0];
+    var teamKeys = Object.keys(teams).sort();
+    var teamLabel = teamKeys.join('·');
     var tabs = order.map(function (k) {
       var t = teams[k], s = t.stats || {};
       return '<button class="chip paper-tab' + (k === sel ? ' on' : '') + '" data-paperteam="' + k + '">' +
@@ -8239,9 +8605,9 @@
     var fills = (pt.today_fills || []);
     box.innerHTML =
       '<div class="paper-banner">' +
-        '<div class="pb-left"><b>🤖 원금 1억 원 · A·B·C 자동 모의투자 리그</b>' +
+        '<div class="pb-left"><b>🤖 원금 1억 원 · ' + teamLabel + ' 자동 모의투자 리그</b>' +
         '<span>' + (period.label || '') + ' · ' + (period.note || '') + '</span>' +
-        '<span class="hint">마지막 갱신 ' + fmtDateTime(pt.updated_at) + ' · 달러/원 ' + fmt((pt.fx || {}).usdkrw, 2) +
+        '<span class="hint">' + teamKeys.length + '팀이 13대 차트 기법 가중치를 달리 적용해 성과를 겨룹니다 · 마지막 갱신 ' + fmtDateTime(pt.updated_at) + ' · 달러/원 ' + fmt((pt.fx || {}).usdkrw, 2) +
         '원 · ' + (pt.note || '') + '</span></div>' +
         '<div class="pb-right"><span>벤치마크 ' + (bench.name || '코스피') + '</span>' +
         '<b class="' + cls(bench.return_pct) + '">' + pct(bench.return_pct, 2) + '</b>' +
@@ -8255,14 +8621,18 @@
           '<th>승률</th><th>손익비</th><th>MDD</th><th>코스피 대비</th><th>거래</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '</div>' +
+      paperWeightsCompareHtml(pt) +
       '<div class="paper-tabs">' + tabs + '</div>' +
       paperTeamHtml(sel, teams[sel], pt) +
+      paperFactorHtml(pt) +
       foldNote('모의투자 계산 기준',
         '실제 주문이 아닌 가상 매매입니다. 각 팀은 원금 1억 원으로 시작해 평일 08:30·16:00 데이터 수집 때 ' +
-        '그 시장의 새 확정 종가로만 체결하고(장중 미확정 봉은 건너뜀), 같은 종가로 두 번 체결하지 않습니다. ' +
-        'A팀은 10대 차트 점수 상위·거래량이 붙은 종목(레버리지 ETF 포함)을 익절 +10%·손절 -5%로, ' +
-        'B팀은 종합 우선순위 상위이면서 차트 점수 60 이상인 우량주를 익절 +15%·손절 -7%로, ' +
-        'C팀은 대표 ETF와 저PER·고배당주를 현금 20% 이상 두고 익절 +12%·손절 -6%로 운용합니다. ' +
+        '그 시장의 새 확정 종가로만 체결하고(장중 미확정 봉은 건너뛰고, 마감 전에 수집해 놓친 봉은 다음 수집에서 따라잡음), 같은 종가로 두 번 체결하지 않습니다. ' +
+        'A팀은 표준 가중치 13대 차트 점수 상위·거래량이 붙은 종목(레버리지 ETF 포함)을 익절 +10%·손절 -5%로, ' +
+        'B팀은 표준 가중치 점수 60 이상이면서 종합 우선순위가 높은 우량주를 익절 +15%·손절 -7%로, ' +
+        'C팀은 과열 억제 가중치로 대표 ETF와 저PER·고배당주를 현금 20% 이상 두고 익절 +12%·손절 -6%로 운용합니다. ' +
+        'D팀은 수급(OBV·VWAP·MFI)과 추세 힘(슈퍼트렌드·ADX)에 무게를 둔 가중치로, E팀은 과매도·반등 탄력(RSI·MFI·스토캐스틱·볼린저)에 무게를 둔 가중치로 ' +
+        '각각 팀 점수 62점·60점 이상인 종목을 익절 +12%·손절 -6%로 운용합니다. ' +
         '첫날은 각 팀 기준에 맞는 상위 후보로 3~5종목을 나눠 담고, 이후에는 기준을 충족할 때만 채웁니다. ' +
         '미국 종목은 수집한 원/달러 환율로 원화 환산하고, 수수료·세금·슬리피지는 반영하지 않습니다.');
     $$('#paperBody [data-paperteam]').forEach(function (b) {
@@ -8307,6 +8677,7 @@
         '평가금액·손익은 평균 매수가×수량과 수집 현재가로 계산합니다. 비중·리스크 건강검진은 통화·업종·종목 비중을 수집 시세로 계산하고, ' +
         '40% 이상 쏠림은 주의로 표시합니다. 리밸런싱 계산기는 직접 넣은 목표 비중과 현재 평가금액의 차이를 현재가로 나눠 사고팔 수량을 참고로 제시합니다. ' +
         '보유종목 타이밍은 내 평균 매수가 손익률과 종목의 4축 점수·지지/저항·ATR·RSI를 결합한 참고 의견이며, 목표 수익률·손절 기준은 직접 입력한 값입니다. ' +
+        '차트 점수는 기본으로 데이터 기반 최적 가중치(13대 기법 성과 연관성)를 쓰고, 표준 가중치 점수를 함께 표시합니다. ' +
         '국내 ETF는 NAVER ETF 목록의 현재가·등락률로 평가하고, 일별 차트가 수록된 주요 ETF는 일반 종목과 같은 4축 정밀 차트·타이밍을, ' +
         '그 외 ETF는 목표·손절 기준 대비 현재 수익률로만 판단합니다. 시세가 지연·결측이면 그대로 표시하고 추정하지 않습니다.');
 
@@ -8881,7 +9252,7 @@
     }).join('');
     var verdict = c10 ? c10.verdict : (tech.verdict || '—');
     var grade = c10 ? c10.grade : (tech.verdict ? (counts.buy >= counts.sell ? 4 : 2) : 3);
-    return '<div class="report-sec"><div class="block-title">' + no + ' 차트 10대 기법 가중치 요약</div>' +
+    return '<div class="report-sec"><div class="block-title">' + no + ' 차트 13대 기법 가중치 요약</div>' +
         '<div class="report-verdict"><span class="badge sig-' + grade + '">' + verdict + '</span>' +
           (c10 ? '<b class="c10-score ' + c10.kind + '">' + fmt(c10.score, 1) + '점 / 100</b>' : '') +
           '<span class="hint">매수 ' + (counts.buy || 0) + ' · 중립 ' + (counts.neutral || 0) + ' · 매도 ' + (counts.sell || 0) + ' (10개 기법)</span></div>' +

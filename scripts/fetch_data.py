@@ -6724,6 +6724,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # FRED T10Y2Y 일별 + Yahoo ^GSPC·^KS11 일별에서 받는다(월별은 일별에서 접는다).
     attach_us_spread(data, data_dir)
 
+    # 📰 오늘의 주요 뉴스 — 원문을 확인해 정리한 큐레이션(data/market_news.json)을 그대로 싣고,
+    # 공개 RSS(연합뉴스 경제·산업·증권)에서 시장 관련 헤드라인만 골라 auto 에 덧붙인다.
+    # RSS 가 실패하면 직전 market_news 를 그대로 유지해 화면이 비지 않게 한다.
+    try:
+        import market_news as _mnews          # scripts/ 디렉터리(이 파일과 같은 위치)
+        _news = _mnews.attach(data_dir, prev, today=today, warn=warn)
+        if _news:
+            data["market_news"] = _news
+            data["meta"]["counts"]["market_news"] = sum(
+                len(c.get("items") or []) for c in _news.get("categories") or [])
+            data["meta"]["counts"]["market_news_auto"] = len(
+                (_news.get("auto") or {}).get("items") or [])
+            _src = "연합뉴스 공개 RSS(경제·산업·증권)"
+            if not any((x or {}).get("name") == _src for x in data["meta"]["sources"]):
+                data["meta"]["sources"].append(
+                    {"name": _src, "use": "오늘의 주요 뉴스 자동 수집 헤드라인(제목·링크)"})
+        else:
+            warn("오늘의 주요 뉴스를 만들지 못했습니다(기존 값 유지)")
+    except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"오늘의 주요 뉴스 생성 실패 — {_e}")
+    if not data.get("market_news") and (prev.get("market_news") or {}).get("categories"):
+        data["market_news"] = prev["market_news"]
+
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
@@ -6747,6 +6770,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
           f"({os.path.getsize(companies_path)/1024:.1f} KB) / {krx_path} "
           f"({os.path.getsize(krx_path)/1024:.1f} KB) / {etf_path} "
           f"({os.path.getsize(etf_path)/1024:.1f} KB)")
+    if data.get("market_news"):
+        _mn = data["market_news"]
+        print(f"[fetch] 오늘의 주요 뉴스 {len(_mn.get('categories') or [])}분류 "
+              f"{sum(len(c.get('items') or []) for c in _mn.get('categories') or [])}건 "
+              f"(기준 {_mn.get('asof')}) + 자동 {(len((_mn.get('auto') or {}).get('items') or []))}건")
     print(f"[fetch] 지수 {len(indices)} / 종목 {len(stocks)} (ETF {(etf_list.get('counts') or {}).get('detail_charted', 0)}종 상세) /"
           f" 유동성 {len(liquidity['indicators'])} + {len(kr_liquidity['items'])} / 환율 {len(fx['items'])} / "
           f"국채금리 {len(bonds['items'])} / 기업리포트 {len(companies['reports'])} / "

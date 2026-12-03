@@ -270,7 +270,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -1756,6 +1756,30 @@ try {
     dday: (calH.match(/class="dday /g) || []).length,
     next: (calH.match(/class="cal-next">([\s\S]*?)<\/div>/) || [])[1] || '',
     foldPast: calH.indexOf('지난 일정') >= 0
+  };
+  // ---- 📰 오늘의 주요 뉴스 (지수·탭) ----
+  var mnH = (__els['#marketNews'] || {})._html || '';
+  var mnData = (__DATA__ && __DATA__.market_news) || {};
+  out.news = {
+    html: mnH,
+    card: mnH.indexOf('mn-card') >= 0,
+    title: mnH.indexOf('오늘의 주요 뉴스') >= 0,
+    asof: (mnH.match(/class="mn-asof">([^<]+)</) || [])[1] || '',
+    cats: (mnH.match(/class="mn-cat"/g) || []).length,
+    items: (mnH.match(/class="mn-item"/g) || []).length,
+    headlines: (mnH.match(/class="mn-hl"/g) || []).length,
+    extLinks: (mnH.match(/<a class="mn-hl" href="https?:\/\/[^"]+" target="_blank" rel="noopener"/g) || []).length,
+    srcLinks: (mnH.match(/class="mn-src">[\s\S]*?<a href="https?:\/\//g) || []).length,
+    srcNames: ['연합뉴스', 'Businesskorea', 'Yahoo Finance', 'CNBC', '블록미디어', '한국경제']
+      .filter(function (n) { return mnH.indexOf('>' + n) >= 0 || mnH.indexOf(n + ' <span') >= 0; }).length,
+    auto: mnH.indexOf('mn-auto') >= 0 && mnH.indexOf('자동 수집 헤드라인') >= 0,
+    autoN: (mnH.match(/class="mn-auto-list"[\s\S]*?<\/ul>/) || [''])[0].split('<li>').length - 1,
+    stale: mnH.indexOf('mn-stale') >= 0,
+    note: mnH.indexOf('mn-note') >= 0,
+    dataCats: (mnData.categories || []).length,
+    dataItems: (mnData.categories || []).reduce(function (a, c) { return a + (c.items || []).length; }, 0),
+    dataAsOf: mnData.asof || '',
+    bad: /\bundefined\b/.test(mnH) || /\bNaN\b/.test(mnH)
   };
 } catch (e) { out.errors.push('c10: ' + (e && e.stack ? e.stack : e)); }
 
@@ -3558,6 +3582,33 @@ fetch = function(){ return {
             and "최적 가중치 차트 점수" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
         ("증시 캘린더 데이터 9건", len(m_events) >= 9),
     ]
+
+    # ---- 📰 오늘의 주요 뉴스 (지수·시황 탭) ----
+    news = res.get("news") or {}
+    mn_data = mdata.get("market_news") or {}
+    mn_items = [it for c in (mn_data.get("categories") or []) for it in (c.get("items") or [])]
+    mn_bad_items = [it.get("headline") for it in mn_items
+                    if not str(it.get("headline") or "").strip()
+                    or not str(it.get("summary") or "").strip()
+                    or not re.match(r"^https?://", str((it.get("sources") or [{}])[0].get("url") or ""))]
+    _dd = str((mdata.get("meta") or {}).get("data_date") or "")
+    # data_date 는 '20261203' 형식 — 뉴스 기준일(YYYY-MM-DD)과 같은 날인지 비교한다.
+    _dd_iso = _dd if "-" in _dd else (f"{_dd[:4]}-{_dd[4:6]}-{_dd[6:8]}" if len(_dd) >= 8 else _dd)
+    checks += [
+        ("오늘의 주요 뉴스 카드", bool(news.get("card")) and bool(news.get("title"))),
+        ("뉴스 기준일 표시(연.월.일)", str(news.get("asof") or "").startswith(mn_data.get("asof_label") or "x")),
+        ("뉴스 분류 4 · 기사 5건", news.get("cats") == 4 and news.get("items") == 5
+            and news.get("dataCats") == 4 and news.get("dataItems") == 5),
+        ("뉴스 제목 전부 원문 링크(새 창·noopener)", news.get("extLinks") == 5),
+        ("뉴스 출처 링크·출처명", (news.get("srcLinks") or 0) >= 5 and (news.get("srcNames") or 0) >= 4),
+        ("뉴스 기준일이 오늘이면 '지남' 배지 없음", news.get("stale") is False
+            and bool(_dd_iso) and mn_data.get("asof") == _dd_iso),
+        ("자동 수집 헤드라인 접힘", bool(news.get("auto"))),
+        ("뉴스 데이터 필수 항목(제목·요약·출처 링크)", not mn_bad_items),
+        ("뉴스 카드 undefined/NaN 없음", not news.get("bad")),
+    ]
+    if mn_bad_items:
+        print("  !! 뉴스 항목 누락:", mn_bad_items)
 
     # ---- 🔥 매집 세력 포착 (30일 평균 거래량 ≥ 3배 × 30영업일 주가 ≤ +3%) ----
     rise = res.get("rise") or {}

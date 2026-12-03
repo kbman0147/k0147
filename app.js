@@ -888,6 +888,94 @@
       '</div>';
   }
 
+  /* ---------------------------------------------------------------- 📰 오늘의 주요 뉴스
+     시장 전체 뉴스는 수집 데이터(market_news)만으로 그린다. 원문을 확인해 정리한 큐레이션 카드가
+     본문이고, 공개 RSS 에서 기계적으로 모은 헤드라인은 접힌 목록으로만 덧붙인다(내용 미검토). */
+  function mnUrl(u) {
+    u = String(u || '').trim();
+    return /^https?:\/\//i.test(u) ? u : '';
+  }
+
+  function mnSourcesHtml(it) {
+    var out = [];
+    ((it && it.sources) || []).forEach(function (s) {
+      var name = escHtml((s && s.name) || '출처');
+      var u = mnUrl(s && s.url);
+      out.push(u ? '<a href="' + escHtml(u) + '" target="_blank" rel="noopener">' + name +
+        ' <span aria-hidden="true">↗</span></a>' : name);
+    });
+    if (!out.length && it && it.source) out.push(escHtml(it.source));
+    var tail = it && it.time ? ' <span class="mn-dot">·</span> ' + escHtml(it.time) : '';
+    return out.length ? out.join(' <span class="mn-dot">·</span> ') + tail : '';
+  }
+
+  function mnItemHtml(it) {
+    it = it || {};
+    var first = ((it.sources || [])[0] || {}).url;
+    var url = mnUrl(it.url || first);
+    var head = escHtml(it.headline || it.title || '');
+    var points = (it.points || []).filter(Boolean).map(function (p) {
+      return '<li>' + escHtml(p) + '</li>';
+    }).join('');
+    var src = mnSourcesHtml(it);
+    return '<li class="mn-item">' +
+      (url ? '<a class="mn-hl" href="' + escHtml(url) + '" target="_blank" rel="noopener">' + head + '</a>'
+           : '<span class="mn-hl">' + head + '</span>') +
+      (it.summary ? '<p class="mn-sum">' + escHtml(it.summary) + '</p>' : '') +
+      (points ? '<ul class="mn-points">' + points + '</ul>' : '') +
+      (src ? '<div class="mn-src">출처 ' + src + '</div>' : '') +
+      '</li>';
+  }
+
+  function mnCatHtml(c) {
+    var items = (c && c.items) || [];
+    return '<section class="mn-cat">' +
+      '<h3 class="mn-cat-h"><span class="mn-ico" aria-hidden="true">' + escHtml(c.icon || '📌') + '</span>' +
+      escHtml(c.label || '뉴스') + '<span class="mn-cnt">' + items.length + '건</span></h3>' +
+      '<ul class="mn-items">' + items.map(mnItemHtml).join('') + '</ul></section>';
+  }
+
+  function mnAutoHtml(auto) {
+    var items = (auto && auto.items) || [];
+    if (!items.length) return '';
+    return '<details class="mn-auto"><summary>자동 수집 헤드라인 ' + items.length + '건' +
+      '<span class="hint">' + escHtml(auto.source || '공개 RSS') + ' · 제목·링크만, 내용 미검토</span></summary>' +
+      '<ul class="mn-auto-list">' + items.map(function (x) {
+        var u = mnUrl(x && x.url);
+        return '<li>' + (u ? '<a href="' + escHtml(u) + '" target="_blank" rel="noopener">' +
+          escHtml(x.title || '') + '</a>' : escHtml((x && x.title) || '')) +
+          '<span class="mn-auto-meta">' + escHtml((x && x.source) || '') +
+          (x && x.time ? ' · ' + escHtml(x.time) : '') + '</span></li>';
+      }).join('') + '</ul>' +
+      (auto.note ? '<div class="hint mn-auto-note">' + escHtml(auto.note) + '</div>' : '') +
+      '</details>';
+  }
+
+  function marketNewsHtml(d) {
+    var mn = (d || {}).market_news;
+    if (!mn) return '';
+    var cats = (mn.categories || []).filter(function (c) { return c && (c.items || []).length; });
+    if (!cats.length) return '';
+    var total = 0;
+    cats.forEach(function (c) { total += c.items.length; });
+    var asof = String(mn.asof || '');
+    var label = String(mn.asof_label || asof.replace(/-/g, '.'));
+    var age = asof ? -ddayOf(asof, todayKstStr()) : null;      // 기준일이 오늘보다 며칠 전인지
+    var stale = (age !== null && age > 0)
+      ? '<span class="mn-stale" title="기준일 이후 새 뉴스로 갱신되지 않았습니다">' +
+        (age >= 2 ? age + '일 지남' : '오늘 기준 아님') + '</span>' : '';
+    var sub = escHtml(mn.subtitle || '');
+    return '<div class="card mn-card">' +
+      '<div class="mn-head"><div class="mn-title">📰 ' + escHtml(mn.title || '오늘의 주요 뉴스') +
+        '<span class="mn-asof">' + escHtml(label) + ' 기준</span>' + stale + '</div>' +
+        '<div class="mn-sub">' + (sub ? sub + ' · ' : '') + total +
+        '건 · 제목을 누르면 원문이 새 창에서 열립니다</div></div>' +
+      '<div class="mn-cats">' + cats.map(mnCatHtml).join('') + '</div>' +
+      mnAutoHtml(mn.auto) +
+      (mn.note ? '<div class="hint mn-note">' + escHtml(mn.note) + '</div>' : '') +
+      '</div>';
+  }
+
   /* ---------------------------------------------------------------- 증시 캘린더 */
   /* 주요 증시 빅 이벤트 — 수집 데이터(market_events)의 공식 일정만 표시한다. */
   function todayKstStr() {
@@ -1069,6 +1157,8 @@
     if (mg) mg.innerHTML = macroCardHtml();
     var io = $('#indexOpinion');
     if (io) io.innerHTML = indexOpinionHtml(d);
+    var nw = $('#marketNews');
+    if (nw) nw.innerHTML = marketNewsHtml(d);
     var cal = $('#marketCalendar');
     if (cal) cal.innerHTML = calendarCardHtml();
     var regions = (d.meta && d.meta.regions) || [];

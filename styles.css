@@ -2887,7 +2887,8 @@ button.hm-stk-row, a.hm-stk-row { cursor: pointer; }
   background: linear-gradient(90deg, var(--accent-soft), var(--accent)); opacity: .85; }
 .macro-card.buy .mg-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--buy) 35%, transparent), var(--buy)); }
 .macro-card.sell .mg-fill { background: linear-gradient(90deg, color-mix(in srgb, var(--sell) 35%, transparent), var(--sell)); }
-.mg-tick { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--text-faint); opacity: .7; }
+.mg-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px;
+  background: var(--text); opacity: .85; box-shadow: 0 0 0 1px var(--bg-soft); }
 .mg-tick.at42 { left: 42%; }
 .mg-tick.at62 { left: 62%; }
 .mg-scale { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--text-faint); }

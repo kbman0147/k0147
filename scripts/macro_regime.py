@@ -601,7 +601,7 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
             parts.append(f"{bad['name']} {float(bad['score']):.0f}점(부담)")
         if not parts:
             parts.append("6개 변수가 모두 중립 근처에 모여 있습니다")
-        summary = " · ".join(parts) + f" — 종합 {score:.0f}점, {label}입니다."
+        summary = " · ".join(parts) + f" — 종합 {score + 0.0001:.0f}점, {label}입니다."
 
     block = {
         "generated_at": started.astimezone().isoformat(timespec="seconds"),

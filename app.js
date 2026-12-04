@@ -51,6 +51,7 @@
     paperTeam: 'A',          // 모의투자에서 보고 있는 팀
     rising: 'cond1',         // 매집 세력 포착 — 보고 있는 조건(cond1/cond2)
     risingAsset: 'ALL',      // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
+    risingPeriod: '5',       // 매집 세력 포착 — 평균 기간(5일/10일/20일)
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
@@ -5619,9 +5620,9 @@
     var c = info.counts || {};
     return '<div class="rise-link">' +
       '<span class="rl-emoji">🔥</span>' +
-      '<span class="rl-text"><b>매집 세력 포착</b> 30일 평균 거래량 3배↑ · 주가 +3% 이하 ' +
+      '<span class="rl-text"><b>매집 세력 포착</b> 5·10·20일 평균 거래량 3배↑ · 주가 +3% 이하 ' +
       '<b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
-      '<small>3배↑ 전체 ' + (c.cond1 || 0) + '개</small></span>' +
+      '<small>' + (info.period || '5') + '일 기준 · 3배↑ 전체 ' + (c.cond1 || 0) + '개</small></span>' +
       '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
   }
 
@@ -6040,46 +6041,65 @@
   }
 
   /* ---------------------------------------------------------------- 🔥 매집 세력 포착 탭
-     조건 1: 최근 30영업일 '평균' 거래량이 직전 3개월(최근 30영업일을 뺀 60영업일) 평균의 3배 이상
-     조건 2: 조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3% 이하(하락·보합 포함)인 종목
-     · 비교 구간은 최근 30영업일과 겹치지 않는다(candles[-90:-30] vs candles[-30:]).
+     기간 N = 5일 · 10일 · 20일(기본 5일) — 30일 평균이 이미 오른 종목을 잡는다는 지적에 따라 나눴다.
+     조건 1: 최근 N영업일 '평균' 거래량이 직전 60영업일(최근 N영업일 제외) 평균의 3배 이상
+     조건 2: 조건 1을 충족하면서 같은 N영업일 주가 등락률이 +3% 이하(하락·보합 포함)인 종목
+     · 비교 구간은 최근 N영업일과 겹치지 않는다.
      · 조건 충족 결과와 '평균 배수 상위 참고' 목록은 화면에서 완전히 분리한다(섞지 않음).
-     · 주 기준 = 30일 평균 거래량 배수, 일별 최대 거래량 배수는 보조 참고치. */
-  var RISE_TABS = [
-    { id: 'cond1', label: '조건 1 · 30일 평균 3배↑',
-      desc: '최근 30영업일 평균 거래량이 직전 3개월(최근 30영업일을 뺀 60영업일) 평균의 3배 이상인 종목입니다. ' +
-            '하루 폭증이 아니라 한 달 내내 평소보다 많이 거래된 흐름을 봅니다. 주가가 같이 올랐어도 거래량 조건만 보면 여기에 들어갑니다.' },
-    { id: 'cond2', label: '조건 2 · 30일 평균 3배↑ · 주가 ≤ +3%',
-      desc: '조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3.0% 이하인 종목입니다. ' +
-            '물량은 3배 이상 늘었는데 가격이 눌려 있어 매집(조용한 매수) 의심 구간으로 봅니다.' }
-  ];
+     · 주 기준 = N일 평균 거래량 배수, 일별 최대 거래량 배수는 보조 참고치. */
+  var RISE_PERIODS = ['5', '10', '20'];
 
-  function riseInfo() {
+  function risePeriod() {
+    var p = String(STATE.risingPeriod || '5');
+    return RISE_PERIODS.indexOf(p) >= 0 ? p : '5';
+  }
+
+  function riseFormula(N) {
+    return '최근 ' + N + '영업일 평균 거래량 ÷ 직전 60영업일(최근 ' + N + '영업일 제외) 평균 거래량 ≥ 3.0배 · ' +
+      '최근 ' + N + '영업일 주가 등락률 ≤ +3.0%';
+  }
+
+  function riseTabs() {
+    var N = risePeriod();
+    return [
+      { id: 'cond1', label: '조건 1 · ' + N + '일 평균 3배↑',
+        desc: '최근 ' + N + '영업일 평균 거래량이 직전 60영업일(최근 ' + N + '영업일을 뺀) 평균의 3배 이상인 종목입니다. ' +
+              '하루 폭증이 아니라 ' + N + '영업일 동안 평소보다 많이 거래된 흐름을 봅니다. 주가가 같이 올랐어도 거래량 조건만 보면 여기에 들어갑니다.' },
+      { id: 'cond2', label: '조건 2 · ' + N + '일 평균 3배↑ · 주가 ≤ +3%',
+        desc: '조건 1을 충족하면서 같은 ' + N + '영업일 주가 등락률이 +3.0% 이하인 종목입니다. ' +
+              '물량은 3배 이상 늘었는데 가격이 눌려 있어 매집(조용한 매수) 의심 구간으로 봅니다.' }
+    ];
+  }
+
+  function riseInfo(period) {
     var d = STATE.data;
     if (!d) return null;
     var all = d.stocks || [];
     if (!all.length) return null;
-    // 수집기가 넣은 요약(volume_surge)이 있으면 산식·기준일만 쓰고, 건수는 화면에 그리는
+    var P = String(period || risePeriod());
+    // 수집기가 넣은 요약(volume_surge.periods[N])이 있으면 산식·기준일만 쓰고, 건수는 화면에 그리는
     // 종목별 값(vsOf)과 항상 같도록 여기서 다시 센다(이전 데이터로 열어도 화면이 비지 않는다).
-    var stored = d.volume_surge || {};
-    var c1 = [], c2 = [], near = [], asof = stored.asof || null;
+    var storedAll = d.volume_surge || {};
+    var stored = (storedAll.periods || {})[P] || storedAll;
+    var c1 = [], c2 = [], near = [], asof = storedAll.asof || stored.asof || null;
     all.forEach(function (s) {
-      var v = vsOf(s);
+      var v = vsOf(s, P);
       if (!v) return;
       if (v.cond1) c1.push(s);
       if (v.cond2) c2.push(s);
       if (!v.cond1) near.push(s);            // 조건 미충족 = 참고 후보
       if (v.surge_date && (!asof || v.surge_date > asof)) asof = v.surge_date;
     });
-    var avgOf = function (s) { return (vsOf(s) || {}).avg_vol_ratio || 0; };
+    var avgOf = function (s) { return (vsOf(s, P) || {}).avg_vol_ratio || 0; };
     near.sort(function (a, b) { return avgOf(b) - avgOf(a); });
     return {
       asof: asof,
-      formula: stored.formula || '최근 30영업일 평균 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 ≤ +3.0%',
+      period: P,
+      formula: stored.formula || storedAll.formula || riseFormula(P),
       universe: all.length,
       counts: { universe: all.length, cond1: c1.length, cond2: c2.length, near: near.length },
       near: near.slice(0, 10).map(function (s) {
-        var v = vsOf(s) || {};
+        var v = vsOf(s, P) || {};
         return { code: s.code, name: s.name, multiple: v.avg_vol_ratio, avg_multiple: v.avg_vol_ratio, max_multiple: v.max_vol_ratio };
       })
     };
@@ -6089,16 +6109,23 @@
     return (STATE.data && STATE.data.stocks) || [];
   }
 
-  /* 종목별 매집 지표 — 수집기가 계산한 volume_surge 를 쓰고, 없는 예전 데이터는 일봉으로 같은 식을 계산한다. */
-  function vsOf(s) {
+  /* 종목별 매집 지표 — 수집기가 계산한 volume_surge.periods[N] 을 쓰고,
+     없는 예전 데이터는 일봉으로 같은 식을 화면에서 계산한다. */
+  function vsOf(s, period) {
+    var P = String(period || risePeriod());
     var v = s && s.volume_surge;
-    if (v && v.available) return v;
+    var p = v && v.periods && v.periods[P];
+    if (p && p.available) return p;
+    return vsCompute(s, parseInt(P, 10) || 5);
+  }
+
+  function vsCompute(s, days) {
     var c = (s && s.candles) || {};
     var vol = c.volume || [], cl = c.close || [], tm = c.time || [];
     var n = Math.min(vol.length, cl.length, tm.length);
-    if (n < 31) return null;
-    var baseStart = Math.max(0, n - 90);
-    var base = vol.slice(baseStart, n - 30), recent = vol.slice(n - 30);
+    if (n < days + 1) return null;
+    var baseStart = Math.max(0, n - days - 60);
+    var base = vol.slice(baseStart, n - days), recent = vol.slice(n - days);
     if (!base.length || !recent.length) return null;
     var sum = 0, i;
     for (i = 0; i < base.length; i++) sum += (base[i] || 0);
@@ -6107,8 +6134,8 @@
     var mx = Math.max.apply(null, recent), pos = recent.indexOf(mx);
     var rsum = 0;
     for (i = 0; i < recent.length; i++) rsum += (recent[i] || 0);
-    var si = n - 30 + pos;
-    var p30 = cl[n - 31] ? (cl[n - 1] / cl[n - 31] - 1) * 100 : null;
+    var si = n - days + pos;
+    var pn = cl[n - days - 1] ? (cl[n - 1] / cl[n - days - 1] - 1) * 100 : null;
     var sd = (si > 0 && cl[si - 1]) ? (cl[si] / cl[si - 1] - 1) * 100 : null;
     var ratio = mx / b;
     var avgRatio = (rsum / recent.length) / b;
@@ -6116,29 +6143,30 @@
     return {
       available: true,
       computed: 'client',
-      recent_days: 30,
+      recent_days: days,
       base_days: 60,
       max_vol_ratio: round2(ratio),
       avg_vol_ratio: round2(avgRatio),
       surge_count: recent.filter(function (x) { return (x || 0) / b >= 3; }).length,
       surge_date: kstDate(tm[si]),
       surge_day_change_pct: round2(sd),
-      price_change_recent_pct: round2(p30),
-      price_change_20d_pct: round2(p30),
-      // 주 기준: 30일 평균 거래량 배수 ≥ 3.0 · 주가 등락률 ≤ +3.0%
+      price_change_recent_pct: round2(pn),
+      price_change_20d_pct: round2(pn),
+      // 주 기준: N일 평균 거래량 배수 ≥ 3.0 · 주가 등락률 ≤ +3.0%
       cond1: avgRatio >= 3.0,
-      cond2: avgRatio >= 3.0 && p30 !== null && p30 <= 3.0,
+      cond2: avgRatio >= 3.0 && pn !== null && pn <= 3.0,
       near: avgRatio >= 1.5 && avgRatio < 3.0
     };
   }
 
-  // 조건 충족 종목만 — 30일 평균 거래량 배수 큰 순서(같으면 일별 최대 배수)
+  // 조건 충족 종목만 — N일 평균 거래량 배수 큰 순서(같으면 일별 최대 배수)
   function riseList(cond) {
+    var P = risePeriod();
     return riseAll().filter(function (s) {
-      var v = vsOf(s);
+      var v = vsOf(s, P);
       return v && v[cond];
     }).sort(function (a, b) {
-      var va = vsOf(a) || {}, vb = vsOf(b) || {};
+      var va = vsOf(a, P) || {}, vb = vsOf(b, P) || {};
       var d = (vb.avg_vol_ratio || 0) - (va.avg_vol_ratio || 0);
       if (d !== 0) return d;
       var m = (vb.max_vol_ratio || 0) - (va.max_vol_ratio || 0);
@@ -6147,20 +6175,22 @@
   }
 
   function riseEmptyHtml(n, cond) {
-    var what = cond === 'cond1' ? '30일 평균 거래량 3배 이상' : '조건 2(30일 평균 3배↑ · 주가 +3% 이하)';
+    var N = risePeriod();
+    var what = cond === 'cond1' ? N + '일 평균 거래량 3배 이상' : '조건 2(' + N + '일 평균 3배↑ · 주가 +3% 이하)';
     return '<div class="rise-empty"><b>현재 유니버스(' + n + '종목) 중 ' + what + ' 충족 종목 0건</b>' +
-      '<p>오늘 확정 종가 기준으로는 해당 종목이 없습니다. 바로 아래 참고 목록(30일 평균 거래량 배수 상위 10종목)에서 흐름을 이어 보세요.</p></div>';
+      '<p>오늘 확정 종가 기준으로는 해당 종목이 없습니다. 기간을 바꾸거나, 바로 아래 참고 목록(' + N + '일 평균 거래량 배수 상위 10종목)에서 흐름을 이어 보세요.</p></div>';
   }
 
   function riseRowHtml(s, showCond2Flag) {
-    var v = vsOf(s) || {};
+    var P = risePeriod();
+    var v = vsOf(s, P) || {};
     var kind = screenKind(s);
     var score = chart10ScoreOf(s);
     var p30 = (v.price_change_recent_pct !== undefined && v.price_change_recent_pct !== null)
       ? v.price_change_recent_pct : v.price_change_20d_pct;
     var cur = s.market === 'US' ? 'USD' : 'KRW';
     var flag = (showCond2Flag && v.cond2)
-      ? '<span class="rise-flag" title="조건 2(30영업일 주가 +3% 이하)도 충족 — 30영업일 등락률 ' + pct(p30) + '">주가 ≤ +3%</span>' : '';
+      ? '<span class="rise-flag" title="조건 2(' + P + '영업일 주가 +3% 이하)도 충족 — ' + P + '영업일 등락률 ' + pct(p30) + '">주가 ≤ +3%</span>' : '';
     return '<tr class="rise-row' + (v.cond2 ? ' is-cond2' : '') + '" data-mkt="' + marketGroup(s) + '">' +
       '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name + ' ' + marketBadge(s) + flag +
       '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
@@ -6181,15 +6211,22 @@
   function renderRising() {
     var box = $('#risingBody');
     if (!box) return;
-    var info = riseInfo();
     var all = riseAll();
-    if (!info || !all.length) {
+    if (!STATE.data || !all.length) {
       box.innerHTML = '<div class="skeleton">매집 세력 데이터를 불러오는 중 <span class="loading-dot"></span></div>';
       return;
     }
     if (STATE.rising !== 'cond1' && STATE.rising !== 'cond2') STATE.rising = 'cond1';
     if (!STATE.risingAsset) STATE.risingAsset = 'ALL';
+    if (RISE_PERIODS.indexOf(String(STATE.risingPeriod)) < 0) STATE.risingPeriod = '5';
 
+    var P = risePeriod();
+    var info = riseInfo(P);
+    if (!info) {
+      box.innerHTML = '<div class="skeleton">매집 세력 데이터를 불러오는 중 <span class="loading-dot"></span></div>';
+      return;
+    }
+    var tabs = riseTabs();
     var counts = info.counts || {};
     var universe = counts.universe || all.length;
     var c1 = counts.cond1 || 0;
@@ -6197,22 +6234,32 @@
     var nearN = counts.near || 0;
     var asset = assetFilter(STATE.risingAsset);
     var rows = riseList(STATE.rising).filter(asset.test);
-    var tab = RISE_TABS.filter(function (t) { return t.id === STATE.rising; })[0] || RISE_TABS[0];
+    var tab = tabs.filter(function (t) { return t.id === STATE.rising; })[0] || tabs[0];
 
-    // 1) 요약 — 유니버스 / 조건 1 / 조건 2
+    // 1) 요약 — 유니버스 / 조건 1 / 조건 2 (선택 기간 기준)
     var sumHtml = '<div class="rise-sum">' +
       '<div class="rise-kpi"><span>유니버스</span><b>' + universe + '</b><em>종목·ETF</em></div>' +
-      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>평균 3배↑</em></div>' +
+      '<div class="rise-kpi c1"><span>조건 1</span><b>' + c1 + '</b><em>' + P + '일 평균 3배↑</em></div>' +
       '<div class="rise-kpi c2"><span>조건 2</span><b>' + c2 + '</b><em>주가 ≤ +3%</em></div>' +
-      '<div class="rise-sum-asof">기준일 ' + (info.asof || '—') + ' 종가 · 유니버스 ' + universe + '종목 중</div>' +
+      '<div class="rise-sum-asof">기준일 ' + (info.asof || '—') + ' 종가 · ' + P + '영업일 기준</div>' +
       '</div>';
 
-    // 2) 산출 공식 1줄(정확한 계산식) — 길게 풀어 쓴 기준은 접어 둔다.
-    var formula = info.formula ||
-      '최근 30영업일 평균 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 거래량 ≥ 3.0배 · 최근 30영업일 주가 등락률 ≤ +3.0%';
-    var formulaHtml = '<p class="rise-formula">📐 ' + formula + '</p>';
+    // 2) 기간 선택 — 5일 · 10일 · 20일 (각 기간의 조건 1·2 건수 표시)
+    var perHtml = '<div class="rise-periods" role="tablist" aria-label="매집 평균 기간 선택">' +
+      '<span class="rise-periods-k">평균 기간</span>' +
+      RISE_PERIODS.map(function (p) {
+        var pi = riseInfo(p) || { counts: {} };
+        var pc = pi.counts || {};
+        var on = P === p;
+        return '<button class="rise-period' + (on ? ' on' : '') + '" role="tab" aria-selected="' + (on ? 'true' : 'false') +
+          '" data-rise-period="' + p + '" title="최근 ' + p + '영업일 평균 거래량 기준으로 다시 계산">' +
+          '<b>' + p + '일</b><small>조건1 ' + (pc.cond1 || 0) + ' · 조건2 ' + (pc.cond2 || 0) + '</small></button>';
+      }).join('') + '</div>';
 
-    // 3) 시장 필터
+    // 3) 산출 공식 1줄(선택 기간의 정확한 계산식)
+    var formulaHtml = '<p class="rise-formula">📐 ' + (info.formula || riseFormula(P)) + '</p>';
+
+    // 4) 시장 필터
     var segHtml = '<div class="mkt-seg" role="tablist" aria-label="매집 세력 시장 선택">' +
       ASSET_FILTERS.map(function (a) {
         var n = riseList(STATE.rising).filter(a.test).length;
@@ -6223,29 +6270,29 @@
           '<span class="ms-text"><b>' + a.label + '</b><small>' + n + '종목</small></span></button>';
       }).join('') + '</div>';
 
-    // 4) 조건 1 / 조건 2 전환(서로 섞지 않는다)
+    // 5) 조건 1 / 조건 2 전환(서로 섞지 않는다)
     var subHtml = '<div class="rise-subtabs" role="tablist" aria-label="조건 선택">' +
-      RISE_TABS.map(function (t) {
+      tabs.map(function (t) {
         var n = t.id === 'cond1' ? c1 : c2;
         return '<button class="rise-sub' + (STATE.rising === t.id ? ' on' : '') + '" role="tab" aria-selected="' +
           (STATE.rising === t.id ? 'true' : 'false') + '" data-rise-tab="' + t.id + '" title="' + escHtml(t.desc) + '">' +
           t.label + '<span class="cnt">' + n + '</span></button>';
       }).join('') + '</div>';
 
-    // 5) 조건 충족 표 — 주 기준은 30일 '평균' 거래량 배수, 일별 최대 배수는 보조
-    var head = '<th>종목</th><th>현재가</th><th>최근 30영업일 주가</th>' +
-      '<th>30일 평균 거래량</th><th>폭증일</th><th>차트 점수</th><th>바로가기</th>';
+    // 6) 조건 충족 표 — 주 기준은 N일 '평균' 거래량 배수, 일별 최대 배수는 보조
+    var head = '<th>종목</th><th>현재가</th><th>최근 ' + P + '영업일 주가</th>' +
+      '<th>' + P + '일 평균 거래량</th><th>폭증일</th><th>차트 점수</th><th>바로가기</th>';
     var body = rows.map(function (s) { return riseRowHtml(s, STATE.rising === 'cond1'); }).join('');
     var tableHtml = rows.length
       ? '<div class="table-wrap"><table class="rise-table"><thead><tr>' + head + '</tr></thead><tbody>' +
         body + '</tbody></table></div>'
       : riseEmptyHtml(universe, STATE.rising);
 
-    // 6) 참고 — 30일 평균 거래량 배수 상위 10종목(조건 미충족), 구분선 아래에 따로
+    // 7) 참고 — N일 평균 거래량 배수 상위 10종목(조건 1 미충족), 구분선 아래에 따로
     var near = info.near || [];
     var nearRows = near.map(function (n) {
       var s = riseAll().filter(function (x) { return String(x.code) === String(n.code); })[0];
-      var v = (s && vsOf(s)) || {};
+      var v = (s && vsOf(s, P)) || {};
       var np = (v.price_change_recent_pct !== undefined ? v.price_change_recent_pct : v.price_change_20d_pct);
       return '<tr class="rise-near-row">' +
         '<td class="name-cell" data-target="stock:' + n.code + '">' + (n.name || (s && s.name) || n.code) +
@@ -6256,23 +6303,30 @@
         '<td class="rise-day">' + (v.surge_date || '—') + '</td></tr>';
     }).join('');
     var nearHtml = '<div class="rise-ref">' +
-      '<div class="rise-ref-head"><b>참고 · 30일 평균 거래량 배수 상위</b>' +
+      '<div class="rise-ref-head"><b>참고 · ' + P + '일 평균 거래량 배수 상위</b>' +
       '<span>조건 미충족 상위 ' + near.length + '종목</span>' +
       '<em>조건 충족 아님</em></div>' +
       (nearRows
         ? '<div class="table-wrap"><table class="rise-table rise-near"><thead><tr>' +
-          '<th>종목</th><th>30일 평균 거래량</th><th>최근 30영업일 주가</th><th>폭증일</th></tr></thead><tbody>' +
+          '<th>종목</th><th>' + P + '일 평균 거래량</th><th>최근 ' + P + '영업일 주가</th><th>폭증일</th></tr></thead><tbody>' +
           nearRows + '</tbody></table></div>'
         : '<p class="hint">오늘은 비교할 종목이 없습니다.</p>') +
       '<p class="hint">3배 미만은 조건 충족이 아닙니다 · 3배 미만 ' + nearN + '종목 중 상위 ' + near.length + '종목만 표시</p></div>';
 
-    box.innerHTML = sumHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
+    box.innerHTML = sumHtml + perHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
       foldNote('산출 기준·한계',
         '<p>' + tab.desc + '</p>' +
-        '30일 평균 거래량 배수 = 최근 30영업일 <b>평균</b> 거래량 ÷ 직전 3개월(최근 30영업일을 뺀 60영업일) <b>평균</b> 거래량. ' +
-        '비교 구간은 최근 30영업일과 겹치지 않습니다. 일별 최대 배수는 보조 참고치입니다. ' +
+        P + '일 평균 거래량 배수 = 최근 ' + P + '영업일 <b>평균</b> 거래량 ÷ 직전 60영업일(최근 ' + P + '영업일을 뺀) <b>평균</b> 거래량. ' +
+        '비교 구간은 최근 ' + P + '영업일과 겹치지 않습니다. 일별 최대 배수는 보조 참고치입니다. ' +
+        '기간을 짧게 잡을수록 최근 며칠의 물량 변화에 민감하고, 길게 잡을수록 이미 오른 종목이 섞이기 쉽습니다. ' +
         '거래량은 확정 일봉 기준(장중 실시간 아님)이고, 매집은 거래량·가격만으로 추정한 신호입니다.');
 
+    $$('[data-rise-period]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.risingPeriod = b.getAttribute('data-rise-period');
+        renderRising();
+      });
+    });
     $$('[data-rise-tab]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.rising = b.getAttribute('data-rise-tab');

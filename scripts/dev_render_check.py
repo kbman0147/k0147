@@ -110,6 +110,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-sox]') attr = 'data-sox';
   else if (sel === '[data-rise-tab]') attr = 'data-rise-tab';
   else if (sel === '[data-rise-asset]') attr = 'data-rise-asset';
+  else if (sel === '[data-rise-period]') attr = 'data-rise-period';
   else if (sel === '[data-goto-rising]') attr = 'data-goto-rising';
   else if (sel === '[data-reset]') attr = 'data-reset';
   else if (sel === '[data-company]') attr = 'data-company';
@@ -907,7 +908,7 @@ try {
   if (backIdx && backIdx._h && backIdx._h.click) backIdx._h.click();
 } catch (e) { out.errors.push('bonds: ' + e); }
 
-// ---- 🔥 매집 세력 포착: 조건 1/2 전환 · 시장 필터 · 참고 분리 · 종목 이동 ----
+// ---- 🔥 매집 세력 포착: 기간(5·10·20일) 전환 · 조건 1/2 전환 · 시장 필터 · 참고 분리 · 종목 이동 ----
 out.rise = {};
 try {
   var riseTab = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'rising'; })[0];
@@ -918,26 +919,61 @@ try {
     return m ? (m[1].match(/<tr/g) || []).length : 0;
   };
   var mainSeg = function(h) { return h.split('class="rise-ref"')[0]; };
+  var kpiOf = function(h) {
+    return { cond1: (h.match(/class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)/) || [])[1],
+             cond2: (h.match(/class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)/) || [])[1] };
+  };
+  var headText = function(h) {
+    var m = h.match(/<thead>([\s\S]*?)<\/thead>/);
+    return m ? m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ') : '';
+  };
+  var periodBtn = function(p) {
+    return fresh('[data-rise-period]', '#risingBody').filter(function(b){ return b.getAttribute('data-rise-period') === p; })[0];
+  };
   out.rise.tabHash = (history.state ? history.state.tab : null);
   out.rise.html = rh();
-  // 새 기준(2026-12-02): 30영업일 '평균' 거래량 ÷ 직전 3개월(최근 30영업일 제외 60영업일) 평균 ≥ 3.0배 · 주가 ≤ +3.0%
-  out.rise.formula = rh().indexOf('30영업일 평균 거래량') >= 0
-    && rh().indexOf('직전 3개월') >= 0 && rh().indexOf('최근 30영업일 제외 60영업일') >= 0
+  // 기간 세분화(2026-12-05): 5일 · 10일 · 20일, 기본 5일. 선택 기간에 맞춰 문구·건수·표가 바뀐다.
+  out.rise.periodBtns = (rh().match(/data-rise-period="/g) || []).length;
+  out.rise.periodOn = (rh().match(/class="rise-period on"/g) || []).length;
+  out.rise.defaultPeriod = (rh().match(/class="rise-period on"[^>]*data-rise-period="(\d+)"/) || [])[1];
+  out.rise.formula = rh().indexOf('최근 5영업일 평균 거래량') >= 0
+    && rh().indexOf('직전 60영업일(최근 5영업일 제외)') >= 0
     && rh().indexOf('3.0배') >= 0 && rh().indexOf('주가 등락률 ≤ +3.0%') >= 0
-    && rh().indexOf('주가 등락률 < +3.0%') < 0;
+    && rh().indexOf('최근 30영업일 평균 거래량') < 0;
   out.rise.kpi = { universe: /class="rise-kpi"><span>유니버스<\/span><b>(\d+)</.test(rh()),
                    cond1: /class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</.test(rh()),
                    cond2: /class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</.test(rh()) };
+  out.rise.kpiVals = kpiOf(rh());
   out.rise.subOn = (rh().match(/class="rise-sub on"/g) || []).length;
+  out.rise.subLabels = (rh().match(/data-rise-tab="cond1"[^>]*>([^<]*)/) || [])[1] || '';
   out.rise.cond1Rows = bodyRows(mainSeg(rh()));
   out.rise.cond1Html = mainSeg(rh());
+  out.rise.head5 = headText(mainSeg(rh()));
   out.rise.ref = {
     block: rh().indexOf('class="rise-ref"') >= 0,
-    head: rh().indexOf('참고 · 30일 평균 거래량 배수 상위') >= 0,
+    head: rh().indexOf('참고 · 5일 평균 거래량 배수 상위') >= 0,
     notCond: rh().indexOf('조건 충족 아님') >= 0,
     rows: (rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) ? ((rh().split('class="rise-ref"')[1] || '').match(/rise-near-row/g) || []).length : 0,
     afterMain: rh().indexOf('class="rise-ref"') > rh().indexOf('class="rise-table"')
   };
+  // 기간 전환(10일 → 20일) — KPI·표 머리·참고 머리 문구가 그 기간으로 바뀐다
+  out.rise.switch = {};
+  ['10', '20'].forEach(function(p) {
+    var pb = periodBtn(p);
+    if (pb && pb._h && pb._h.click) pb._h.click();
+    var h = rh();
+    out.rise.switch[p] = {
+      on: (h.match(/class="rise-period on"[^>]*data-rise-period="(\d+)"/) || [])[1] === p,
+      kpi: kpiOf(h),
+      rows: bodyRows(mainSeg(h)),
+      head: headText(mainSeg(h)).indexOf(p + '일 평균 거래량') >= 0
+            && headText(mainSeg(h)).indexOf('최근 ' + p + '영업일 주가') >= 0,
+      refHead: h.indexOf('참고 · ' + p + '일 평균 거래량 배수 상위') >= 0,
+      formula: h.indexOf('최근 ' + p + '영업일 평균 거래량') >= 0
+    };
+  });
+  var p5 = periodBtn('5');
+  if (p5 && p5._h && p5._h.click) p5._h.click();
   // 조건 2 전환
   var c2btn = fresh('[data-rise-tab]', '#risingBody').filter(function(b){ return b.getAttribute('data-rise-tab') === 'cond2'; })[0];
   out.rise.hasCond2Btn = !!c2btn;
@@ -957,16 +993,17 @@ try {
   out.rise.chartJump = (__els['#chartBody']._html || '').indexOf('pane-label') >= 0;
   out.rise.chartTab = (history.state ? history.state.tab : null);
   // 안드로이드 뒤로 가기 → 매집 세력 포착 탭 복귀
-  // (종목 카드 클릭은 switchTab 과 bindTargetCards 가 각각 히스토리를 쌓아, 한 번 뒤로 가면 차트 탭이 다시 나온다)
   history.back();
   if (!history.state || history.state.tab !== 'rising') history.back();
   out.rise.backTab = (history.state ? history.state.tab : null);
   out.rise.backHtml = rh().length > 200;
-  // 조건 충족 0건인 날의 안내 문구 확인 (잠시 조건을 모두 빗기고 원상 복구)
+  // 조건 충족 0건인 날의 안내 문구 확인 (모든 기간의 조건을 잠시 빗기고 원상 복구)
   var bak = [];
-  DATA.stocks.forEach(function(s){ if (s.volume_surge) { bak.push([s, s.volume_surge.cond1, s.volume_surge.cond2]); s.volume_surge.cond1 = false; s.volume_surge.cond2 = false; } });
-  var bakC = { c1: DATA.volume_surge.counts.cond1, c2: DATA.volume_surge.counts.cond2 };
-  DATA.volume_surge.counts.cond1 = 0; DATA.volume_surge.counts.cond2 = 0;
+  DATA.stocks.forEach(function(s){
+    var ps = s.volume_surge && s.volume_surge.periods;
+    if (!ps) return;
+    Object.keys(ps).forEach(function(k){ bak.push([ps[k], ps[k].cond1, ps[k].cond2]); ps[k].cond1 = false; ps[k].cond2 = false; });
+  });
   var riseTab2 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'rising'; })[0];
   if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
   out.rise.empty = {
@@ -974,10 +1011,9 @@ try {
     ref: rh().indexOf('class="rise-ref"') >= 0,
     rows: bodyRows(mainSeg(rh()))
   };
-  bak.forEach(function(b){ b[0].volume_surge.cond1 = b[1]; b[0].volume_surge.cond2 = b[2]; });
-  DATA.volume_surge.counts.cond1 = bakC.c1; DATA.volume_surge.counts.cond2 = bakC.c2;
+  bak.forEach(function(b){ b[0].cond1 = b[1]; b[0].cond2 = b[2]; });
   if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
-  // 예전 데이터(수집기가 필드를 아직 안 넣은 경우) → 일봉으로 화면에서 직접 계산
+  // 예전 데이터(수집기가 기간 필드를 아직 안 넣은 경우) → 일봉으로 화면에서 직접 계산
   var allAsset = (__parsed['[data-rise-asset]'] || []).filter(function(b){ return b.getAttribute('data-rise-asset') === 'ALL'; })[0];
   if (allAsset && allAsset._h && allAsset._h.click) allAsset._h.click();
   var c1Tab = (__parsed['[data-rise-tab]'] || []).filter(function(b){ return b.getAttribute('data-rise-tab') === 'cond1'; })[0];
@@ -986,8 +1022,8 @@ try {
   var bakSum = DATA.volume_surge; delete DATA.volume_surge;
   if (riseTab2 && riseTab2._h && riseTab2._h.click) riseTab2._h.click();
   out.rise.fallback = {
-    cond1: (rh().match(/class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)</) || [])[1],
-    cond2: (rh().match(/class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)</) || [])[1],
+    cond1: (rh().match(/class="rise-kpi c1"><span>조건 1<\/span><b>(\d+)/) || [])[1],
+    cond2: (rh().match(/class="rise-kpi c2"><span>조건 2<\/span><b>(\d+)/) || [])[1],
     rows: bodyRows(mainSeg(rh())),
     bad: rh().indexOf('undefined') >= 0 || rh().indexOf('NaN') >= 0
   };
@@ -3737,8 +3773,18 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 기간 전체 복귀(" + str(per_back) + "행 · 배지 " + str(per_badges) + "개)",
                         per_back == per_all and per_badges > 0))
 
-            # 6) 매집 포착 — 조건·시장 필터·종목 이동
+            # 6) 매집 포착 — 기간(5·10·20일)·조건·시장 필터·종목 이동
             click_sel("#tab-rising")
+            _per_seen = []
+            for _p in ("5", "10", "20"):
+                click_sel('[data-rise-period="' + _p + '"]')
+                _per_seen.append((_p, bool(jss("(p) => { const b = document.querySelector('[data-rise-period=\"' + p + '\"]');"
+                                               " return b && b.classList.contains('on'); }", _p)),
+                                  jss("() => { const h = (document.querySelector('#risingBody .rise-table thead')||{}).innerText || '';"
+                                      " return h.indexOf('최근 ' + (document.querySelector('[data-rise-period].on')||{}).getAttribute('data-rise-period') + '영업일 주가') >= 0; }")))
+            out.append(("버튼: 매집 포착 기간 5·10·20일 전환 " + str([(p, ok1 and ok2) for p, ok1, ok2 in _per_seen]),
+                        all(ok1 and ok2 for _p, ok1, ok2 in _per_seen)))
+            click_sel('[data-rise-period="5"]')
             click_sel('[data-rise-tab="cond2"]')
             out.append(("버튼: 매집 포착 조건 2 전환",
                         bool(jss("() => { const b = document.querySelector('[data-rise-tab=\"cond2\"]');"
@@ -4377,51 +4423,70 @@ fetch = function(){ return {
     if mn_bad_items:
         print("  !! 뉴스 항목 누락:", mn_bad_items)
 
-    # ---- 🔥 매집 세력 포착 (30일 평균 거래량 ≥ 3배 × 30영업일 주가 ≤ +3%) ----
+    # ---- 🔥 매집 세력 포착 (기간 5·10·20일 × N일 평균 거래량 ≥ 3배 × N영업일 주가 ≤ +3%) ----
     rise = res.get("rise") or {}
     vs = mdata.get("volume_surge") or {}
-    vc = vs.get("counts") or {}
-    vs_by_code = {str(s.get("code")): s for s in (mdata.get("stocks") or [])}
-    kr_cond2 = [c for c in (vs.get("cond2") or [])
-                if str((vs_by_code.get(str(c)) or {}).get("market")) == "KR"
-                and (vs_by_code.get(str(c)) or {}).get("asset_type") != "ETF"]
-    cond1_codes = {str(c) for c in (vs.get("cond1") or [])}
+    vs_periods = vs.get("periods") or {}
+
+    def _pblk(s, days):
+        return (((s.get("volume_surge") or {}).get("periods") or {}).get(str(days)) or {})
+
+    _vs_by_code = {str(s.get("code")): s for s in (mdata.get("stocks") or [])}
+    _p5 = vs_periods.get("5") or {}
+    _c5 = _p5.get("counts") or {}
+    _kr_cond2 = [c for c in (_p5.get("cond2") or [])
+                 if str((_vs_by_code.get(str(c)) or {}).get("market")) == "KR"
+                 and (_vs_by_code.get(str(c)) or {}).get("asset_type") != "ETF"]
+    _cond1_codes = {str(c) for c in (_p5.get("cond1") or [])}
     rise_main = rise.get("cond1Html") or ""
-    rise_leak = [n.get("name") for n in (vs.get("near") or [])
-                 if str(n.get("code")) not in cond1_codes and n.get("name") and n.get("name") in rise_main]
+    rise_leak = [n.get("name") for n in (_p5.get("near") or [])
+                 if str(n.get("code")) not in _cond1_codes and n.get("name") and n.get("name") in rise_main]
     rise_html = rise.get("html") or ""
-    vs_rule = vs.get("rule") or {}
-    # 새 기준 검산: 조건1 = 30일 평균 배수 ≥ 3.0, 조건2 = 조건1 ∩ 주가 등락률 ≤ +3.0
-    vs_exp1 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
-                     if ((s.get("volume_surge") or {}).get("avg_vol_ratio") or 0) >= 3.0)
-    vs_got1 = sorted(str(c) for c in (vs.get("cond1") or []))
-    vs_exp2 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
-                     if (s.get("volume_surge") or {}).get("cond1")
-                     and (s.get("volume_surge") or {}).get("price_change_recent_pct") is not None
-                     and s["volume_surge"]["price_change_recent_pct"] <= 3.0)
-    vs_got2 = sorted(str(c) for c in (vs.get("cond2") or []))
-    # 비교 구간이 최근 30영업일과 겹치지 않는지 종목 일봉으로 직접 다시 센다.
-    vs_overlap_bad = []
-    for s0 in (mdata.get("stocks") or [])[:12]:
-        c = s0.get("candles") or {}
-        vol = c.get("volume") or []
-        n = len(vol)
-        if n < 31:
-            continue
-        base = vol[max(0, n - 90):n - 30]
-        recent = vol[n - 30:]
-        if not base or not recent:
-            continue
-        b = sum(base) / len(base)
-        if b <= 0:
-            continue
-        avg_ratio = (sum(recent) / len(recent)) / b
-        stored = ((s0.get("volume_surge") or {}).get("avg_vol_ratio") or 0)
-        if abs(avg_ratio - stored) > 0.05:
-            vs_overlap_bad.append(str(s0.get("code")))
-    vs_near_ok = len(vs.get("near") or []) == 10 and all(
-        ((n.get("avg_multiple") or n.get("multiple") or 0) < 3.0) for n in (vs.get("near") or []))
-    vs_near_sorted = [ (n.get("avg_multiple") or n.get("multiple") or 0) for n in (vs.get("near") or []) ]
+
+    # 기간마다 조건 1·2·참고 목록·비교 구간을 일봉에서 다시 센다.
+    vs_period_ok = {}
+    for _d in (5, 10, 20):
+        _pd = vs_periods.get(str(_d)) or {}
+        _exp1 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
+                       if (_pblk(s, _d).get("avg_vol_ratio") or 0) >= 3.0)
+        _got1 = sorted(str(c) for c in (_pd.get("cond1") or []))
+        _exp2 = sorted(str(s.get("code")) for s in (mdata.get("stocks") or [])
+                       if _pblk(s, _d).get("cond1")
+                       and _pblk(s, _d).get("price_change_recent_pct") is not None
+                       and _pblk(s, _d)["price_change_recent_pct"] <= 3.0)
+        _got2 = sorted(str(c) for c in (_pd.get("cond2") or []))
+        _near = _pd.get("near") or []
+        # 비교 구간(직전 60영업일)이 최근 N영업일과 겹치지 않는지 일봉으로 직접 다시 센다.
+        _bad = []
+        for _s in (mdata.get("stocks") or [])[:12]:
+            _v = (_s.get("candles") or {}).get("volume") or []
+            _n = len(_v)
+            if _n < _d + 2:
+                continue
+            _b = _v[max(0, _n - _d - 60):_n - _d]
+            _r = _v[_n - _d:]
+            if not _b or not _r or sum(_b) <= 0:
+                continue
+            _avg = (sum(_r) / len(_r)) / (sum(_b) / len(_b))
+            if abs(_avg - (_pblk(_s, _d).get("avg_vol_ratio") or 0)) > 0.05:
+                _bad.append(str(_s.get("code")))
+        _near_sorted = [(x.get("avg_multiple") or x.get("multiple") or 0) for x in _near]
+        vs_period_ok[_d] = {
+            "rule": _pd.get("recent_days") == _d and _pd.get("base_days") == 60,
+            "cond1": _exp1 == _got1,
+            "cond1_n": len(_got1),
+            "cond2": _exp2 == _got2,
+            "cond2_n": len(_got2),
+            "counts": (_pd.get("counts") or {}).get("cond1") == len(_got1)
+                      and (_pd.get("counts") or {}).get("cond2") == len(_got2),
+            "near": len(_near) == 10 and all((x.get("avg_multiple") or x.get("multiple") or 0) < 3.0 for x in _near),
+            "near_sorted": _near_sorted == sorted(_near_sorted, reverse=True),
+            "no_overlap": not _bad,
+            "formula": bool(_pd.get("formula")) and f"최근 {_d}영업일" in str(_pd.get("formula")),
+        }
+    _sw = rise.get("switch") or {}
+    _sw10 = _sw.get("10") or {}
+    _sw20 = _sw.get("20") or {}
     checks += [
         ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
         ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
@@ -4430,29 +4495,48 @@ fetch = function(){ return {
             and '>매집 포착</span>' in INDEX_HTML        # 탭이 10개라 탭 이름은 짧게
             and 'aria-label="매집 세력 포착"' in INDEX_HTML
             and "🔥 매집 세력 포착" in INDEX_HTML),      # 화면 제목은 전체 이름
-        ("매집 세력 기준 30영업일·직전 3개월", vs_rule.get("recent_days") == 30 and vs_rule.get("base_days") == 60),
-        ("매집 세력 주 기준 = 30일 평균 배수", (vs_rule.get("main_metric") == "avg_vol_ratio")),
-        ("매집 세력 조건1 = 30일 평균 3배↑", vs_exp1 == vs_got1),
+        ("매집 세력 기간 3종(5·10·20일)·직전 60영업일",
+            set(vs_periods) == {"5", "10", "20"}
+            and all(vs_period_ok[d]["rule"] for d in (5, 10, 20))
+            and vs.get("default_period") == 5),
+        ("매집 세력 기본 기간 = 5일", vs.get("rule", {}).get("recent_days") == 5
+            and (vs.get("rule", {}).get("periods") or []) == [5, 10, 20]),
+        *[(f"매집 세력 {d}일 조건1 = 평균 3배↑ ({vs_period_ok[d]['cond1_n']}종목)", vs_period_ok[d]["cond1"])
+          for d in (5, 10, 20)],
+        *[(f"매집 세력 {d}일 조건2 = 조건1 ∩ 등락률 ≤ +3% ({vs_period_ok[d]['cond2_n']}종목)", vs_period_ok[d]["cond2"])
+          for d in (5, 10, 20)],
+        *[(f"매집 세력 {d}일 건수·산식·참고 정합", vs_period_ok[d]["counts"] and vs_period_ok[d]["formula"]
+           and vs_period_ok[d]["near"] and vs_period_ok[d]["near_sorted"]) for d in (5, 10, 20)],
+        *[(f"매집 세력 {d}일 비교 구간 겹침 없음", vs_period_ok[d]["no_overlap"]) for d in (5, 10, 20)],
         ("매집 세력 주가 조건 ≤ +3%", all(
-            (s.get("volume_surge") or {}).get("price_change_recent_pct") is not None
-            and (s.get("volume_surge") or {}).get("price_change_recent_pct") <= 3.0
-            for s in (mdata.get("stocks") or []) if (s.get("volume_surge") or {}).get("cond2"))),
-        ("매집 세력 조건2 = 조건1 ∩ 30일 등락률 ≤ 3%", vs_exp2 == vs_got2),
-        ("매집 세력 비교 구간이 최근 30영업일과 겹치지 않음", not vs_overlap_bad),
-        ("매집 세력 산출 공식(30일 평균·최근30일 제외·≤3%)", bool(rise.get("formula"))),
-        (f"매집 세력 조건1 표 = 데이터 {vc.get('cond1')}종목", rise.get("cond1Rows") == vc.get("cond1")),
-        (f"매집 세력 조건2 표 = 데이터 {vc.get('cond2')}종목", rise.get("cond2Rows") == vc.get("cond2")),
+            _pblk(s, 5).get("price_change_recent_pct") is not None
+            and _pblk(s, 5)["price_change_recent_pct"] <= 3.0
+            for s in (mdata.get("stocks") or []) if _pblk(s, 5).get("cond2"))),
+        ("매집 세력 산출 공식(5일 평균·직전 60영업일·≤3%)", bool(rise.get("formula"))),
+        (f"매집 세력 조건1 표 = 데이터 {_c5.get('cond1')}종목", rise.get("cond1Rows") == _c5.get("cond1")),
+        (f"매집 세력 조건2 표 = 데이터 {_c5.get('cond2')}종목", rise.get("cond2Rows") == _c5.get("cond2")),
         ("매집 세력 KPI 3개(유니버스·조건1·조건2)", all((rise.get("kpi") or {}).values())),
+        ("매집 세력 기간 칩 3개·1개 활성·기본 5일", rise.get("periodBtns") == 3
+            and rise.get("periodOn") == 1 and str(rise.get("defaultPeriod")) == "5"),
+        ("매집 세력 기간 전환 10일(KPI·표 머리·참고·산식)", bool(_sw10.get("on")) and bool(_sw10.get("head"))
+            and bool(_sw10.get("refHead")) and bool(_sw10.get("formula"))
+            and str((_sw10.get("kpi") or {}).get("cond1")) == str(vs_period_ok[10]["cond1_n"])
+            and str((_sw10.get("kpi") or {}).get("cond2")) == str(vs_period_ok[10]["cond2_n"])),
+        ("매집 세력 기간 전환 20일(KPI·표 머리·참고·산식)", bool(_sw20.get("on")) and bool(_sw20.get("head"))
+            and bool(_sw20.get("refHead")) and bool(_sw20.get("formula"))
+            and str((_sw20.get("kpi") or {}).get("cond1")) == str(vs_period_ok[20]["cond1_n"])
+            and str((_sw20.get("kpi") or {}).get("cond2")) == str(vs_period_ok[20]["cond2_n"])),
+        ("매집 세력 표 머리에 선택 기간(5일) 표기", "최근 5영업일 주가" in str(rise.get("head5"))
+            and "5일 평균 거래량" in str(rise.get("head5"))),
         ("매집 세력 조건 전환(1개 활성)", rise.get("subOn") == 1 and bool(rise.get("hasCond2Btn"))),
-        ("매집 세력 조건2 설명", bool(rise.get("cond2Desc")) and "30영업일" in rise_html),
-        ("매집 세력 참고 목록 = 30일 평균 3배 미만 상위 10", vs_near_ok),
-        ("매집 세력 참고 목록 내림차순", vs_near_sorted == sorted(vs_near_sorted, reverse=True)),
+        ("매집 세력 조건 라벨에 기간 표기", "5일 평균 3배↑" in str(rise.get("subLabels"))),
+        ("매집 세력 조건2 설명", bool(rise.get("cond2Desc")) and "5영업일" in rise_html),
+        ("매집 세력 참고 목록 = 5일 평균 3배 미만 상위 10", bool((rise.get("ref") or {}).get("head"))),
         ("매집 세력 참고 목록 분리", bool((rise.get("ref") or {}).get("block"))
-            and bool((rise.get("ref") or {}).get("head"))
             and bool((rise.get("ref") or {}).get("notCond"))
             and bool((rise.get("ref") or {}).get("afterMain"))),
         ("매집 세력 참고 목록이 조건 표에 안 섮임", not rise_leak),
-        ("매집 세력 시장 필터(한국)", rise.get("krRows") == len(kr_cond2) and bool(rise.get("krOn"))),
+        ("매집 세력 시장 필터(한국)", rise.get("krRows") == len(_kr_cond2) and bool(rise.get("krOn"))),
         ("매집 세력 종목 → 차트 이동", bool(rise.get("chartJump")) and rise.get("chartTab") == "chart"),
         ("매집 세력 뒤로가기 복귀", rise.get("backTab") == "rising"),
         ("매집 세력 undefined/NaN 없음", not re.search(r"\bundefined\b", rise_html)
@@ -4462,8 +4546,9 @@ fetch = function(){ return {
         ("매집 세력 0건 안내 문구", bool((rise.get("empty") or {}).get("msg"))
             and (rise.get("empty") or {}).get("rows") == 0
             and bool((rise.get("empty") or {}).get("ref"))),
-        ("매집 세력 이전 데이터 자체 계산(일봉)", str((rise.get("fallback") or {}).get("cond1")) == str(vc.get("cond1"))
-            and (rise.get("fallback") or {}).get("rows") == vc.get("cond1")
+        ("매집 세력 이전 데이터 자체 계산(일봉)", str((rise.get("fallback") or {}).get("cond1")) == str(_c5.get("cond1"))
+            and str((rise.get("fallback") or {}).get("cond2")) == str(_c5.get("cond2"))
+            and (rise.get("fallback") or {}).get("rows") == _c5.get("cond1")
             and not (rise.get("fallback") or {}).get("bad")),
     ]
 

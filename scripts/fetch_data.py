@@ -3565,68 +3565,73 @@ def last_bar_patch(spec: Dict[str, str], rows: List[Dict[str, Any]]) -> Optional
 # --------------------------------------------------------------------------------------
 # 매집 세력 포착 — 거래량 폭증 대비 주가가 눌린 종목
 # --------------------------------------------------------------------------------------
-# 사용자 정의(2026-12-02 최종 확정)
-#   조건 1: 최근 30영업일 '평균' 거래량이 평소(그 직전 3개월 = 60영업일 평균)의 3배 이상인 종목
-#   조건 2: 조건 1을 충족하면서 같은 30영업일 주가 등락률이 +3.0% 이하(<= 3.0%, 하락·보합 포함)인 종목
-# 비교 기준은 최근 30영업일 바로 앞의 60영업일(candles[-90:-30])이며 최근 30영업일과 절대 겹치지 않는다.
-# 90봉이 안 되는 종목은 남아 있는 직전 구간을 그대로 평소 기준으로 쓴다.
-VS_RECENT_DAYS = 30      # 최근 30영업일
-VS_BASE_DAYS = 60        # '평소' 기준 — 최근 30영업일 직전의 3개월(60영업일, 최근 30일 제외)
-VS_MULT = 3.0            # 조건 1: 30일 평균 거래량이 평소 대비 3배 이상
-VS_NEAR_MULT = 1.5       # 참고: 1.5배 이상~3배 미만(조건 충족 아님)
-VS_PRICE_CAP = 3.0       # 조건 2: 같은 기간 주가 등락률 +3.0% 이하
-VS_REF_TOP = 10          # 참고 목록 — 30일 평균 배수 상위 10종목
-
-VS_RULE_TEXT = (
-    f"최근 {VS_RECENT_DAYS}영업일 평균 거래량 ÷ 직전 3개월(최근 {VS_RECENT_DAYS}영업일 제외 {VS_BASE_DAYS}영업일) "
-    f"평균 거래량 ≥ {VS_MULT:.1f}배 · 최근 {VS_RECENT_DAYS}영업일 주가 등락률 ≤ +{VS_PRICE_CAP:.1f}%"
-)
+# 사용자 정의(2026-12-05 개정)
+#   · 30일 단일 기준이 '이미 많이 오른 종목'을 잡는다는 지적에 따라 5일 · 10일 · 20일 세 기간으로 나눈다.
+#   조건 1: 최근 N영업일(N=5·10·20) '평균' 거래량이 직전 60영업일(최근 N영업일 제외) 평균의 3배 이상인 종목
+#   조건 2: 조건 1을 충족하면서 같은 N영업일 주가 등락률이 +3.0% 이하(<= 3.0%, 하락·보합 포함)인 종목
+# 비교 기준은 최근 N영업일 바로 앞의 60영업일(candles[n-N-60:n-N])이며 최근 N영업일과 절대 겹치지 않는다.
+# 봉이 모자라면 남아 있는 직전 구간을 그대로 평소 기준으로 쓴다(base_days_used).
+VS_PERIODS = (5, 10, 20)  # 기간 세분화 — 5일 단타·10일 단기·20일 스윙
+VS_DEFAULT_PERIOD = 5     # 화면 기본 선택 기간
+VS_BASE_DAYS = 60         # '평소' 기준 — 최근 N영업일 직전의 3개월(60영업일, 최근 N영업일 제외)
+VS_MULT = 3.0             # 조건 1: N일 평균 거래량이 평소 대비 3배 이상
+VS_NEAR_MULT = 1.5        # 참고: 1.5배 이상~3배 미만(조건 충족 아님)
+VS_PRICE_CAP = 3.0        # 조건 2: 같은 기간 주가 등락률 +3.0% 이하
+VS_REF_TOP = 10           # 참고 목록 — N일 평균 배수 상위 10종목
 
 
-def volume_surge_block(candles: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """일봉(250봉)에서 '거래량 폭증 + 주가 눌림' 지표를 계산한다.
+def vs_rule_text(days: int) -> str:
+    return (f"최근 {days}영업일 평균 거래량 ÷ 직전 {VS_BASE_DAYS}영업일(최근 {days}영업일 제외) "
+            f"평균 거래량 ≥ {VS_MULT:.1f}배 · 최근 {days}영업일 주가 등락률 ≤ +{VS_PRICE_CAP:.1f}%")
 
-    * 평균 배수(avg_vol_ratio)   = 최근 30영업일 평균 거래량 ÷ 직전 3개월(60영업일, 최근 30일 제외) 평균 거래량
-    * 거래량 배수(max_vol_ratio) = 최근 30영업일 일별 거래량 최대값 ÷ 같은 직전 3개월 평균 거래량(보조 지표)
-    * 주가 등락률(price_change_recent_pct) = 30영업일 전 종가 → 최신 종가
+
+VS_RULE_TEXT = vs_rule_text(VS_DEFAULT_PERIOD)
+
+
+def volume_surge_period(candles: Optional[Dict[str, Any]], days: int) -> Dict[str, Any]:
+    """일봉(250봉)에서 기간 N영업일 기준 '거래량 폭증 + 주가 눌림' 지표를 계산한다.
+
+    * 평균 배수(avg_vol_ratio)   = 최근 N영업일 평균 거래량 ÷ 직전 60영업일(최근 N영업일 제외) 평균 거래량
+    * 거래량 배수(max_vol_ratio) = 최근 N영업일 일별 거래량 최대값 ÷ 같은 직전 60영업일 평균 거래량(보조 지표)
+    * 주가 등락률(price_change_recent_pct) = N영업일 전 종가 → 최신 종가
     """
     if not candles:
-        return {"available": False, "reason": "일봉 없음"}
+        return {"available": False, "recent_days": days, "reason": "일봉 없음"}
     times = candles.get("time") or []
     closes = candles.get("close") or []
     vols = candles.get("volume") or []
     n = min(len(times), len(closes), len(vols))
-    if n < VS_RECENT_DAYS + 1:
-        return {"available": False, "reason": f"일봉 부족({n}봉 < {VS_RECENT_DAYS + 1}봉)"}
+    if n < days + 1:
+        return {"available": False, "recent_days": days, "reason": f"일봉 부족({n}봉 < {days + 1}봉)"}
 
-    # 직전 3개월(60영업일) = 최근 30영업일 바로 앞 구간. 90봉이 없으면 남은 구간을 쓴다.
-    base_start = max(0, n - VS_RECENT_DAYS - VS_BASE_DAYS)
-    base = [float(v or 0) for v in vols[base_start: n - VS_RECENT_DAYS]]
-    recent = [float(v or 0) for v in vols[n - VS_RECENT_DAYS:]]
+    # 직전 60영업일 = 최근 N영업일 바로 앞 구간. 봉이 모자라면 남은 구간을 쓴다.
+    base_start = max(0, n - days - VS_BASE_DAYS)
+    base = [float(v or 0) for v in vols[base_start: n - days]]
+    recent = [float(v or 0) for v in vols[n - days:]]
     if not base or not recent:
-        return {"available": False, "reason": "비교 구간 일봉 없음"}
+        return {"available": False, "recent_days": days, "reason": "비교 구간 일봉 없음"}
     base_avg = sum(base) / len(base)
     if base_avg <= 0:
-        return {"available": False, "reason": "직전 3개월 평균 거래량 0"}
+        return {"available": False, "recent_days": days, "reason": f"직전 {VS_BASE_DAYS}영업일 평균 거래량 0"}
 
     max_vol = max(recent)
-    max_pos = recent.index(max_vol)          # 최근 30영업일 구간 안 위치
-    surge_idx = n - VS_RECENT_DAYS + max_pos  # 전체 일봉 기준 위치
+    max_pos = recent.index(max_vol)          # 최근 N영업일 구간 안 위치
+    surge_idx = n - days + max_pos           # 전체 일봉 기준 위치
     max_ratio = max_vol / base_avg
     avg_ratio = (sum(recent) / len(recent)) / base_avg
     surge_count = sum(1 for v in recent if base_avg > 0 and v / base_avg >= VS_MULT)
 
-    price_change = pct(closes[-1], closes[n - VS_RECENT_DAYS - 1])
+    price_change = pct(closes[-1], closes[n - days - 1])
     surge_day_change = pct(closes[surge_idx], closes[surge_idx - 1]) if surge_idx > 0 else None
     since_surge = pct(closes[-1], closes[surge_idx - 1]) if surge_idx > 0 else None
     surge_date = dt.datetime.fromtimestamp(times[surge_idx], dt.timezone.utc).date().isoformat()
 
-    # 주 기준은 '30일 평균 거래량 배수', 일별 최대 배수는 보조 참고치.
+    # 주 기준은 'N일 평균 거래량 배수', 일별 최대 배수는 보조 참고치.
     cond1 = avg_ratio >= VS_MULT
     cond2 = bool(cond1 and price_change is not None and price_change <= VS_PRICE_CAP)
     return {
         "available": True,
-        "recent_days": VS_RECENT_DAYS,
+        "recent_days": days,
         "base_days": VS_BASE_DAYS,
         "base_days_used": len(base),
         "base_avg_volume": round(base_avg),
@@ -3649,38 +3654,79 @@ def volume_surge_block(candles: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def volume_surge_block(candles: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """종목 하나의 매집 지표 — 5일·10일·20일 세 기간을 함께 담는다."""
+    periods = {str(d): volume_surge_period(candles, d) for d in VS_PERIODS}
+    ready = [p for p in periods.values() if p.get("available")]
+    if not ready:
+        return {"available": False, "reason": (periods[str(VS_PERIODS[0])] or {}).get("reason") or "일봉 없음",
+                "default_period": VS_DEFAULT_PERIOD, "periods": periods}
+    return {"available": True, "default_period": VS_DEFAULT_PERIOD, "periods": periods}
+
+
 def volume_surge_summary(stocks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """화면 상단용 요약 — 조건별 종목 코드·건수·참고 목록."""
-    rows = [s for s in stocks if (s.get("volume_surge") or {}).get("available")]
-    # 주 기준은 30일 평균 거래량 배수(내림차순).
-    key = lambda s: (-((s.get("volume_surge") or {}).get("avg_vol_ratio") or 0),
-                     -((s.get("volume_surge") or {}).get("max_vol_ratio") or 0), str(s.get("code")))
-    cond1 = sorted([s for s in rows if s["volume_surge"].get("cond1")], key=key)
-    cond2 = sorted([s for s in rows if s["volume_surge"].get("cond2")], key=key)
-    # 참고 목록 = 조건 미충족 중 30일 평균 배수 상위 10종목(3배 미만)
-    refs = sorted([s for s in rows if not s["volume_surge"].get("cond1")], key=key)[:VS_REF_TOP]
+    """화면 상단용 요약 — 기간(5·10·20일)마다 조건별 종목 코드·건수·참고 목록."""
+    def pblock(s, days):
+        return (((s.get("volume_surge") or {}).get("periods") or {}).get(str(days)) or {})
+
+    periods_out: Dict[str, Any] = {}
     asof = None
-    for s in sorted(rows, key=lambda x: str((x.get("volume_surge") or {}).get("surge_date") or "")):
-        asof = (s.get("volume_surge") or {}).get("surge_date") or asof
+    for days in VS_PERIODS:
+        rows = [s for s in stocks if pblock(s, days).get("available")]
+        # 주 기준은 N일 평균 거래량 배수(내림차순).
+        key = lambda s: (-(pblock(s, days).get("avg_vol_ratio") or 0),
+                         -(pblock(s, days).get("max_vol_ratio") or 0), str(s.get("code")))
+        cond1 = sorted([s for s in rows if pblock(s, days).get("cond1")], key=key)
+        cond2 = sorted([s for s in rows if pblock(s, days).get("cond2")], key=key)
+        # 참고 목록 = 조건 1 미충족 중 N일 평균 배수 상위 10종목
+        refs = sorted([s for s in rows if not pblock(s, days).get("cond1")], key=key)[:VS_REF_TOP]
+        for s in rows:
+            sd = pblock(s, days).get("surge_date")
+            if sd and (not asof or sd > asof):
+                asof = sd
+        periods_out[str(days)] = {
+            "recent_days": days,
+            "base_days": VS_BASE_DAYS,
+            "multiple": VS_MULT,
+            "near_multiple": VS_NEAR_MULT,
+            "price_cap_pct": VS_PRICE_CAP,
+            "main_metric": "avg_vol_ratio",
+            "formula": vs_rule_text(days),
+            "universe": len(stocks),
+            "counts": {"universe": len(stocks), "cond1": len(cond1), "cond2": len(cond2),
+                       "near": len(refs)},
+            "cond1": [s["code"] for s in cond1],
+            "cond2": [s["code"] for s in cond2],
+            "near": [{"code": s["code"], "name": s.get("name"),
+                      "multiple": pblock(s, days).get("avg_vol_ratio"),
+                      "avg_multiple": pblock(s, days).get("avg_vol_ratio"),
+                      "max_multiple": pblock(s, days).get("max_vol_ratio")}
+                     for s in refs],
+            "note": (f"조건 1은 최근 {days}영업일 '평균' 거래량이 직전 {VS_BASE_DAYS}영업일(최근 {days}영업일 제외) "
+                     f"평균의 {VS_MULT:.1f}배 이상인 종목, 조건 2는 그중 같은 기간 주가 등락률이 +{VS_PRICE_CAP:.0f}% "
+                     f"이하로 눌린 종목(매집 의심)입니다. 참고 목록은 조건 1 미충족 종목의 {days}일 평균 배수 "
+                     f"상위 {VS_REF_TOP}개이며 조건 1·2 결과와 섞지 않습니다."),
+        }
+
+    base = periods_out[str(VS_DEFAULT_PERIOD)]
     return {
         "asof": asof,
-        "rule": {"recent_days": VS_RECENT_DAYS, "base_days": VS_BASE_DAYS, "multiple": VS_MULT,
+        "default_period": VS_DEFAULT_PERIOD,
+        "periods_list": list(VS_PERIODS),
+        "rule": {"recent_days": VS_DEFAULT_PERIOD, "base_days": VS_BASE_DAYS, "multiple": VS_MULT,
                  "near_multiple": VS_NEAR_MULT, "price_cap_pct": VS_PRICE_CAP,
-                 "main_metric": "avg_vol_ratio"},
-        "formula": VS_RULE_TEXT,
+                 "main_metric": "avg_vol_ratio", "periods": list(VS_PERIODS)},
+        "formula": base["formula"],
         "universe": len(stocks),
-        "counts": {"universe": len(stocks), "cond1": len(cond1), "cond2": len(cond2),
-                   "near": len(refs)},
-        "cond1": [s["code"] for s in cond1],
-        "cond2": [s["code"] for s in cond2],
-        "near": [{"code": s["code"], "name": s.get("name"),
-                  "multiple": s["volume_surge"]["avg_vol_ratio"],
-                  "avg_multiple": s["volume_surge"]["avg_vol_ratio"],
-                  "max_multiple": s["volume_surge"].get("max_vol_ratio")}
-                 for s in refs],
-        "note": ("조건 1은 최근 30영업일 '평균' 거래량이 직전 3개월(최근 30영업일 제외 60영업일) 평균의 3배 이상인 종목, "
-                 "조건 2는 그중 같은 기간 주가 등락률이 +3% 이하로 눌린 종목(매집 의심)입니다. "
-                 "참고 목록은 조건 미충족 종목의 30일 평균 배수 상위 10개이며 조건 1·2 결과와 섞지 않습니다."),
+        "counts": base["counts"],          # (호환) 기본 기간(5일) 건수
+        "cond1": base["cond1"],            # (호환) 기본 기간(5일)
+        "cond2": base["cond2"],
+        "near": base["near"],
+        "note": (f"기간을 5일·10일·20일로 나눠 봅니다(기본 {VS_DEFAULT_PERIOD}일). "
+                 f"조건 1은 최근 N영업일 '평균' 거래량이 직전 {VS_BASE_DAYS}영업일 평균의 {VS_MULT:.1f}배 이상, "
+                 f"조건 2는 그중 같은 기간 주가 등락률이 +{VS_PRICE_CAP:.0f}% 이하로 눌린 종목입니다. "
+                 f"참고 목록은 조건 1 미충족 종목의 N일 평균 배수 상위 {VS_REF_TOP}개입니다."),
+        "periods": periods_out,
     }
 
 
@@ -6779,6 +6825,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "supply_history_days": len(supply["history"]),
                 "volume_surge_cond1": volume_surge["counts"]["cond1"],
                 "volume_surge_cond2": volume_surge["counts"]["cond2"],
+                **{f"volume_surge_cond{_n}_{_d}": (((volume_surge.get("periods") or {}).get(str(_d)) or {}).get("counts") or {}).get(f"cond{_n}", 0)
+                   for _d in VS_PERIODS for _n in (1, 2)},
                 "strategy_dual_momentum": strategy["counts"]["dual_momentum"],
                 "strategy_value_quality": strategy["counts"]["value_quality"],
                 "strategy_vcp": strategy["counts"]["vcp"],
@@ -6939,7 +6987,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
           f"뉴스 {sum(1 for s in stocks if s.get('news'))}종·{sum(len(s.get('news') or []) for s in stocks)}건 / "
           f"일정 {sum(1 for s in stocks if s.get('events'))}종 / "
           f"상장법인 {krx.get('counts', {}).get('total', 0)} / "
-          f"매집 포착 조건1 {volume_surge['counts']['cond1']}·조건2 {volume_surge['counts']['cond2']} / "
+          f"매집 포착 " + " · ".join(
+              f"{_d}일 {(((volume_surge.get('periods') or {}).get(str(_d)) or {}).get('counts') or {}).get('cond1', 0)}"
+              f"/{(((volume_surge.get('periods') or {}).get(str(_d)) or {}).get('counts') or {}).get('cond2', 0)}"
+              for _d in VS_PERIODS) + " (조건1/조건2) / "
           f"수급 기준일 {supply.get('bizdate')} (이력 {len(supply['history'])}일)")
     if WARNINGS:
         print(f"[fetch] 경고 {len(WARNINGS)}건:")

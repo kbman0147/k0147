@@ -355,10 +355,12 @@ def _mid_parts(s: Dict[str, Any]) -> Tuple[Dict[str, Optional[float]], Dict[str,
     dual_s = _lin_score(dual, [(-30, 20), (-10, 42), (0, 64), (20, 82), (50, 94), (100, 100)])
     mom = _total({"m20": m20_s, "m60": m60_s, "dual": dual_s}, {"m20": 0.40, "m60": 0.35, "dual": 0.25})
 
-    # ④ 흐름 — OBV(70%) + 30일 거래량 배수(30%)
+    # ④ 흐름 — OBV(70%) + 20일 거래량 배수(30%)  ※ 매집 지표는 5·10·20일로 세분화되어 20일 값을 쓴다
     obv_state = str(((s.get("precision") or {}).get("indicators") or {}).get("obv", {}).get("state") or "")
     obv_s = 100.0 if "상승" in obv_state else (20.0 if "하락" in obv_state else (50.0 if obv_state else None))
-    avgvr = _num((s.get("volume_surge") or {}).get("avg_vol_ratio"))
+    _vs = s.get("volume_surge") or {}
+    _vs20 = ((_vs.get("periods") or {}).get("20") or {})
+    avgvr = _num(_vs20.get("avg_vol_ratio") if _vs20 else _vs.get("avg_vol_ratio"))
     vr_s = _lin_score(avgvr, [(0.6, 20), (0.9, 40), (1.0, 50), (1.3, 72), (2.0, 88), (3.0, 100)])
     flow = _total({"obv": obv_s, "vr": vr_s}, {"obv": 0.70, "vr": 0.30})
 

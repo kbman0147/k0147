@@ -3868,6 +3868,8 @@ html[data-theme="light"] .dt-plan .target b { color: #1a7f3c; }
   }
   .brand { grid-column: 1; grid-row: 1; gap: 6px; }
   .top-actions { grid-column: 2; grid-row: 1; gap: 6px; }
+  /* 2단이 되면서 제목 줄에 쓸 수 있는 폭이 생겼다 — 메타 줄이 (국… 으로 잘리지 않게 폭을 풀어 준다. */
+  .meta { max-width: 100%; font-size: 9.5px; }
   #asofPill {
     grid-column: 1 / -1; grid-row: 2;
     justify-self: start; align-self: center;

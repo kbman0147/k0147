@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Stock Insight · 개인투자용 시장 분석</title>
-<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·추세전환감지·오늘의 단타(거래대금·VWAP·변동성으로 고른 12종목)·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·추세전환감지·오늘의 종목(거래대금·VWAP·변동성으로 고른 12종목)·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261204-5" />
+<link rel="stylesheet" href="styles.css?v=20261204-6" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -28,6 +28,10 @@
   </div>
   <div class="top-actions">
     <span id="asofPill" class="pill">기준일 —</span>
+    <button id="rtBtn" class="rt-btn" type="button" title="KIS 실시간 시세 연결"
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="rtModal">
+      <span class="rt-dot" aria-hidden="true">⚡</span><span class="rt-label">실시간 연결</span><span class="rt-time" hidden></span>
+    </button>
     <button id="reloadBtn" class="icon-btn" title="데이터 새로고침" aria-label="데이터 새로고침">⟳</button>
     <button id="themeBtn" class="icon-btn" title="라이트/다크 전환" aria-label="테마 전환">☾</button>
     <button id="shareBtn" class="icon-btn" type="button" title="공유" aria-label="공유"
@@ -57,7 +61,7 @@
   <button class="tab" id="tab-company" role="tab" data-tab="company" aria-controls="panel-company" aria-selected="false"><span class="t-full">기업분석</span><span class="t-short">기업분석</span></button>
   <button class="tab" id="tab-paper" role="tab" data-tab="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🤖</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
   <button class="tab" id="tab-reversal" role="tab" data-tab="reversal" aria-controls="panel-reversal" aria-selected="false" aria-label="추세전환감지"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-full">추세전환감지</span><span class="t-short">추세전환감지</span></button>
-  <button class="tab" id="tab-daytrading" role="tab" data-tab="daytrading" aria-controls="panel-daytrading" aria-selected="false" aria-label="오늘의 단타"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">오늘의 단타</span><span class="t-short">오늘의 단타</span></button>
+  <button class="tab" id="tab-daytrading" role="tab" data-tab="daytrading" aria-controls="panel-daytrading" aria-selected="false" aria-label="오늘의 종목"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">오늘의 종목</span><span class="t-short">오늘의 종목</span></button>
 </nav>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -170,13 +174,14 @@
       <p class="hint">맨 위 <b>지금 시장의 방향성</b>에서 결론을 먼저 보고, ①~④ 카드에서 근거를 확인하세요. 1시간 단위 갱신(장중)·일봉 기준입니다.</p>
     </div>
     <div id="trAlert"></div>
+    <div id="trLive" class="rt-live" hidden></div>
     <div id="reversalBody"></div>
   </section>
 
-  <!-- 🎯 오늘의 단타 -->
+  <!-- 🎯 오늘의 종목 -->
   <section class="panel" id="panel-daytrading" role="tabpanel" aria-labelledby="tab-daytrading" hidden>
     <div class="panel-head">
-      <h2>🎯 오늘의 단타</h2>
+      <h2>🎯 오늘의 종목</h2>
       <p class="hint">맨 위 신호등에서 <b>오늘 단타해도 되는 날인지</b>를 먼저 보고, ② 후보 카드를 누르면 차트·시그널 탭에서 그 종목 차트가 열립니다.</p>
     </div>
     <div id="dtEnv"></div>
@@ -192,6 +197,33 @@
   <div class="src" id="sources"></div>
 </footer>
 
-<script src="app.js?v=20261204-5"></script>
+<div id="rtModal" class="rt-modal" hidden role="dialog" aria-modal="true" aria-labelledby="rtModalTitle">
+  <div class="rt-modal-card" role="document">
+    <div class="rt-modal-head">
+      <h3 id="rtModalTitle">⚡ 실시간 시세 연결</h3>
+      <button id="rtClose" class="rt-x" type="button" aria-label="닫기">✕</button>
+    </div>
+    <p class="rt-desc">Railway에 실시간 서버를 올린 뒤 주소를 넣으면 <b>장중 20초마다 자동으로</b> 지수·수급·종목 현재가가 갱신됩니다. 서버가 없으면 지금처럼 수집 데이터로 보입니다.</p>
+    <label class="rt-field" for="rtUrl">
+      <span>실시간 서버 주소</span>
+      <input id="rtUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+             placeholder="https://xxxx.up.railway.app" />
+    </label>
+    <div class="rt-actions">
+      <button id="rtTest" class="btn-primary" type="button">연결 테스트 및 저장</button>
+      <button id="rtOff" class="chip" type="button">연결 해제</button>
+    </div>
+    <div id="rtStatus" class="rt-status" hidden></div>
+    <div id="rtMsg" class="rt-msg" role="status" aria-live="polite"></div>
+    <ol class="rt-steps">
+      <li>Railway에서 이 저장소의 <code>realtime_server</code> 폴더를 Root Directory로 배포합니다.</li>
+      <li>환경변수에 <code>KIS_APP_KEY</code>·<code>KIS_APP_SECRET</code>을 넣고 재배포합니다.</li>
+      <li>발급된 <code>https://….up.railway.app</code> 주소를 위에 붙여 넣고 테스트합니다.</li>
+    </ol>
+    <p class="rt-foot">주소는 이 브라우저에만 저장되고, 실시간 값은 화면에 덮어쓰기만 합니다. 연결을 해제하면 기존 수집 데이터로 돌아갑니다. 자세한 안내는 <code>realtime_server/README.md</code>.</p>
+  </div>
+</div>
+
+<script src="app.js?v=20261204-6"></script>
 </body>
 </html>

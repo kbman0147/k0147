@@ -1,0 +1,15 @@
+# Railway 배포 설정
+# Railway 프로젝트에서 이 폴더(realtime_server)를 Root Directory 로 지정하면
+# 아래 설정만으로 빌드·실행됩니다.
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+startCommand = "uvicorn main:app --host 0.0.0.0 --port $PORT"
+healthcheckPath = "/health"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+numReplicas = 1

@@ -374,7 +374,7 @@ try {
   out.reversal.chartName = ((__els['#chartBody'] || {})._html || '').slice(0, 200);
 } catch (e) { out.errors.push('reversal: ' + (e && e.stack ? e.stack : e)); }
 
-// ---- 🎯 오늘의 단타 탭 ----
+// ---- 🎯 오늘의 종목 탭 ----
 out.daytrading = {};
 try {
   var __dtTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'daytrading'; })[0];
@@ -614,6 +614,58 @@ try {
     out.share.closed = sm.hidden === true && sb.getAttribute('aria-expanded') === 'false';
   }
 } catch (e) { out.errors.push('share: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- ⚡ 실시간(KIS) 연결 (헤더 버튼·모달·스냅샷 반영·해제 원복) ----
+out.realtime = {};
+try {
+  var rBtn = __els['#rtBtn'], rModal = __els['#rtModal'];
+  out.realtime.btn = !!rBtn;
+  out.realtime.bound = !!(rBtn && (rBtn._h || {}).click);
+  if (rBtn && rBtn._h && rBtn._h.click) {
+    rModal.hidden = true; rBtn.setAttribute('aria-expanded', 'false');
+    rBtn._h.click({ stopPropagation: function () {} });
+    out.realtime.opened = rModal.hidden === false && rBtn.getAttribute('aria-expanded') === 'true';
+    var rClose = __els['#rtClose'];
+    if (rClose && rClose._h && rClose._h.click) rClose._h.click();
+    out.realtime.closed = rModal.hidden === true && rBtn.getAttribute('aria-expanded') === 'false';
+  }
+  var calc = (typeof window !== 'undefined' && window.__siCalc) || {};
+  if (calc.rt) {
+    var snap = {
+      ok: true, kis_configured: true, market_open: true,
+      server_time_kst: '2026-12-04T10:12:33+09:00',
+      indices: {
+        KOSPI: { key: 'KOSPI', name: '코스피', price: 4100.55, change: 12.34, change_pct: 0.3 },
+        KOSDAQ: { key: 'KOSDAQ', name: '코스닥', price: 900.12, change: -5.5, change_pct: -0.61 }
+      },
+      supply: { KOSPI: { foreign_eok: -9888, institution_eok: 4577, individual_eok: 5210,
+                         program: { arb_eok: -120, nonarb_eok: -12530, total_eok: -12650 } } },
+      stocks: [{ code: '018260', price: 239500, change: 7000, change_pct: 3.01, value_eok: 4246.8, strength: 92.1 }],
+      warnings: []
+    };
+    calc.rt.apply(snap);
+    var st = calc.rt.state();
+    out.realtime.on = !!st.on;
+    out.realtime.at = st.at || '';
+    out.realtime.px = !!calc.rt.val('index:KOSPI');
+    out.realtime.codes = calc.rt.codes();
+    out.realtime.tab = calc.rt.tab ? calc.rt.tab() : '?';
+    out.realtime.grid = (__els['#indexGrid'] || {})._html || '';
+    // 단타 탭을 열어 후보 카드가 실시간 값을 쓰는지 본다.
+    var dtTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'daytrading'; })[0];
+    if (dtTab && dtTab._h && dtTab._h.click) dtTab._h.click();
+    out.realtime.picks = (__els['#dtPicks'] || {})._html || '';
+    // 추세전환 탭으로 옴겨 실시간 지수·수급 카드를 확인한다.
+    var rvTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'reversal'; })[0];
+    if (rvTab && rvTab._h && rvTab._h.click) rvTab._h.click();
+    out.realtime.live = (__els['#trLive'] || {})._html || '';
+    out.realtime.liveHidden = (__els['#trLive'] || {}).hidden === true;
+    calc.rt.disconnect();
+    out.realtime.offState = !calc.rt.state().on && !calc.rt.val('index:KOSPI');
+    out.realtime.restored = (__els['#indexGrid'] || {})._html || '';
+    out.realtime.liveAfter = (__els['#trLive'] || {})._html || '';
+  }
+} catch (e) { out.errors.push('realtime: ' + (e && e.stack ? e.stack : e)); }
 
   // 💡 차트 해석 박스 — 카드 HTML 에서 이 카드의 해석 블록만 잘라 본다.
   var ciOf = function (h) {
@@ -2956,7 +3008,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     out.append((f"{w}px ⑤ 점 위에 마우스 → 툴팁 ({_et})", False))
                 out.append((f"{w}px 추세전환감지 점검 중 JS 오류 없음", not _err2))
 
-                # (4-z-1) 🎯 오늘의 단타 — ① 신호등 ② 후보(필터·차트 이동) ③ 시간대 전략·5대 철칙
+                # (4-z-1) 🎯 오늘의 종목 — ① 신호등 ② 후보(필터·차트 이동) ③ 시간대 전략·5대 철칙
                 DT_JS = r"""() => {
                   const panel = document.querySelector('#panel-daytrading');
                   const env = panel.querySelector('.dt-env');
@@ -3000,9 +3052,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 dt = pg2.evaluate(DT_JS)
                 out += [
                     (f"{w}px 🎯 탭 라벨 '{dt['tabLabel']}' (축약 {dt['shortVisible']} · 전체 {dt['fullVisible']})",
-                     "오늘의 단타" in (dt["tabLabel"] or "") and (dt["shortVisible"] or dt["fullVisible"])),
+                     "오늘의 종목" in (dt["tabLabel"] or "") and (dt["shortVisible"] or dt["fullVisible"])),
                     (f"{w}px ① 난이도 신호등 '{dt['label']}' · 램프 {dt['lights']}칸(켜짐 {dt['litOn']}) · 근거 {dt['ev']}개",
-                     bool(dt["title"]) and "오늘의 단타" in dt["title"] and dt["env"]
+                     bool(dt["title"]) and "오늘의 종목" in dt["title"] and dt["env"]
                      and bool(dt["label"]) and dt["lights"] == 3 and dt["litOn"] == 1 and dt["ev"] >= 3),
                     (f"{w}px ① 권장 비중 '{dt['size'][:16]}' · 행동 지침 {dt['checks']}줄",
                      len(dt["size"]) > 4 and dt["checks"] == 3),
@@ -3017,7 +3069,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px ③ 시간대 전략 {dt['sessions']}개 {dt['times']} · 5대 철칙 {dt['rules']}개",
                      dt["sessions"] == 3 and dt["rules"] == 5
                      and dt["times"] == ["09:00~09:40", "10:30~14:00", "14:30~15:20"]),
-                    (f"{w}px 오늘의 단타 undefined/NaN 없음", not dt["bad"]),
+                    (f"{w}px 오늘의 종목 undefined/NaN 없음", not dt["bad"]),
                 ]
                 # 유형 필터를 누르면 그 유형만 남는다
                 _all_rows = dt["rows"]
@@ -3045,7 +3097,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 _dhas = pg2.evaluate("() => !!document.querySelector('#panel-chart .chart-stack, #panel-chart #priceChart')")
                 out.append((f"{w}px ② 후보 클릭('{_pick}') → 차트 탭 이동(활성 '{_dact}')",
                             _dact == "chart" and _dhas and str(_pick).startswith("stock:")))
-                out.append((f"{w}px 오늘의 단타 점검 중 JS 오류 없음", not _err2))
+                out.append((f"{w}px 오늘의 종목 점검 중 JS 오류 없음", not _err2))
                 ctx2.close()
 
             # (4-z-2) ⑦ 보유종목을 등록하면 흐름표가 채워지는지(1920)
@@ -4494,6 +4546,42 @@ fetch = function(){ return {
         ("공유 링크에 개인 기록(localStorage) 미포함 안내", "localStorage 에만" in open(f"{ROOT}/app.js", encoding="utf-8").read()),
     ]
 
+    # ---- ⚡ 실시간(KIS) 연결 ----
+    rtl = res.get("realtime") or {}
+    _app_js = open(f"{ROOT}/app.js", encoding="utf-8").read()
+
+    def _num_in(text, value, digits=2):
+        plain = f"{value:.{digits}f}"
+        grouped = f"{value:,.{digits}f}"
+        return plain in text or grouped in text
+
+    checks += [
+        ("헤더 실시간 버튼·모달 마크업", 'id="rtBtn"' in INDEX_HTML and 'id="rtModal"' in INDEX_HTML
+            and 'id="rtUrl"' in INDEX_HTML and 'id="rtTest"' in INDEX_HTML and 'id="rtOff"' in INDEX_HTML
+            and '연결 테스트 및 저장' in INDEX_HTML and '20초마다' in INDEX_HTML),
+        ("실시간 버튼 클릭 → 모달 열림/닫힘", bool(rtl.get("bound")) and bool(rtl.get("opened"))
+            and bool(rtl.get("closed"))),
+        ("실시간 스냅샷 → 지수 카드 현재가·등락·실시간 배지",
+         _num_in(rtl.get("grid", ""), 4100.55, 2) and ("+0.30%" in rtl.get("grid", "") or "+0.3%" in rtl.get("grid", ""))
+         and "rt-tag" in rtl.get("grid", "")),
+        ("실시간 스냅샷 → 오늘의 종목 후보 현재가·배지",
+         _num_in(rtl.get("picks", ""), 239500, 0) and "rt-tag" in rtl.get("picks", "")),
+        ("실시간 스냅샷 → 보유종목 현재가에 실시간 적용(주입한 종목코드 반영)",
+         "018260" in (rtl.get("codes") or [])),
+        ("실시간 스냅샷 → 추세전환 실시간 수급 카드(외국인·프로그램 차익/비차익)",
+         "실시간 지수·수급" in rtl.get("live", "")
+         and ("-9,888억" in rtl.get("live", "") or "-9888억" in rtl.get("live", ""))
+         and "차익" in rtl.get("live", "") and "비차익" in rtl.get("live", "")),
+        ("연결 해제 → 수집 데이터 원복(실시간 배지·값 제거)",
+         bool(rtl.get("offState")) and "rt-tag" not in rtl.get("restored", "")
+         and not _num_in(rtl.get("restored", ""), 4100.55, 2)),
+        ("실시간 폴링·저장 키 구현", "si-rt-url" in _app_js and "RT_POLL_OPEN = 20000" in _app_js
+            and "/api/realtime/snapshot" in _app_js and "/health" in _app_js
+            and "localStorage.setItem(RT_LS" in _app_js),
+        ("실시간 종목코드 30개 제한·수집 데이터 fallback", "slice(0, 30)" in _app_js
+            and "rtFormSafe" in _app_js and "rtStopTimer" in _app_js),
+    ]
+
     for label, html in (("기업분석 리포트", by_name), ("기업분석 미수록", by_biz)):
         if re.search(r"\bundefined\b", html) or re.search(r"\bNaN\b", html):
             ok = False
@@ -4661,10 +4749,10 @@ fetch = function(){ return {
         ("추세전환감지 undefined/NaN 없음", not _rv.get("bad")),
     ]
 
-    # ---- 🎯 오늘의 단타 ----
+    # ---- 🎯 오늘의 종목 ----
     _dt = res.get("daytrading") or {}
     checks += [
-        ("🎯 오늘의 단타 데이터(daytrading) 존재", bool(_dt.get("has"))),
+        ("🎯 오늘의 종목 데이터(daytrading) 존재", bool(_dt.get("has"))),
         (f"① 난이도 신호등 카드('{_dt.get('envLabel')}' · 신호 {_dt.get('lamps')}칸 · 근거 {_dt.get('ev')}개)",
          bool(_dt.get("envCard")) and bool(_dt.get("envLabel")) and (_dt.get("lamps") or 0) == 1
          and (_dt.get("ev") or 0) >= 3),
@@ -4685,7 +4773,7 @@ fetch = function(){ return {
         (f"③ 시간대 전략 {_dt.get('sessions')}개({_dt.get('sessionNames')}) · 5대 철칙 {_dt.get('rules')}개({_dt.get('rulesNames')})",
          (_dt.get("sessions") or 0) == 3 and _dt.get("sessionNames") == 3
          and (_dt.get("rules") or 0) == 5 and _dt.get("rulesNames") == 5),
-        ("오늘의 단타 undefined/NaN 없음", not _dt.get("bad")),
+        ("오늘의 종목 undefined/NaN 없음", not _dt.get("bad")),
     ]
 
     print("\n== 콘텐츠 확인 ==")

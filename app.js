@@ -404,6 +404,7 @@
     try { STATE.dartKey = localStorage.getItem('si-dart-key') || ''; } catch (e) { STATE.dartKey = ''; }
     $('#reloadBtn').addEventListener('click', function () { loadData(true); });
     bindShare();
+    initRealtime();
     initHistory();
     loadData(false);
   }
@@ -509,6 +510,7 @@
         loadCompanies();
         loadKrx();
         if (!etfList().length) loadEtfList();
+        if (STATE.rt && STATE.rt.on) rtPoll();   // 새 데이터에 맞춰 종목코드 목록으로 다시 받는다
       })
       .catch(function (err) {
         var box = $('#errorBox');
@@ -705,22 +707,28 @@
      절대 등락·통화·추세는 title(길게 누르기/마우스 오버)로 접어 둔다. */
   function indexCard(ix) {
     var pos = ix.ma_position_pct || {};
-    var dir = cls(ix.change_pct);
+    var live = rtVal('index:' + ix.key);      // 실시간 연결 시 현재가·등락만 덮어쓴다(차트·MA는 수집 데이터 그대로)
+    var price = live ? live.price : ix.close;
+    var chgPct = live ? live.change_pct : ix.change_pct;
+    var chgVal = live ? live.change : ix.change;
+    var dir = cls(chgPct);
     var sig = ix.signal || {};
     var sigLabel = sig.label || '—';
     var dot = sigLabel.indexOf('·');
     var sigShort = dot > 0 ? sigLabel.slice(0, dot) : sigLabel;   // 카드가 좁아도 배지가 넘치지 않게
     var tip = ix.name + ' ' + (ix.symbol || '') +
-      ' · ' + fmt(ix.close, 2) + ' · ' + arrow(ix.change_pct) + ' ' + fmt(Math.abs(ix.change || 0), 2) +
-      ' (' + pct(ix.change_pct) + ')' +
+      ' · ' + fmt(price, 2) + ' · ' + arrow(chgPct) + ' ' + fmt(Math.abs(chgVal || 0), 2) +
+      ' (' + pct(chgPct) + ')' +
       ' · ' + sigLabel +
       (ix.trend ? ' · ' + ix.trend : '') +
-      (ix.currency ? ' · ' + ix.currency : '');
+      (ix.currency ? ' · ' + ix.currency : '') +
+      (live ? ' · KIS 실시간' : '');
     return '<article class="idx-card clickable" data-target="index:' + ix.key + '" tabindex="0" role="button" title="' + tip + '">' +
       '<div class="idx-top"><span class="idx-name">' + ix.name + '</span>' +
       '<span class="badge sig-' + (sig.grade || 3) + '">' + sigShort + '</span></div>' +
-      '<div class="idx-price"><b>' + fmt(ix.close, 2) + '</b>' +
-      '<span class="chg ' + dir + '">' + arrow(ix.change_pct) + ' ' + fmt(Math.abs(ix.change_pct || 0), 2) + '%</span></div>' +
+      '<div class="idx-price"><b>' + fmt(price, 2) + '</b>' +
+      '<span class="chg ' + dir + '">' + arrow(chgPct) + ' ' + fmt(Math.abs(chgPct || 0), 2) + '%</span>' +
+      rtTag('index:' + ix.key) + '</div>' +
       '<div class="idx-spark">' + sparkline(ix.spark, dir === 'up' ? cssVar('--up') : cssVar('--down'), 22) + '</div>' +
       '<div class="idx-meta">' +
       '<span>MA20<em class="' + cls(pos.ma20) + '"> ' + pct(pos.ma20, 1) + '</em></span>' +
@@ -732,10 +740,13 @@
 
   /* ---------------------------------------------------------------- 오늘의 시황 스트립 */
   function stripIndexCard(ix) {
+    var live = rtVal('index:' + ix.key);
+    var price = live ? live.price : ix.close;
+    var chgPct = live ? live.change_pct : ix.change_pct;
     return '<div class="strip-item clickable" data-target="index:' + ix.key + '" tabindex="0" role="button">' +
-      '<span class="strip-label">' + ix.name + '</span>' +
-      '<b class="' + cls(ix.change_pct) + '">' + fmt(ix.close, 2) + '</b>' +
-      '<small class="' + cls(ix.change_pct) + '">' + arrow(ix.change_pct) + ' ' + pct(ix.change_pct) + '</small></div>';
+      '<span class="strip-label">' + ix.name + (live ? ' <em class="rt-mini">실시간</em>' : '') + '</span>' +
+      '<b class="' + cls(chgPct) + '">' + fmt(price, 2) + '</b>' +
+      '<small class="' + cls(chgPct) + '">' + arrow(chgPct) + ' ' + pct(chgPct) + '</small></div>';
   }
 
   function stripFxCard(x, label) {
@@ -1388,7 +1399,8 @@
     el.textContent = msg;
     el.hidden = false;
     el.classList.add('is-on');
-    if (toastTimer) clearTimeout(toastTimer);
+    if (toastTimer && typeof clearTimeout === 'function') clearTimeout(toastTimer);
+    if (typeof setTimeout !== 'function') return;   // 타이머가 없는 점검 환경에서도 오류 없이
     toastTimer = setTimeout(function () {
       el.classList.remove('is-on');
       el.hidden = true;
@@ -6696,6 +6708,7 @@
       return;
     }
     renderReversalAlert(blk);
+    renderRtLive();          // 실시간 연결 시 맨 위에 KIS 지수·수급 카드를 덧붙인다
 
     // ① 해외 선행 신호
     var L = blk.leading || {};
@@ -6893,7 +6906,7 @@
   }
 
   /* ================================================================
-     🎯 오늘의 단타 — ① 오늘 단타해도 되는 날? ② TOP 후보 ③ 시간대 전략·5대 철칙
+     🎯 오늘의 종목 — ① 오늘 단타해도 되는 날? ② TOP 후보 ③ 시간대 전략·5대 철칙
      · 데이터는 수집기가 만든 daytrading 블록(점수·기준선·유형)을 그대로 씁니다.
      · 후보 카드를 누르면 차트·시그널 탭에서 그 종목 차트가 열립니다(data-target).
      ================================================================ */
@@ -6933,6 +6946,10 @@
 
   function dtPickRow(p) {
     var parts = p.parts || {};
+    var live = rtVal('stock:' + p.code);
+    var px = live ? live.price : p.price;
+    var chgPct = live ? live.change_pct : p.change_pct;
+    var valueEok = (live && live.value_eok !== null && live.value_eok !== undefined) ? live.value_eok : p.value_eok;
     var tip = '점수 근거 — 유동성 ' + (parts.liquidity || 0) + ' · 거래량 ' + (parts.volume || 0) +
       ' · 자리 ' + (parts.place || 0) + ' · 리스크 ' + (parts.risk || 0) + '/100';
     var badge = p.is_etf ? '<span class="dt-etf">ETF</span>' : '';
@@ -6946,10 +6963,11 @@
           '<span class="dt-badge t-' + escHtml(p.type_key) + '">' + escHtml(p.type) + '</span>' +
         '</div>' +
         '<div class="dt-nums">' +
-          '<span class="px">' + dtPrice(p.price) + '</span>' +
-          '<span class="' + cls(p.change_pct) + '">' + pct(p.change_pct, 2) + '</span>' +
-          '<span>거래대금 <b>' + fmt(p.value_eok, 0) + '억</b></span>' +
+          '<span class="px">' + dtPrice(px) + '</span>' +
+          '<span class="' + cls(chgPct) + '">' + pct(chgPct, 2) + '</span>' +
+          '<span>거래대금 <b>' + fmt(valueEok, 0) + '억</b></span>' +
           '<span>거래량 <b>' + fmt(p.volume_ratio, 2) + '배</b></span>' +
+          rtTag('stock:' + p.code) +
         '</div>' +
         '<div class="dt-plan">' +
           '<span class="entry"><em>진입 참고</em><b>' + dtPrice(p.entry) + '</b></span>' +
@@ -6978,7 +6996,7 @@
       ? rows.map(dtPickRow).join('')
       : '<p class="dt-empty">이 유형에 맞는 후보가 오늘은 없습니다. 다른 유형을 눌러 보세요.</p>';
     return '<article class="card dt-card">' +
-      '<div class="dt-card-head"><h3>② 오늘의 단타 TOP 후보</h3>' +
+      '<div class="dt-card-head"><h3>② 오늘의 종목 TOP 후보</h3>' +
         '<small>점수 높은 순 · 카드를 누르면 차트가 열립니다' +
         (blk.universe && blk.universe.kr_total
           ? ' · 국내 ' + blk.universe.kr_total + '종목에서 ' + (blk.universe.candidates || 0) + '종목 통과'
@@ -7026,7 +7044,7 @@
     var blk = (STATE.data || {}).daytrading;
     if (!blk || !blk.env) {
       var msg = STATE.data
-        ? '<div class="tr-empty">오늘의 단타 데이터가 아직 없습니다. 다음 자동 갱신 때 채워집니다 — ' +
+        ? '<div class="tr-empty">오늘의 종목 데이터가 아직 없습니다. 다음 자동 갱신 때 채워집니다 — ' +
           '지금 바로 보려면 ⟳ 새로고침을 눌러 주세요.</div>'
         : '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
       envBox.innerHTML = msg;
@@ -9027,11 +9045,12 @@
     var a = assetByCode(h.code) || {};
     var s = a.stock || null;
     var e = a.etf || null;
+    var live = rtVal('stock:' + h.code);      // KIS 실시간 연결 시 현재가·오늘 등락만 덮어쓴다
     var price = null, currency = 'KRW', dayChg = null;
     if (s && s.close !== null && s.close !== undefined) {
-      price = s.close;
+      price = (live && live.price !== null && live.price !== undefined) ? live.price : s.close;
       currency = s.market === 'US' ? 'USD' : 'KRW';
-      dayChg = s.change_pct;
+      dayChg = (live && live.change_pct !== null && live.change_pct !== undefined) ? live.change_pct : s.change_pct;
     } else if (e) {
       price = (e.price === null || e.price === undefined) ? null : e.price;
       currency = 'KRW';
@@ -9345,6 +9364,7 @@
           (m.stock && m.stock.asset_type === 'ETF' ? etfBadge('ETF — 4축 정밀 차트 수록') :
             (!m.stock && a.etf ? etfBadge('ETF — ETF 목록 시세로 평가, 상세 차트 미수록') : '')) +
           (h.sample ? ' <span class="sample-badge">예시</span>' : '') +
+          rtTag('stock:' + h.code) +
           '<small>' + h.code + ' · ' + assetLabel(a) + '</small></td>' +
         '<td class="num">' + fmtPrice(h.avg, cur) + '</td>' +
         '<td class="num">' + (m.price === null ? '—' : fmtPrice(m.price, cur)) + '</td>' +
@@ -10445,6 +10465,7 @@
 
     box.innerHTML =
       '<div class="panel-note hint">보유 평가 → 비중·리스크 건강검진 → 종목별 타이밍까지 한 화면에서 봅니다.</div>' +
+      rtNote() +
       pfAlertsHtml(rows) +
       pfTransferHtml() +
       (rows.length ? pfSummaryHtml(rows) : '') +
@@ -11562,10 +11583,477 @@
 
   function input_value(el) { return el ? String(el.value || '').trim() : ''; }
 
+  /* ================================================================
+     ⚡ 실시간(KIS) 연결 — Railway 실시간 서버
+     · 상단 버튼 → 서버 주소 모달 → /health + /api/realtime/snapshot 테스트
+     · 연결되면 장중 20초(장 마감 뒤 60초)마다 스냅샷을 받아 지수·단타·보유종목·수급에 덮어쓴다.
+     · 서버가 없거나 실패하면 STATE.rt.px 를 비워 기존 market_data 값으로 그대로 돌아간다(원본은 건드리지 않는다).
+     ================================================================ */
+  var RT_LS = 'si-rt-url';
+  var RT_POLL_OPEN = 20000;
+  var RT_POLL_CLOSED = 60000;
+  var _setT = (typeof setTimeout === 'function') ? setTimeout : null;
+  var _clrT = (typeof clearTimeout === 'function') ? clearTimeout : null;
+
+  function rtState() {
+    if (!STATE.rt) {
+      STATE.rt = { url: '', on: false, busy: false, last: null, at: '', px: {}, idx: {}, supply: {},
+                   err: '', timer: 0, fails: 0, health: null, marketOpen: false };
+    }
+    return STATE.rt;
+  }
+
+  function rtNormUrl(v) {
+    var s = String(v || '').trim().replace(/\s+/g, '');
+    if (!s) return '';
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    return s.replace(/\/+$/, '');
+  }
+
+  function rtLoadUrl() {
+    try { return rtNormUrl(localStorage.getItem(RT_LS) || ''); } catch (e) { return ''; }
+  }
+
+  function rtSaveUrl(url) {
+    try {
+      if (url) localStorage.setItem(RT_LS, url);
+      else localStorage.removeItem(RT_LS);
+    } catch (e) {}
+  }
+
+  function rtClock() {
+    var d = new Date();
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
+  /* 서버가 준 KST 시각(2026-12-04T10:12:33+09:00)에서 HH:MM:SS 만 꺼낸다. */
+  function rtKstClock(stamp) {
+    var m = /T(\d{2}:\d{2}:\d{2})/.exec(String(stamp || ''));
+    return m ? m[1] : rtClock();
+  }
+
+  /* 지수·종목 실시간 값 조회 — 연결 전에는 늘 null 이라 기존 값이 그대로 쓰인다. */
+  function rtVal(key) {
+    var rt = STATE.rt;
+    if (!rt || !rt.on || !rt.px) return null;
+    return rt.px[key] || null;
+  }
+
+  function rtTag(key) {
+    if (!rtVal(key)) return '';
+    var rt = rtState();
+    return '<span class="rt-tag" title="KIS 실시간 · ' + (rt.at || '') + ' 기준">실시간</span>';
+  }
+
+  function rtNote() {
+    var rt = STATE.rt;
+    if (!rt || !rt.on) return '';
+    return '<div class="rt-note">🟢 <b>실시간 시세</b> ' + (rt.at || '') + ' 기준 · ' +
+      (rt.marketOpen ? '장중 20초마다' : '장 마감 상태 · 60초마다') + ' 현재가·등락률을 다시 받습니다. ' +
+      '수집 데이터(기준일)와 값이 다를 수 있습니다.</div>';
+  }
+
+  function rtEok(v) {
+    if (v === null || v === undefined) return '—';
+    return (v > 0 ? '+' : '') + fmt(v, 0) + '억';
+  }
+
+  /* 실시간으로 덮어쓴 값을 화면에 반영한다. 차트(캔들)는 수집 데이터 그대로 둔다. */
+  function rtRerender() {
+    if (!STATE.data) return;
+    renderIndices();
+    if (STATE.tab === 'daytrading') renderDayTrading();
+    if (STATE.tab === 'portfolio' && rtFormSafe('#portfolioBody')) renderPortfolio();
+    if (STATE.tab === 'reversal') renderRtLive();
+  }
+
+  /* 입력 중인 폼이 있으면 다시 그리지 않는다(타이핑이 날아가지 않게). */
+  function rtFormSafe(sel) {
+    var a = (typeof document !== 'undefined') ? document.activeElement : null;
+    if (!a) return true;
+    var tag = String(a.tagName || '').toUpperCase();
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return true;
+    var box = $(sel);
+    return !(box && box.contains && box.contains(a));
+  }
+
+  function rtApply(json) {
+    var rt = rtState();
+    if (!json || typeof json !== 'object') return;
+    var px = {};
+    var idx = json.indices || {};
+    Object.keys(idx).forEach(function (k) {
+      var v = idx[k] || {};
+      if (v.price === null || v.price === undefined) return;
+      px['index:' + k] = v;
+    });
+    (json.stocks || []).forEach(function (s) {
+      if (s && s.code && s.price !== null && s.price !== undefined) px['stock:' + String(s.code)] = s;
+    });
+    rt.last = json;
+    rt.px = px;
+    rt.idx = idx;
+    rt.supply = json.supply || {};
+    rt.marketOpen = !!json.market_open;
+    rt.at = rtKstClock(json.server_time_kst);
+    rt.err = '';
+    rt.fails = 0;
+    if (Object.keys(px).length) rt.on = true;   // 살아 있는 값을 받았으면 연결 상태로 본다
+    rtPaint();
+    rtRerender();
+  }
+
+  /* 지수·시황/단타/보유종목/수급에 실시간 값을 쓰기 위해 화면에 보여 줄 종목코드를 모은다(최대 30). */
+  function rtCodes() {
+    var out = [], seen = {};
+    function add(code) {
+      var c = String(code || '');
+      if (!/^\d{6}$/.test(c) || seen[c]) return;
+      seen[c] = 1;
+      out.push(c);
+    }
+    (STATE.portfolio || []).forEach(function (h) { add(h.code); });
+    var d = STATE.data || {};
+    ((d.daytrading || {}).picks || []).forEach(function (p) { add(p.code); });
+    return out.slice(0, 30);
+  }
+
+  function rtPaint() {
+    var btn = $('#rtBtn');
+    if (!btn) return;
+    var rt = rtState();
+    if (btn.classList && btn.classList.toggle) btn.classList.toggle('is-on', !!rt.on);
+    var dot = btn.querySelector ? btn.querySelector('.rt-dot') : null;
+    var lab = btn.querySelector ? btn.querySelector('.rt-label') : null;
+    var tm = btn.querySelector ? btn.querySelector('.rt-time') : null;
+    if (rt.on) {
+      if (dot) dot.textContent = '🟢';
+      if (lab) lab.textContent = '실시간';
+      if (tm) { tm.textContent = '(' + (rt.at || rtClock()) + ')'; tm.hidden = false; }
+      btn.setAttribute('aria-label', 'KIS 실시간 연결됨 ' + (rt.at || '') +
+        (rt.marketOpen ? ' · 장중' : ' · 장 마감') + ' — 눌러서 설정');
+      btn.title = 'KIS 실시간 연결됨 · ' + (rt.at || '') + (rt.marketOpen ? ' · 장중 20초 갱신' : ' · 장 마감 60초 갱신');
+    } else {
+      if (dot) dot.textContent = '⚡';
+      if (lab) lab.textContent = '실시간 연결';
+      if (tm) { tm.textContent = ''; tm.hidden = true; }
+      btn.setAttribute('aria-label', 'KIS 실시간 연결 — 눌러서 서버 주소 입력');
+      btn.title = rt.err ? ('실시간 연결 대기 · ' + rt.err) : 'KIS 실시간 시세 연결';
+    }
+  }
+
+  function rtStatusHtml(h) {
+    if (!h) return '';
+    var rows = [
+      ['서버', h.ok === false ? '⚠ 응답 이상' : '✅ 정상'],
+      ['KIS 키', h.kis_configured ? '✅ 설정됨' : '⚠ 없음(환경변수 필요)'],
+      ['접근토큰', h.token_valid ? '✅ 유효' : '· 대기(첫 호출 때 발급)'],
+      ['장 상태', h.market_open ? '🟢 장중' : '⚪ 장 마감'],
+      ['환경', (h.env || 'prod') + ' · 캐시 ' + (h.cache_ttl_sec || 20) + '초']
+    ];
+    return '<div class="rt-status-head">서버 상태 <b>' + escHtml(h.server_time_kst || '') + '</b></div>' +
+      '<div class="rt-status-grid">' + rows.map(function (r) {
+        return '<span>' + r[0] + '</span><b>' + r[1] + '</b>';
+      }).join('') + '</div>';
+  }
+
+  function rtMsg(text, tone) {
+    var el = $('#rtMsg');
+    if (!el) return;
+    el.className = 'rt-msg' + (tone ? ' ' + tone : '');
+    el.innerHTML = text || '';
+  }
+
+  function rtOpenModal() {
+    var m = $('#rtModal');
+    if (!m) return;
+    var rt = rtState();
+    m.hidden = false;
+    var btn = $('#rtBtn');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    var inp = $('#rtUrl');
+    if (inp) {
+      inp.value = rt.url || '';
+      try { inp.focus(); } catch (e) {}
+    }
+    var st = $('#rtStatus');
+    if (st) {
+      st.innerHTML = rtStatusHtml(rt.health);
+      st.hidden = !rt.health;
+    }
+    if (rt.on) rtMsg('🟢 지금 연결되어 있습니다 · ' + (rt.at || '') + ' 기준', 'good');
+    else if (rt.err) rtMsg('마지막 오류 · ' + escHtml(rt.err), 'bad');
+    else rtMsg('');
+  }
+
+  function rtCloseModal() {
+    var m = $('#rtModal');
+    if (m) m.hidden = true;
+    var btn = $('#rtBtn');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  function rtSchedule(ms) {
+    var rt = rtState();
+    if (rt.timer && _clrT) { _clrT(rt.timer); rt.timer = 0; }
+    if (!rt.on || !_setT) return;
+    rt.timer = _setT(function () { rtPoll(); }, ms);
+  }
+
+  function rtStopTimer() {
+    var rt = rtState();
+    if (rt.timer && _clrT) _clrT(rt.timer);
+    rt.timer = 0;
+  }
+
+  function rtStart() {
+    var rt = rtState();
+    rt.fails = 0;
+    rtSchedule(rt.marketOpen ? RT_POLL_OPEN : RT_POLL_CLOSED);
+  }
+
+  function rtPoll() {
+    var rt = rtState();
+    if (!rt.on || !rt.url || rt.busy) return;
+    if (typeof document !== 'undefined' && document.hidden) { rtSchedule(5000); return; }
+    rt.busy = true;
+    var codes = rtCodes();
+    fetch(rt.url + '/api/realtime/snapshot?codes=' + encodeURIComponent(codes.join(',')), { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (json) {
+        rt.busy = false;
+        if (json && json.kis_configured === false) throw new Error('KIS 키 없음');
+        rtApply(json);
+        rtSchedule(rt.marketOpen ? RT_POLL_OPEN : RT_POLL_CLOSED);
+      })
+      .catch(function (e) {
+        rt.busy = false;
+        rt.fails = (rt.fails || 0) + 1;
+        rt.err = String((e && e.message) || e);
+        if (rt.fails >= 3) {
+          rt.on = false;
+          rt.px = {};
+          rtStopTimer();
+          rtPaint();
+          rtRerender();
+          showToast('실시간 연결이 끊겨 수집 데이터로 표시합니다');
+        } else {
+          rtPaint();
+          rtSchedule(30000);
+        }
+      });
+  }
+
+  function rtTestAndSave() {
+    var rt = rtState();
+    var url = rtNormUrl(($('#rtUrl') || {}).value);
+    if (!url) { rtMsg('실시간 서버 주소를 넣어 주세요. 예: https://k0147.up.railway.app', 'bad'); return; }
+    if (!/^https?:\/\//i.test(url)) { rtMsg('주소는 https:// 로 시작해야 합니다.', 'bad'); return; }
+    var btn = $('#rtTest');
+    if (btn) btn.disabled = true;
+    rtMsg('확인 중… 서버 상태와 스냅샷을 보고 있습니다');
+    var codes = rtCodes();
+    fetch(url + '/health', { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('/health HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (h) {
+        rt.health = h;
+        var st = $('#rtStatus');
+        if (st) { st.innerHTML = rtStatusHtml(h); st.hidden = false; }
+        if (h && h.ok === false) throw new Error('서버가 정상 상태가 아닙니다');
+        return fetch(url + '/api/realtime/snapshot?codes=' + encodeURIComponent(codes.join(',')), { cache: 'no-store' })
+          .then(function (r) {
+            if (!r.ok) throw new Error('/api/realtime/snapshot HTTP ' + r.status);
+            return r.json();
+          });
+      })
+      .then(function (snap) {
+        rt.url = url;
+        rtSaveUrl(url);
+        if (!snap || snap.ok === false) throw new Error('스냅샷 응답이 비어 있습니다');
+        if (snap.kis_configured === false) {
+          rt.on = false;
+          rtStopTimer();
+          rtPaint();
+          rtMsg('서버는 연결됐지만 <b>KIS 키가 아직 없습니다</b>. Railway 환경변수에 ' +
+            '<code>KIS_APP_KEY</code>·<code>KIS_APP_SECRET</code>을 넣고 재배포한 뒤 다시 테스트해 주세요.', 'warn');
+          return;
+        }
+        rt.on = true;
+        rtApply(snap);
+        rtStart();
+        var warn = ((snap.warnings || [])[0]) || '';
+        rtMsg('✅ 연결됨 · ' + (rt.marketOpen ? '장중 20초마다' : '장 마감 상태(60초마다)') +
+          ' 자동 갱신합니다' + (warn ? '<br><span class="rt-warn">참고: ' + escHtml(warn) + '</span>' : ''), 'good');
+        showToast('실시간 시세 연결됨');
+      })
+      .catch(function (e) {
+        rt.on = false;
+        rtStopTimer();
+        rt.px = {};
+        rtPaint();
+        rtRerender();
+        rtMsg('연결하지 못했습니다 · ' + escHtml(String((e && e.message) || e)) +
+          '<br>주소(<code>https://….up.railway.app</code>)와 Railway 로그를 확인해 주세요. ' +
+          '배포 직후라면 서버가 뜰 때까지 1~2분 걸릴 수 있습니다.', 'bad');
+      })
+      .then(function () {
+        var b = $('#rtTest');
+        if (b) b.disabled = false;
+      });
+  }
+
+  function rtDisconnect() {
+    var rt = rtState();
+    rt.on = false;
+    rt.last = null;
+    rt.px = {};
+    rt.idx = {};
+    rt.supply = {};
+    rt.at = '';
+    rt.err = '';
+    rt.url = '';
+    rtSaveUrl('');
+    rtStopTimer();
+    var inp = $('#rtUrl');
+    if (inp) inp.value = '';
+    rtPaint();
+    rtRerender();
+    renderRtLive();
+    rtMsg('연결을 해제했습니다. 이제 수집 데이터(기준일)로 표시합니다.', '');
+    showToast('실시간 연결을 해제했습니다');
+  }
+
+  /* ⚡ 추세전환감지 맨 위 — 실시간 지수·수급 카드 */
+  function renderRtLive() {
+    var box = $('#trLive');
+    if (!box) return;
+    var rt = STATE.rt;
+    if (!rt || !rt.on || !rt.idx || !Object.keys(rt.idx).length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    var ks = rt.idx.KOSPI || {}, kq = rt.idx.KOSDAQ || {};
+    var sup = (rt.supply || {}).KOSPI || {};
+    var prog = sup.program || {};
+    box.hidden = false;
+    box.innerHTML = '<article class="card rt-live-card">' +
+      '<div class="rt-live-head"><h3>🟢 실시간 지수·수급</h3>' +
+        '<span class="rt-live-stamp">' + escHtml(rt.at || '') + ' · ' +
+        (rt.marketOpen ? '장중 20초 갱신' : '장 마감 60초 갱신') + '</span></div>' +
+      '<div class="rt-live-grid">' +
+        '<div class="rt-live-cell"><span>코스피</span><b class="' + cls(ks.change_pct) + '">' +
+          fmt(ks.price, 2) + '</b><small class="' + cls(ks.change_pct) + '">' + arrow(ks.change_pct) + ' ' +
+          pct(ks.change_pct) + '</small></div>' +
+        '<div class="rt-live-cell"><span>코스닥</span><b class="' + cls(kq.change_pct) + '">' +
+          fmt(kq.price, 2) + '</b><small class="' + cls(kq.change_pct) + '">' + arrow(kq.change_pct) + ' ' +
+          pct(kq.change_pct) + '</small></div>' +
+        '<div class="rt-live-cell"><span>외국인 현물(코스피)</span><b class="' + cls(sup.foreign_eok) + '">' +
+          rtEok(sup.foreign_eok) + '</b><small>기관 ' + rtEok(sup.institution_eok) + ' · 개인 ' + rtEok(sup.individual_eok) + '</small></div>' +
+        '<div class="rt-live-cell"><span>프로그램 매매</span><b class="' + cls((prog.total_eok || 0)) + '">' +
+          rtEok(prog.total_eok) + '</b><small>차익 ' + rtEok(prog.arb_eok) + ' · 비차익 ' + rtEok(prog.nonarb_eok) + '</small></div>' +
+      '</div>' +
+      '<p class="rt-live-foot">KIS 장중 가집계입니다 — 투자자별 수급은 하루 네 번, 프로그램은 당일 누계로 갱신되고 ' +
+        '확정치는 장 마감 뒤에 나옵니다. 점수(경고/안전)는 위 카드의 1시간 주기 계산값 그대로입니다.</p>' +
+      '</article>';
+  }
+
+  function bindRealtime() {
+    var btn = $('#rtBtn');
+    if (btn) {
+      btn.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        var m = $('#rtModal');
+        if (m && m.hidden === false) rtCloseModal(); else rtOpenModal();
+      });
+    }
+    var close = $('#rtClose');
+    if (close) close.addEventListener('click', rtCloseModal);
+    var modal = $('#rtModal');
+    if (modal) {
+      modal.addEventListener('click', function (e) {
+        var t = e && e.target;
+        if (t === modal) rtCloseModal();      // 바깥(어두운 배경)을 누르면 닫는다
+      });
+    }
+    var test = $('#rtTest');
+    if (test) test.addEventListener('click', rtTestAndSave);
+    var off = $('#rtOff');
+    if (off) off.addEventListener('click', rtDisconnect);
+    var inp = $('#rtUrl');
+    if (inp) {
+      inp.addEventListener('keydown', function (e) {
+        if (e && (e.key === 'Enter' || e.keyCode === 13)) rtTestAndSave();
+      });
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('keydown', function (e) {
+        if (!e || (e.key !== 'Escape' && e.key !== 'Esc')) return;
+        var m = $('#rtModal');
+        if (m && m.hidden === false) rtCloseModal();
+      });
+    }
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        var rt = rtState();
+        if (rt.on && !document.hidden) rtPoll();
+      });
+    }
+  }
+
+  /* 저장된 주소가 있으면 화면을 열 때 조용히 한 번 붙어 본다(실패해도 조용히 수집 데이터로). */
+  function rtReconnect() {
+    var rt = rtState();
+    rt.url = rtLoadUrl();
+    if (!rt.url) return;
+    fetch(rt.url + '/health', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (h) {
+        rt.health = h;
+        if (!h || h.ok === false || h.kis_configured === false) throw new Error('KIS 키 없음');
+        return fetch(rt.url + '/api/realtime/snapshot?codes=' + encodeURIComponent(rtCodes().join(',')), { cache: 'no-store' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+      })
+      .then(function (snap) {
+        rt.on = true;
+        rtApply(snap);
+        rtSchedule(3000);   // 데이터 로딩이 끝난 뒤 종목코드까지 담아 한 번 더 받는다
+      })
+      .catch(function (e) {
+        rt.on = false;
+        rt.err = String((e && e.message) || e);
+        rtPaint();
+      });
+  }
+
+  function initRealtime() {
+    rtState().url = rtLoadUrl();
+    bindRealtime();
+    rtPaint();
+    rtReconnect();
+  }
+
   // 개발·자체 점검용 계산 함수 노출(화면 동작에는 영향 없음)
   if (typeof window !== 'undefined' && window) {
     window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10,
       fmtStampKST: fmtStampKST, asOfStamp: asOfStamp,
+      // ⚡ 실시간(KIS) 연결 자체 점검용 — 스냅샷을 넣어 화면 반영·배지·복원을 확인한다
+      rt: {
+        state: function () { return rtState(); },
+        apply: function (payload) { rtApply(payload); },
+        disconnect: function () { rtDisconnect(); },
+        codes: function () { return rtCodes(); },
+        tab: function () { return STATE.tab; },
+        open: function () { rtOpenModal(); },
+        close: function () { rtCloseModal(); },
+        val: function (key) { return rtVal(key); }
+      },
       // 업종·테마 히트맵 자체 점검용(레이아웃 계산·색 단계·보기 전환)
       squarify: function (items, w, h) { return hmSquarify(items, w, h); },
       hmClass: hmClass,

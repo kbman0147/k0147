@@ -6321,7 +6321,19 @@
         if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); show(i); }
       });
     });
-    wrap.addEventListener('mouseleave', hide);
+    // 마우스는 벗어나면 숨기고, 손가락(터치는 pointerType='touch')은 화면 밖을 눌렀을 때만 숨긴다.
+    wrap.addEventListener('pointerleave', function (e) {
+      if (!e || !e.pointerType || e.pointerType === 'mouse') hide();
+    });
+    if (!STATE.trTipOutside) {
+      STATE.trTipOutside = true;
+      document.addEventListener('pointerdown', function (e) {
+        var w = document.querySelector('#reversalBody .tr-hist-wrap');
+        if (!w || (e && w.contains(e.target))) return;
+        var t = w.querySelector('.tr-hist-tip');
+        if (t) t.hidden = true;
+      }, true);
+    }
   }
 
   /* ⑥ 업종별 자금 이동 — 전면 투매 vs 업종 순환매 */

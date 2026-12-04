@@ -3380,6 +3380,116 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-hist-legend .b2::before { background: rgba(255, 82, 82, .55); }
 .tr-hist-legend em { margin-left: auto; font-style: normal; }
 
+/* ── ⑧ 오늘 장중 수급·점수 타임라인 ──────────────────────── */
+.tr-it-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 10px; font-size: 12.5px; color: var(--text); }
+.tr-it-sum b { font-variant-numeric: tabular-nums; }
+.tr-it-sum b.lv2 { color: #ff6b6b; }
+.tr-it-sum b.lv0 { color: #35c46a; }
+.tr-it-sum em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--text-faint); }
+.tr-it-wrap { position: relative; margin: 0 0 10px; }
+.it-chart { display: block; width: 100%; height: auto; }
+.it-chart .it-band.lv0 { fill: rgba(34, 197, 94, .07); }
+.it-chart .it-band.lv1 { fill: rgba(255, 176, 32, .075); }
+.it-chart .it-band.lv2 { fill: rgba(255, 82, 82, .085); }
+.it-chart .it-gl { stroke: var(--line-soft); stroke-width: 1; }
+.it-chart .it-gl.v { stroke-opacity: .55; }
+.it-chart .it-gl.thr { stroke: rgba(255, 82, 82, .45); stroke-dasharray: 4 3; }
+.it-chart .it-ax { fill: var(--text-faint); font-size: 9.5px; font-family: var(--mono); }
+.it-chart .it-line { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
+.it-chart .it-dot { stroke: var(--card); stroke-width: 1.2; }
+.it-chart .it-dot.lv0 { fill: #22c55e; }
+.it-chart .it-dot.lv1 { fill: #ffb020; }
+.it-chart .it-dot.lv2 { fill: #ff5252; }
+.it-chart .it-cur { font-size: 11px; font-weight: 800; }
+.it-chart .it-cur.lv2 { fill: #ff7b7b; }
+.it-chart .it-cur.lv1 { fill: var(--warn); }
+.it-chart .it-cur.lv0 { fill: #35c46a; }
+.tr-it-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.tr-it-tile { display: grid; gap: 2px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); }
+.tr-it-tile .k { font-size: 10.5px; font-weight: 700; color: var(--text-faint); }
+.tr-it-tile .v { font-size: 17px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); }
+.tr-it-tile .v.lv2 { color: #ff6b6b; }
+.tr-it-tile .v.lv1 { color: var(--warn); }
+.tr-it-tile .v.lv0 { color: #35c46a; }
+.tr-it-tile .v.up { color: var(--up); }
+.tr-it-tile .v.down { color: var(--down); }
+.tr-it-tile em { font-style: normal; font-size: 10.5px; color: var(--text-faint); }
+.tr-it-tablewrap { margin: 10px 0 0; overflow-x: auto; }
+.tr-it-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tr-it-table th { padding: 6px 8px; text-align: right; font-size: 10.5px; font-weight: 700; color: var(--text-faint); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tr-it-table th:first-child, .tr-it-table td:first-child { text-align: left; }
+.tr-it-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-it-table td.tm { font-family: var(--mono); color: var(--text-dim); }
+.tr-it-table td.sc b { font-weight: 800; }
+.tr-it-table td.sc b.lv2 { color: #ff6b6b; }
+.tr-it-table td.sc b.lv1 { color: var(--warn); }
+.tr-it-table td.sc b.lv0 { color: #35c46a; }
+.tr-it-table td.sc small { margin-left: 5px; font-size: 10px; color: var(--text-faint); }
+.tr-it-table td.up { color: var(--up); }
+.tr-it-table td.down { color: var(--down); }
+.tr-it-notice { margin: 10px 0 0; padding: 9px 11px; border: 1px dashed var(--line); border-radius: 10px; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); background: var(--bg-soft); }
+@media (max-width: 700px) {
+  .tr-it-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tr-it-tile { padding: 8px; }
+  .tr-it-tile .v { font-size: 15.5px; }
+  .tr-it-table { font-size: 11.5px; }
+  .tr-it-table th, .tr-it-table td { padding: 5px 6px; }
+}
+
+/* ── ⑨ 과거 ‘경고’ 신호 백테스트 ─────────────────────────── */
+.tr-bt-line { margin: 0 0 10px; font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.tr-bt-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tr-bt-stat { display: grid; gap: 2px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); }
+.tr-bt-stat .k { font-size: 10.5px; font-weight: 700; color: var(--text-faint); }
+.tr-bt-stat .v { font-size: 17px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); }
+.tr-bt-stat .v.lv2 { color: #ff6b6b; }
+.tr-bt-stat .v.up { color: var(--up); }
+.tr-bt-stat .v.down { color: var(--down); }
+.tr-bt-stat em { font-style: normal; font-size: 10.5px; color: var(--text-faint); }
+.tr-bt-tablewrap { margin: 12px 0 0; overflow-x: auto; }
+.tr-bt-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tr-bt-table th { padding: 6px 8px; text-align: right; font-size: 10.5px; font-weight: 700; color: var(--text-faint); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tr-bt-table th:first-child, .tr-bt-table td:first-child { text-align: left; }
+.tr-bt-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-bt-table td.dt { font-family: var(--mono); color: var(--text-dim); }
+.tr-bt-table td.dt small { color: var(--text-faint); }
+.tr-bt-table td.sc b { font-weight: 800; color: #ff6b6b; }
+.tr-bt-table td.up { color: var(--up); }
+.tr-bt-table td.down { color: var(--down); }
+.tr-bt-table td.open { color: var(--text-faint); text-align: right; }
+@media (max-width: 700px) {
+  .tr-bt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .tr-bt-stat { padding: 8px; }
+  .tr-bt-stat .v { font-size: 15.5px; }
+  .tr-bt-table { font-size: 11.5px; }
+  .tr-bt-table th, .tr-bt-table td { padding: 5px 6px; }
+}
+
+/* ── ⑩ 외국인 고점 매도 전환 4대 전조 ──────────────────── */
+.tr-tp-head { margin: 0 0 10px; font-size: 13px; font-weight: 700; line-height: 1.5; color: var(--text); }
+.tr-tp-head.lv2 { color: #ff7b7b; }
+.tr-tp-head.lv1 { color: var(--warn); }
+.tr-tp-head.lv0 { color: #35c46a; }
+.tr-tp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tr-tp-item { display: grid; gap: 5px; padding: 10px 11px; border: 1px solid var(--line-soft); border-left: 3px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
+.tr-tp-item.on { border-left-color: #ff5252; background: linear-gradient(90deg, rgba(255, 82, 82, .10), transparent 68%), var(--bg-soft); }
+.tr-tp-item.off { border-left-color: rgba(34, 197, 94, .45); }
+.tr-tp-item .tp-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tr-tp-item .tp-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: rgba(34, 197, 94, .75); box-shadow: 0 0 0 3px rgba(34, 197, 94, .12); }
+.tr-tp-item.on .tp-dot { background: #ff5252; box-shadow: 0 0 0 3px rgba(255, 82, 82, .16); }
+.tr-tp-item .tp-n { flex: 0 0 auto; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); font-size: 10px; font-weight: 800; color: var(--text-faint); }
+.tr-tp-item .tp-t { flex: 1 1 auto; min-width: 0; font-size: 12.5px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-tp-item .tp-s { flex: 0 0 auto; font-style: normal; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-faint); background: var(--card); }
+.tr-tp-item.on .tp-s { border-color: rgba(255, 82, 82, .55); background: rgba(255, 82, 82, .13); color: #ff7b7b; }
+.tr-tp-item .tp-v { font-size: 12px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; line-height: 1.45; }
+.tr-tp-item .tp-why { margin: 0; font-size: 10.5px; line-height: 1.5; color: var(--text-faint); }
+.tr-tp-item.on .tp-why { color: var(--text-dim); }
+@media (max-width: 700px) {
+  .tr-tp-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .tr-tp-item { padding: 9px 10px; }
+  .tr-tp-item .tp-t { white-space: normal; }
+}
+
 /* ── ⑥ 업종별 자금 이동 ─────────────────────────────────────── */
 .tr-sf-line { margin: 0 0 10px; font-size: 12.5px; line-height: 1.6; color: var(--text); }
 .tr-sf-bar { display: flex; height: 12px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--bg-soft); }

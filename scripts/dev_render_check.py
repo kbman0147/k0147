@@ -2783,11 +2783,71 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     rows: c.querySelectorAll('.tr-pf-row').length
                   };
                 })(),
+                it: (() => {
+                  const c = panel.querySelector('.tr-it-card');
+                  if (!c) return { has: false };
+                  return {
+                    has: true,
+                    tiles: c.querySelectorAll('.tr-it-tile').length,
+                    svg: !!c.querySelector('svg.it-chart'),
+                    dots: c.querySelectorAll('svg.it-chart circle.it-dot').length,
+                    bands: c.querySelectorAll('svg.it-chart rect.it-band').length,
+                    rows: c.querySelectorAll('.tr-it-table tbody tr').length,
+                    head: ((c.querySelector('h3') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
+                    badge: ((c.querySelector('.tr-badge') || {}).textContent || '').trim(),
+                    sum: ((c.querySelector('.tr-it-sum') || {}).textContent || '').replace(/\s+/g, ' ').slice(0, 70),
+                    notice: ((c.querySelector('.tr-it-notice') || {}).textContent || '').replace(/\s+/g, ' ')
+                  };
+                })(),
+                bt: (() => {
+                  const c = panel.querySelector('.tr-bt-card');
+                  if (!c) return { has: false };
+                  const stats = [...c.querySelectorAll('.tr-bt-stat')];
+                  return {
+                    has: true,
+                    stats: stats.length,
+                    statsText: stats.map(x => x.textContent.replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 220),
+                    rows: c.querySelectorAll('.tr-bt-table tbody tr').length,
+                    cols: c.querySelectorAll('.tr-bt-table thead th').length,
+                    badge: ((c.querySelector('.tr-badge') || {}).textContent || '').trim(),
+                    line: ((c.querySelector('.tr-bt-line') || {}).textContent || '').replace(/\s+/g, ' ').slice(0, 90),
+                    foot: ((c.querySelector('.tr-foot') || {}).textContent || '').length,
+                    tableW: (() => { const t = c.querySelector('.tr-bt-table'); return t ? Math.round(t.getBoundingClientRect().width) : 0; })(),
+                    cardW: Math.round(c.getBoundingClientRect().width)
+                  };
+                })(),
+                tp: (() => {
+                  const c = panel.querySelector('.tr-tp-card');
+                  if (!c) return { has: false };
+                  const items = [...c.querySelectorAll('.tr-tp-item')];
+                  const cards = [...panel.querySelectorAll('.tr-card')];
+                  const idx = cards.indexOf(c);
+                  return {
+                    has: true,
+                    items: items.length,
+                    on: c.querySelectorAll('.tr-tp-item.on').length,
+                    dots: c.querySelectorAll('.tp-dot').length,
+                    whys: c.querySelectorAll('.tp-why').length,
+                    badge: ((c.querySelector('.tr-badge') || {}).textContent || '').trim(),
+                    head: ((c.querySelector('.tr-tp-head') || {}).textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+                    values: items.map(x => ((x.querySelector('.tp-v') || {}).textContent || '').replace(/\s+/g, ' ')).join(' | ').slice(0, 200),
+                    afterTimeline: idx > 0 && cards[idx - 1].className.indexOf('tr-it-card') >= 0
+                  };
+                })(),
                 docW: document.documentElement.scrollWidth, vw: innerWidth,
                 over: document.documentElement.scrollWidth > innerWidth + 1,
                 bad: /undefined|NaN/.test(panel.innerText || '')
               };
             }"""
+            _trm = (json.loads(DATA).get("trend_reversal") or {})
+            _tl = _trm.get("intraday_timeline") or {}
+            _bt = _trm.get("backtest") or {}
+            _tl_n = int(_tl.get("count") or len(_tl.get("points") or []))
+            _bt_n = len(_bt.get("recent") or [])
+            _bt_label = (_bt.get("verdict") or {}).get("label") or ""
+            _ft = _trm.get("foreign_trap") or {}
+            _ft_n = int(_ft.get("count") or 0)
+            _ft_head = _ft.get("headline") or ""
             for w, h, mob in ((1920, 1080, False), (390, 844, True)):
                 ctx2 = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mob,
                                           has_touch=mob, device_scale_factor=1 if w > 1000 else 2)
@@ -2834,6 +2894,35 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and rv["sf"]["weak"] == 3 and rv["sf"]["bar"] == 2),
                     (f"{w}px ⑦ 보유종목 안내(빈 상태) · 행동 가이드 {rv['pf']['guide']}줄",
                      rv["pf"]["guide"] == 3 and (rv["pf"]["empty"] or rv["pf"]["rows"] > 0)),
+                    (f"{w}px ⑧ 장중 타임라인 '{rv['it']['head'][:34]}' · 시각 {_tl_n}개 · 타일 {rv['it']['tiles']} · "
+                     f"표 {rv['it']['rows']}행 · SVG {rv['it']['svg']}/{rv['it']['dots']}점",
+                     rv["it"]["has"] and rv["it"]["tiles"] == 4
+                     and "장중 수급·점수 타임라인" in rv["it"]["head"]
+                     and rv["it"]["rows"] == (_tl_n if _tl_n >= 2 else 0)
+                     and rv["it"]["svg"] == (_tl_n >= 2)
+                     and (rv["it"]["dots"] == _tl_n if _tl_n >= 2 else True)
+                     and (rv["it"]["bands"] in (0, 3))
+                     and bool(rv["it"]["badge"])),
+                    (f"{w}px ⑧ 누적 안내·스냅샷 '{rv['it']['sum'][:40]}'",
+                     (("자동 누적" in rv["it"]["notice"]) == (_tl_n < 3))
+                     and len(rv["it"]["sum"]) > 6 and bool(rv["it"]["badge"])),
+                    (f"{w}px ⑨ 과거 경고 검증 카드(사례 {_bt_n}건 · 지표 {rv['bt']['stats']}칸 · "
+                     f"표 {rv['bt']['rows']}행/{rv['bt']['cols']}열 · 판정 '{rv['bt']['badge']}')",
+                     rv["bt"]["has"] and rv["bt"]["stats"] == 6 and rv["bt"]["rows"] == _bt_n
+                     and rv["bt"]["cols"] == 5 and rv["bt"]["badge"] == _bt_label
+                     and len(rv["bt"]["line"]) > 20 and rv["bt"]["foot"] > 60),
+                    (f"{w}px ⑨ 해석 '{rv['bt']['line'][:40]}'",
+                     ("적중률" in rv["bt"]["line"]) and rv["bt"]["statsText"].count("%") >= 4),
+                    (f"{w}px ⑩ 고점 매도 전조 {rv['tp']['items']}칸 중 {rv['tp']['on']}칸 감지 · "
+                     f"배지 '{rv['tp']['badge']}' · 불빛 {rv['tp']['dots']}",
+                     rv["tp"]["has"] and rv["tp"]["items"] == 4 and rv["tp"]["on"] == _ft_n
+                     and rv["tp"]["badge"] == f"{_ft_n}/4 감지" and rv["tp"]["dots"] == 4
+                     and rv["tp"]["whys"] == 4 and rv["tp"]["afterTimeline"]),
+                    (f"{w}px ⑩ 판정 '{rv['tp']['head'][:34]}' = 데이터 '{_ft_head[:24]}'",
+                     bool(rv["tp"]["head"]) and rv["tp"]["head"] == _ft_head[:60]
+                     and len(rv["tp"]["values"]) > 40),
+                    (f"{w}px ⑧⑨ 추가 뒤에도 가로 넘침 없음(문서 {rv['docW']} ≤ {rv['vw']})",
+                     not rv["over"]),
                     (f"{w}px 추세전환감지 undefined/NaN 없음", not rv["bad"]),
                 ]
                 if rv["rows"]:

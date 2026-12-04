@@ -13,6 +13,8 @@
                        MACD·MFI 다이버전스·RSI 과매도 탈출/과열 이탈 등)
   ⑤ 일자별 점수 추이 : 위 네 신호를 과거 20거래일로 되감아 같은 규칙으로 다시 계산한 점수(0~100)
   ⑥ 업종 자금 이동   : 업종별 등락·시총 비중으로 '전면 투매'인지 '업종 순환매'인지 판정
+  ⑧ 장중 타임라인   : 평일 장중 갱신마다 그 시각의 점수·외국인 현물·비차익·ADR 을 한 칸씩 누적
+  ⑨ 과거 경고 검증   : 과거 '경고(67점↑)' 사례 뒤 코스피 +5·+10거래일 수익률과 최대 낙폭 집계
 
 이 네 신호를 0(안정)·1(주의)·2(경고)로 등급화하고 가중 합산해 종합 등급(안정/주의/경고)과
 핵심 근거 3줄을 만든다. ④의 종목별 신호는 `stock_signals` 로 전 종목을 함께 실어
@@ -66,6 +68,18 @@ HIST_DAYS = 20
 HIST_WEIGHTS = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
 HISTORY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "data", "reversal_history.json")
+
+# ⑧ 오늘 장중 수급·점수 타임라인 — 평일 장중 갱신마다 시간대별 스냅샷을 누적한다.
+INTRADAY_START_MIN = 9 * 60          # 장 시작 09:00
+INTRADAY_CLOSE_MIN = 16 * 60         # 장 마감 뒤 마지막 점 16:00
+INTRADAY_MAX_POINTS = 32             # 하루 최대 보관 점(30분 갱신이어도 충분)
+
+# ⑨ 과거 '경고' 신호 백테스트 — 경고(67점↑) 뒤 코스피가 실제로 어떻게 움직였나
+BT_DAYS = 250                        # 점수를 되감을 거래일 수(코스피 일봉 250개와 같게)
+BT_THRESHOLD = 67                    # 경고 등급 기준 점수
+BT_DEBOUNCE = 5                      # 연속 경보 중복 제외(거래일)
+BT_HORIZONS = (5, 10)                # 검증 지평: +5거래일(1주) · +10거래일(2주)
+BT_SHOCK = -3.0                      # '조정을 겪었다'로 볼 10일 내 최대 낙폭 기준(%)
 
 LEVEL_LABEL = {0: "안정", 1: "주의", 2: "경고"}
 
@@ -633,12 +647,15 @@ def _last_before(rows: Sequence[Tuple[str, float]], day: str) -> Optional[int]:
     return best
 
 
-def _hist_lead_levels(days: Sequence[str]) -> Dict[str, Dict[str, Any]]:
-    """과거 각 거래일의 ① 해외 선행 등급 — 그날 한국장이 서 있던 시점에 끝나 있던 미국 세션 종가로 다시 계산."""
+def _hist_lead_levels(days: Sequence[str], rng: str = "3mo") -> Dict[str, Dict[str, Any]]:
+    """과거 각 거래일의 ① 해외 선행 등급 — 그날 한국장이 서 있던 시점에 끝나 있던 미국 세션 종가로 다시 계산.
+
+    rng 는 야후 일봉 범위 — 추이(20거래일)는 '3mo', 과거 경고 백테스트(250거래일)는 '1y' 를 쓴다.
+    """
     rows: Dict[str, Optional[List[Tuple[str, float]]]] = {}
     for spec in OVERSEAS:
-        rows[spec["key"]] = _yahoo_close_series(spec["symbol"])
-    rows["USDKRW"] = _yahoo_close_series("KRW=X")
+        rows[spec["key"]] = _yahoo_close_series(spec["symbol"], rng)
+    rows["USDKRW"] = _yahoo_close_series("KRW=X", rng)
     out: Dict[str, Dict[str, Any]] = {}
     for d in days:
         parts: Dict[str, int] = {}
@@ -773,17 +790,18 @@ def _history_summary(hist: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
-                  supply: Optional[Dict[str, Any]],
-                  recorded: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """최근 거래일별 추세전환 점수(0~100)·등급을 확정 일봉으로 다시 계산한 복원값.
+def _daily_scores(stocks: Sequence[Dict[str, Any]], days: Sequence[str],
+                  supply: Optional[Dict[str, Any]], lead_rng: str = "1y") -> List[Dict[str, Any]]:
+    """거래일 축 전체에 대해 그날 시점의 추세전환 점수(0~100)·등급을 확정 일봉으로 다시 계산한다.
 
     · ① 해외 선행 : 한국장이 열려 있던 시점에 끝나 있던 미국 세션 종가(ES·NQ·VIX·원/달러)
     · ② 수급 변곡 : supply.history 의 일자별 외국인 현물·선물·프로그램(있는 날만)
     · ③ 시장 체력 : 국내 유니버스 일자별 상승/하락 종목 수(ADR)
     · ④ 차트 레이더 : 그날까지 최근 1~3봉에 발생한 전환 신호 수 비율
+
+    추이(최근 20거래일)와 과거 경고 백테스트(250거래일)가 같은 규칙을 쓰도록 한 곳에 모았다.
     """
-    days = _axis_dates(stocks, HIST_DAYS + 2)
+    days = list(days)
     if not days:
         return []
     stat: Dict[str, Dict[str, int]] = {d: {"up": 0, "down": 0, "flat": 0,
@@ -814,9 +832,9 @@ def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
             elif net < 0 and not (isinstance(chg, (int, float)) and chg <= -7.0):
                 stat[d]["catch"] += 1
 
-    leads = _hist_lead_levels(days)
+    leads = _hist_lead_levels(days, rng=lead_rng)
     sups = _hist_supply_levels(supply)
-    hist: List[Dict[str, Any]] = []
+    out: List[Dict[str, Any]] = []
     for d in days:
         st = stat[d]
         adr = (st["up"] / st["down"]) if st["down"] else (99.0 if st["up"] else 1.0)
@@ -836,13 +854,31 @@ def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
         score, level = _hist_score(parts)
         if score is None:
             continue
-        hist.append({
+        out.append({
             "date": d, "score": score, "level": level, "label": LEVEL_LABEL[level],
             "parts": parts, "supply_used": isinstance(parts["supply"], int),
             "up": st["up"], "down": st["down"], "adr": round(adr, 3),
             "warn": st["warn"], "catch": st["catch"], "scanned": st["scanned"],
             "lead": lead.get("vals") or {}, "source": "calc",
         })
+    return out
+
+
+def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
+                  supply: Optional[Dict[str, Any]],
+                  recorded: Optional[Dict[str, Dict[str, Any]]] = None,
+                  rows_all: Optional[Sequence[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """최근 거래일별 추세전환 점수(0~100)·등급 — 확정 일봉으로 다시 계산한 복원값.
+
+    rows_all(백테스트용 250거래일 시계열)을 넘기면 그중 최근 구간만 잘라 써서 다시 계산하지 않는다.
+    """
+    days = _axis_dates(stocks, HIST_DAYS + 2)
+    if not days:
+        return []
+    want = set(days)
+    rows = [r for r in (rows_all if rows_all is not None else _daily_scores(stocks, days, supply, "3mo"))
+            if str(r.get("date")) in want]
+    hist: List[Dict[str, Any]] = rows[-HIST_DAYS:]
     if not hist:
         return []
 
@@ -942,6 +978,407 @@ def record_history(blk: Dict[str, Any], path: Optional[str] = None) -> Optional[
     except OSError:
         return None
     return p
+
+
+# --------------------------------------------------------------------------------------
+# ⑧ 오늘 장중 수급·점수 타임라인 — 08:30~16:00 스냅샷 누적
+# --------------------------------------------------------------------------------------
+
+def _bizdate_iso(v: Any) -> Optional[str]:
+    """20261204 / 2026-12-04 / 2026-12-04T00:00:00Z → '2026-12-04'."""
+    s = str(v or "").strip()
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return s[:10]
+    return None
+
+
+def _intraday_slot(day: Optional[str], now: dt.datetime) -> Optional[str]:
+    """이번 수집을 타임라인의 어느 시각 칸(HH:MM)에 넣을지 — 장 시작 09:00, 마감 뒤는 16:00.
+
+    · 그 거래일 당일에 도는 갱신이면 지금 시각(09:00~16:00 사이로 자름)
+    · 다음 날·주말에 도는 갱신이면 그 거래일의 마감 스냅샷(16:00)을 갱신
+    """
+    if not day:
+        return None
+    today = now.date().isoformat()
+    if today < day:
+        return None
+    if today > day:
+        mins = INTRADAY_CLOSE_MIN
+    else:
+        mins = max(INTRADAY_START_MIN, min(INTRADAY_CLOSE_MIN, now.hour * 60 + now.minute))
+    return f"{mins // 60:02d}:{mins % 60:02d}"
+
+
+def _num0(v: Any, digits: int = 0) -> Optional[float]:
+    return round(float(v), digits) if isinstance(v, (int, float)) else None
+
+
+def build_intraday_timeline(prev: Optional[Dict[str, Any]], grade: Dict[str, Any],
+                            supply: Optional[Dict[str, Any]], breadth: Optional[Dict[str, Any]],
+                            now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """오늘(같은 bizdate) 장중 스냅샷을 시간대별로 이어 붙인다.
+
+    GitHub Actions 는 data/market_data.json 만 커밋하므로, 직전 파일의 같은 날짜 타임라인을
+    읽어 새 시각 포인트를 덧붙여 보존한다(같은 시각대는 최신 값으로 덮어씀, 날짜가 바뀌면 초기화).
+    """
+    now = now or dt.datetime.now(KST)
+    day = _bizdate_iso((supply or {}).get("asof")) or now.date().isoformat()
+    slot = _intraday_slot(day, now)
+    old = (prev or {}).get("intraday_timeline") or {}
+    points: List[Dict[str, Any]] = []
+    if str(old.get("date") or "") == day:
+        for p in (old.get("points") or []):
+            if not isinstance(p, dict):
+                continue
+            t = str(p.get("time") or "")
+            if len(t) != 5 or t[2] != ":" or not isinstance(p.get("score"), (int, float)):
+                continue
+            points.append({
+                "time": t, "score": int(round(p["score"])), "level": p.get("level"),
+                "label": p.get("label"),
+                "foreign_spot": _num0(p.get("foreign_spot")),
+                "foreign_futures": _num0(p.get("foreign_futures")),
+                "program_non_arb": _num0(p.get("program_non_arb")),
+                "adr": _num0(p.get("adr"), 2),
+                "collected_at": p.get("collected_at"),
+            })
+
+    score = grade.get("score")
+    if slot and isinstance(score, (int, float)):
+        items = {str(x.get("key")): x for x in ((supply or {}).get("items") or []) if isinstance(x, dict)}
+        ps = (supply or {}).get("program_split") or {}
+        point = {
+            "time": slot, "score": int(round(score)), "level": grade.get("level"),
+            "label": grade.get("label"),
+            "foreign_spot": _num0((items.get("foreign_spot") or {}).get("value")),
+            "foreign_futures": _num0((items.get("foreign_futures") or {}).get("value")),
+            "program_non_arb": _num0(ps.get("non_arb")),
+            "adr": _num0((breadth or {}).get("adr"), 2),
+            "collected_at": now.isoformat(timespec="seconds"),
+        }
+        points = [p for p in points if p["time"] != slot] + [point]
+    points.sort(key=lambda p: p["time"])
+    points = points[-INTRADAY_MAX_POINTS:]
+
+    first = points[0] if points else None
+    last = points[-1] if points else None
+    delta = None
+    if first and last and len(points) >= 2:
+        delta = int(last["score"]) - int(first["score"])
+    wd = "?"
+    try:
+        wd = "월화수목금토일"[dt.date.fromisoformat(day).weekday()]
+    except (ValueError, TypeError):
+        pass
+    return {
+        "date": day, "weekday": wd, "updated_at": now.isoformat(timespec="seconds"),
+        "slot": slot, "count": len(points), "points": points,
+        "first": first, "last": last, "delta": delta,
+        "window": {"start": "09:00", "end": "16:00"},
+        "cadence": "평일 장중 30분~1시간 갱신마다 한 칸",
+        "note": ("평일 장중 갱신 때마다 그 시각의 종합 점수(0~100)·외국인 현물·비차익·ADR 을 "
+                 "한 칸씩 쌓습니다. 날짜가 바뀌면 새로 시작하고, 같은 시각에 다시 돌면 그 칸만 최신 값으로 바뀝니다."),
+    }
+
+
+# --------------------------------------------------------------------------------------
+# ⑩ 외국인 고점 매도 전환(설거지·차익실현) 4대 전조
+# --------------------------------------------------------------------------------------
+
+def _mfi_bear_div(s: Dict[str, Any]) -> Optional[bool]:
+    """그 종목 최근 봉에서 MFI 약세 다이버전스(가격 고점↑·자금 흐름↓)가 생겼는지 — _signals_at 과 같은 규칙."""
+    c = s.get("candles") or {}
+    cl = [float(x) for x in (c.get("close") or [])]
+    hi = [float(x) for x in (c.get("high") or [])]
+    lo = [float(x) for x in (c.get("low") or [])]
+    vo = [float(x or 0) for x in (c.get("volume") or [])]
+    if len(cl) < 60 or len(hi) != len(cl) or len(lo) != len(cl) or len(vo) != len(cl):
+        return None
+    mfi = _mfi(hi, lo, cl, vo, 14)
+    idx = len(cl) - 1
+    tail = [x for x in mfi[max(0, idx - 5):idx + 1] if x is not None]
+    prev_tail = [x for x in mfi[max(0, idx - 15):max(0, idx - 5)] if x is not None]
+    if not tail or not prev_tail:
+        return False
+    p_now = max(cl[max(0, idx - 5):idx + 1])
+    p_prev = max(cl[max(0, idx - 15):max(0, idx - 5)] or cl[:1])
+    return bool(p_now > p_prev and max(tail) < max(prev_tail) - 2.0)
+
+
+def build_foreign_trap(leading: Dict[str, Any], sup: Dict[str, Any], breadth: Dict[str, Any],
+                       indices: Optional[Sequence[Dict[str, Any]]],
+                       stocks: Sequence[Dict[str, Any]],
+                       intraday: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """외국인이 '올려놓고 갑자기 매도'하는 고점 매도 전환의 전조 4가지를 각각 O/X 로 판정한다.
+
+    ① 지수 vs 선물·비차익 꺾임  ② 주가 vs MFI 약세 괴리  ③ 원/달러 환율 역행  ④ 지수 vs ADR 괴리
+    전조는 '가능성' 신호다 — 실제 매도 전환은 수급 숫자로 확인해야 한다.
+    """
+    idx = (next((x for x in (indices or []) if x.get("key") == "KOSPI"), None)
+           or next((x for x in (indices or []) if x.get("symbol") == "^KS11"), None) or {})
+    candles = idx.get("candles") or {}
+    closes = [float(x) for x in (candles.get("close") or []) if isinstance(x, (int, float))]
+    index_pct = idx.get("change_pct")
+    close = idx.get("close") or (closes[-1] if closes else None)
+    high20 = max(closes[-20:]) if len(closes) >= 5 else None
+    near_high = bool(close and high20 and close >= high20 * 0.98)
+    idx_up = bool((isinstance(index_pct, (int, float)) and index_pct > 0.2) or near_high)
+
+    items: Dict[str, Any] = {str(x.get("key")): x for x in (sup.get("items") or [])}
+    f_spot = (items.get("foreign_spot") or {}).get("value")
+    f_fut = (items.get("foreign_futures") or {}).get("value")
+    ps = sup.get("program_split") or {}
+    non_arb = ps.get("non_arb")
+
+    # 타임라인 직전 포인트 — 비차익·선물이 직전 시각보다 줄었는지
+    pts = ((intraday or {}).get("points") or [])
+    prev_pt = pts[-2] if len(pts) >= 2 else None
+    drop_vs_prev = False
+    if prev_pt:
+        pn = prev_pt.get("program_non_arb")
+        pf = prev_pt.get("foreign_futures")
+        drop_vs_prev = bool((isinstance(pn, (int, float)) and isinstance(non_arb, (int, float)) and non_arb < pn)
+                            or (isinstance(pf, (int, float)) and isinstance(f_fut, (int, float)) and f_fut < pf))
+
+    flow_down = bool((isinstance(f_fut, (int, float)) and f_fut < 0)
+                     or (isinstance(non_arb, (int, float)) and non_arb < 0) or drop_vs_prev)
+    c1 = bool(idx_up and flow_down)
+
+    # ② MFI 약세 괴리 — 국내 종목 비율 + 시총 상위 10종목
+    n_div = n_scan = 0
+    big: List[Tuple[float, str, bool]] = []
+    for s in stocks:
+        if s.get("market") != "KR" or (s.get("asset_type") or "STOCK") != "STOCK":
+            continue
+        div = _mfi_bear_div(s)
+        if div is None:
+            continue
+        n_scan += 1
+        n_div += int(div)
+        cap = s.get("market_cap")
+        if isinstance(cap, (int, float)):
+            big.append((float(cap), str(s.get("name") or ""), div))
+    div_ratio = round(100.0 * n_div / n_scan, 1) if n_scan else None
+    big.sort(key=lambda x: -x[0])
+    big_top = big[:10]
+    big_div = sum(1 for _c, _n, d in big_top if d)
+    big_names = [nm for _c, nm, d in big_top if d][:3]
+    c2 = bool((div_ratio is not None and div_ratio >= 10.0) or big_div >= 2)
+
+    # ③ 원/달러 환율 역행(원화 약세·변동성 확대)
+    fx = leading.get("fx") or {}
+    fx_val = fx.get("value")
+    fx_chg = fx.get("change_pct")
+    spark = [float(x) for x in (fx.get("spark") or []) if isinstance(x, (int, float))]
+    fx_5d = round((spark[-1] / spark[-6] - 1) * 100.0, 2) if len(spark) >= 6 and spark[-6] else None
+    c3 = bool((isinstance(fx_chg, (int, float)) and (fx_chg >= 0.4 or abs(fx_chg) >= 0.8))
+              or (isinstance(fx_5d, (int, float)) and fx_5d >= 1.0))
+
+    # ④ 지수는 버티는데 ADR(상승÷하락)이 1 아래 — 지수 착시
+    adr = breadth.get("adr")
+    c4 = bool((isinstance(index_pct, (int, float)) and index_pct >= -0.3)
+              and isinstance(adr, (int, float)) and adr < 1.0)
+
+    def _p(v: Any) -> str:
+        return "—" if not isinstance(v, (int, float)) else f"{v:+.2f}%"
+
+    fx_txt = f"{fx_val:,.2f}원" if isinstance(fx_val, (int, float)) else "—"
+    adr_txt = f"{adr:.2f}" if isinstance(adr, (int, float)) else "—"
+
+    rows = [
+        {"key": "flow_break", "n": 1, "title": "지수 vs 선물·비차익 꺾임", "hit": c1,
+         "value": (f"코스피 {_p(index_pct)}" + (" · 최근 20일 고점 -2% 이내" if near_high else "") +
+                   f" · 선물 {_contract(f_fut)} · 비차익 {_eok(non_arb)}"
+                   + (" · 직전 시각보다 감소" if drop_vs_prev else "")),
+         "why": "지수는 고점 부근·상승인데 선물이나 비차익이 먼저 팔자로 돌아서면, 현물을 팔기 전에 보험을 드는 '고점 매도 준비' 움직임입니다."},
+        {"key": "mfi_div", "n": 2, "title": "주가 vs 자금흐름(MFI) 약세 괴리", "hit": c2,
+         "value": (f"MFI 약세 괴리 {n_div}/{n_scan}종목" + (f"({div_ratio}%)" if div_ratio is not None else "") +
+                   f" · 시총 상위 10종목 {big_div}곳"),
+         "why": "가격은 고점을 높이는데 자금흐름지수(MFI)는 오히려 낮아지는 종목이 늘면, 큰손이 조용히 물량을 넘기는 중이라는 뜻입니다."
+                + (f" 지금은 {', '.join(big_names)} 등입니다." if big_names else "")},
+        {"key": "fx", "n": 3, "title": "원/달러 환율 역행(원화 약세)", "hit": c3,
+         "value": (f"원/달러 {fx_txt} ({_p(fx_chg)})" + (f" · 5일 {_p(fx_5d)}" if fx_5d is not None else "")),
+         "why": "원화가 약해지면 외국인 입장에서 환차손 위험이 커져, 주가가 높을 때부터 미리 팔아 둘 유인이 생깁니다."},
+        {"key": "adr_gap", "n": 4, "title": "지수 상승 vs ADR 하락 괴리", "hit": c4,
+         "value": (f"코스피 {_p(index_pct)} vs ADR {adr_txt}"),
+         "why": "지수는 대형주 몇 개로 버티는데 오르는 종목 수가 줄면(ADR<1), 지수만 보고 있는 사이 속은 이미 팔리고 있는 겁니다."},
+    ]
+    count = sum(1 for r in rows if r["hit"])
+    level = 2 if count >= 3 else (1 if count >= 1 else 0)
+    headline = {
+        0: "고점 매도 전환 전조 없음 — 지수와 수급이 같은 방향",
+        1: "전조 1개 — 아직은 지켜볼 단계",
+        2: "전조 2개 — 고점 매도 준비 신호가 보입니다",
+        3: "전조 3개 — 외국인 고점 매도 가능성 높음",
+        4: "전조 4개 모두 — 올라도 따라가지 말아야 할 자리",
+    }[count]
+    return {
+        "count": count, "total": 4, "level": level, "label": LEVEL_LABEL[level],
+        "headline": headline, "items": rows, "asof": idx.get("asof"),
+        "index_pct": index_pct, "adr": adr, "foreign_spot": f_spot,
+        "note": ("4가지 전조는 '지수가 높은 자리에서 외국인이 먼저 발을 빼는 모양'을 잡는 참고 신호입니다. "
+                 "전조가 켜져도 실제 매도가 시작됐다는 뜻은 아니며, ② 수급 변곡의 외국인 현물·비차익 숫자로 확인해야 합니다."),
+    }
+
+
+# --------------------------------------------------------------------------------------
+# ⑨ 과거 '경고' 신호 백테스트 — 경고 뒤 코스피는 실제로 어떻게 됐나
+# --------------------------------------------------------------------------------------
+
+def _index_close_series(indices: Optional[Sequence[Dict[str, Any]]],
+                        key: str = "KOSPI") -> Tuple[str, List[Tuple[str, float]]]:
+    it = (next((x for x in (indices or []) if x.get("key") == key), None)
+          or next((x for x in (indices or []) if x.get("symbol") == "^KS11"), None) or {})
+    c = it.get("candles") or {}
+    times = c.get("time") or []
+    closes = c.get("close") or []
+    rows: List[Tuple[str, float]] = []
+    for i, t in enumerate(times):
+        d = _kst_day(t)
+        v = closes[i] if i < len(closes) else None
+        if d and isinstance(v, (int, float)):
+            rows.append((d, float(v)))
+    rows.sort(key=lambda x: x[0])
+    return (it.get("name") or "코스피"), rows
+
+
+def _agg(vals: Sequence[float]) -> Dict[str, Any]:
+    n = len(vals)
+    if not n:
+        return {"n": 0, "hit": None, "avg": None}
+    return {"n": n,
+            "hit": round(100.0 * sum(1 for v in vals if v < 0) / n, 1),
+            "avg": round(sum(vals) / n, 2)}
+
+
+def _bt_verdict(h5: Dict[str, Any], b5: Dict[str, Any], mdd_avg: Optional[float],
+                shock: Optional[float], base_shock: Optional[float]) -> Dict[str, Any]:
+    if not h5.get("n") or not b5.get("n"):
+        return {"tag": "na", "label": "사례 부족",
+                "line": "검증에 쓸 만큼의 과거 경고 사례가 아직 쌓이지 않았습니다."}
+    gap = round(float(h5["hit"]) - float(b5["hit"]), 1)
+    mdd_txt = (f" 10거래일 안에 평균 {mdd_avg:.1f}%의 낙폭 구간이 있었고" if isinstance(mdd_avg, (int, float)) else "")
+    shock_txt = (f", -3% 이상 조정을 겪은 비율은 {shock:.0f}%(아무 날 {base_shock:.0f}%)"
+                 if isinstance(shock, (int, float)) and isinstance(base_shock, (int, float)) else "")
+    if gap >= 8:
+        return {"tag": "good", "label": "하락 예고로 유효", "gap": gap,
+                "line": (f"경고 뒤 5거래일 하락 적중률이 {h5['hit']:.0f}%로, 아무 날이나 골랐을 때"
+                         f"({b5['hit']:.0f}%)보다 {gap:.0f}%p 높았습니다.{mdd_txt}{shock_txt}.")}
+    if gap <= -8:
+        return {"tag": "weak", "label": "변동성 경고에 가까움", "gap": gap,
+                "line": (f"경고 뒤 5거래일 하락 적중률이 {h5['hit']:.0f}%로 아무 날({b5['hit']:.0f}%)보다 "
+                         f"{abs(gap):.0f}%p 낮았습니다 — 이 기간 경고는 '하락 예고'보다 급등락이 커지는 "
+                         f"'변동성 경고'에 가깝게 작동했습니다.{mdd_txt}{shock_txt}.")}
+    return {"tag": "similar", "label": "평소와 비슷", "gap": gap,
+            "line": (f"경고 뒤 5거래일 하락 적중률이 {h5['hit']:.0f}%로 아무 날({b5['hit']:.0f}%)과 "
+                     f"비슷했습니다 — 방향보다 위험 관리(손절·비중)에 쓰는 신호로 보는 게 맞습니다.{mdd_txt}{shock_txt}.")}
+
+
+def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Dict[str, Any]]],
+                   now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """과거 '경고(67점 이상)' 사례 뒤 코스피의 +5·+10거래일 수익률과 10일 내 최대 낙폭을 집계한다.
+
+    · 사례: 경고 등급에 새로 들어섰거나 머문 날 중 직전 사례와 5거래일 이상 떨어진 날(디바운싱)
+    · 지평: 경고일 종가 → +5/+10거래일 종가. MDD: 10거래일 안 최저 종가 기준
+    · 기준선: 같은 기간 모든 거래일을 똑같이 계산한 '아무 날' 확률(신호의 가치 비교용)
+    """
+    now = now or dt.datetime.now(KST)
+    name, krows = _index_close_series(indices, "KOSPI")
+    rows = [r for r in (rows or []) if isinstance(r.get("score"), (int, float))]
+    if not krows or not rows:
+        return {"available": False,
+                "note": "코스피 일봉이나 과거 점수 시계열이 없어 과거 경고 검증을 만들지 못했습니다."}
+    kdays = [d for d, _c in krows]
+    kclose = dict(krows)
+    ki = {d: i for i, d in enumerate(kdays)}
+    span = max(BT_HORIZONS)
+
+    def _fwd(day: str) -> Tuple[Dict[int, float], Optional[float]]:
+        i = ki.get(day)
+        if i is None:
+            return {}, None
+        c0 = kclose[day]
+        fwd: Dict[int, float] = {}
+        for h in BT_HORIZONS:
+            if i + h < len(kdays) and c0:
+                fwd[h] = round((kclose[kdays[i + h]] / c0 - 1) * 100.0, 2)
+        mdd = None
+        if i + span < len(kdays) and c0:
+            lo = min(kclose[d] for d in kdays[i + 1:i + span + 1])
+            mdd = round((lo / c0 - 1) * 100.0, 2)
+        return fwd, mdd
+
+    # 사례 추출 — 연속 중복 경보는 5거래일 간격으로만 센다
+    cases: List[Dict[str, Any]] = []
+    last_i = -BT_DEBOUNCE - 1
+    for i, r in enumerate(rows):
+        if int(r.get("level") or 0) < 2 and float(r["score"]) < BT_THRESHOLD:
+            continue
+        if i - last_i < BT_DEBOUNCE:
+            continue
+        if r["date"] not in ki:
+            continue
+        fwd, mdd = _fwd(str(r["date"]))
+        cases.append({
+            "date": r["date"], "score": int(r["score"]), "label": r.get("label") or "경고",
+            "close": round(kclose[r["date"]], 2),
+            "f5": fwd.get(5), "f10": fwd.get(10), "mdd": mdd,
+            "shock": (isinstance(mdd, (int, float)) and mdd <= BT_SHOCK),
+            "open": (5 not in fwd),
+        })
+        last_i = i
+
+    f5 = [c["f5"] for c in cases if isinstance(c.get("f5"), (int, float))]
+    f10 = [c["f10"] for c in cases if isinstance(c.get("f10"), (int, float))]
+    mdds = [c["mdd"] for c in cases if isinstance(c.get("mdd"), (int, float))]
+    shock_n = sum(1 for c in cases if c.get("shock"))
+    shock_rate = round(100.0 * shock_n / len(mdds), 1) if mdds else None
+
+    # 기준선 — 같은 기간 모든 거래일의 +5/+10거래일 수익률과 10일 내 -3% 조정 비율
+    lo_day, hi_day = rows[0]["date"], rows[-1]["date"]
+    base5: List[float] = []
+    base10: List[float] = []
+    base_shock_n = base_shock_d = 0
+    for d in kdays:
+        if d < lo_day or d > hi_day:
+            continue
+        fwd, mdd = _fwd(d)
+        if 5 in fwd:
+            base5.append(fwd[5])
+        if 10 in fwd:
+            base10.append(fwd[10])
+        if isinstance(mdd, (int, float)):
+            base_shock_d += 1
+            base_shock_n += int(mdd <= BT_SHOCK)
+    b5, b10 = _agg(base5), _agg(base10)
+    base_shock = round(100.0 * base_shock_n / base_shock_d, 1) if base_shock_d else None
+    h5, h10 = _agg(f5), _agg(f10)
+    mdd_avg = round(sum(mdds) / len(mdds), 2) if mdds else None
+    mdd_worst = min(mdds) if mdds else None
+    verdict = _bt_verdict(h5, b5, mdd_avg, shock_rate, base_shock)
+
+    return {
+        "available": True,
+        "index": name, "symbol": "^KS11",
+        "threshold": BT_THRESHOLD, "debounce": BT_DEBOUNCE, "horizons": list(BT_HORIZONS),
+        "period": {"start": lo_day, "end": hi_day, "days": len(rows)},
+        "cases": len(cases),
+        "h5": h5, "h10": h10, "base5": b5, "base10": b10,
+        "mdd_avg": mdd_avg, "mdd_worst": mdd_worst,
+        "shock": {"cases": shock_n, "rate": shock_rate, "base": base_shock, "cut": BT_SHOCK},
+        "recent": list(reversed(cases[-4:])),
+        "verdict": verdict,
+        "method": (f"{name} 일봉 {len(rows)}거래일({lo_day}~{hi_day})에서 경고({BT_THRESHOLD}점 이상) 사례 "
+                   f"{len(cases)}건을 골라(연속 경보는 {BT_DEBOUNCE}거래일 간격으로 중복 제외), 경고일 종가 대비 "
+                   "+5·+10거래일 종가 수익률과 10거래일 안 최저 종가(최대 낙폭)를 쟀습니다. '아무 날' 기준선은 같은 "
+                   "기간 모든 거래일을 똑같이 계산한 값입니다."),
+        "note": ("과거 점수는 그날까지의 확정 일봉으로 같은 규칙을 다시 적용한 복원값입니다. 과거 통계는 미래를 "
+                 "보장하지 않으며, 경고가 하락을 '예고'했는지보다 경고 뒤 위험이 얼마나 컸는지를 보는 참고치입니다."),
+        "generated_at": now.isoformat(timespec="seconds"),
+    }
 
 
 # --------------------------------------------------------------------------------------
@@ -1752,9 +2189,11 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     overall["concise"] = concise
 
     # ⑤ 일자별 추이 — 확정 일봉으로 과거 날짜의 점수를 같은 규칙으로 다시 계산한 복원값
+    #   과거 경고 백테스트와 같은 시계열을 쓰려고 250거래일을 한 번만 계산한다.
     recorded = recorded_from_block(prev_reversal)
     recorded.update(load_recorded_history(history_path))   # 파일에 더 최근 기록이 있으면 그것을 우선
-    history = build_history(stocks, overall, supply, recorded)
+    rows_all = _daily_scores(stocks, _axis_dates(stocks, BT_DAYS), supply, lead_rng="1y")
+    history = build_history(stocks, overall, supply, recorded, rows_all=rows_all)
     history_meta = _history_summary(history)
     history_meta["recorded_days"] = sum(1 for h in history if h.get("source") == "recorded")
     history_meta["note"] = ("과거 점수는 그날까지의 확정 일봉으로 같은 규칙을 다시 적용한 복원값입니다. "
@@ -1765,6 +2204,15 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
 
     # ⑥ 업종별 자금 이동 — 전면 투매인지 업종 순환매인지
     sector_flow = build_sector_flow(sectors)
+
+    # ⑧ 오늘 장중 타임라인 — 직전 파일의 같은 날짜 스냅샷을 이어받아 한 칸 덧붙인다
+    intraday = build_intraday_timeline(prev_reversal, overall, sup, breadth)
+
+    # ⑩ 외국인 고점 매도 전환 4대 전조 — 타임라인의 직전 포인트도 함께 본다
+    foreign_trap = build_foreign_trap(leading, sup, breadth, indices, stocks, intraday)
+
+    # ⑨ 과거 '경고' 신호 백테스트 — 250거래일 점수 시계열 × 코스피 일봉
+    backtest = build_backtest(rows_all, indices)
 
     # ④ 레이더의 전체 종목 신호표 — 보유종목을 상위 12종목 밖이라도 빠짐없이 교차 점검하려고 함께 싣는다.
     stock_signals = radar.pop("signals", {})
@@ -1783,6 +2231,9 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "history": history,
         "history_meta": history_meta,
         "sector_flow": sector_flow,
+        "intraday_timeline": intraday,
+        "foreign_trap": foreign_trap,
+        "backtest": backtest,
         "stock_signals": stock_signals,
         "guide": [
             {"n": 1, "title": "해외 선행 신호", "desc": "미국 선물은 한국장보다 먼저 열려 오늘 밤 미국장 방향을 미리 보여 줍니다. "
@@ -1822,10 +2273,20 @@ def _rebuild(path: str, history_path: Optional[str] = None) -> int:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
     record_history(blk, history_path)
     g = blk["grade"]
+    it = blk.get("intraday_timeline") or {}
+    bt = blk.get("backtest") or {}
     print(f"[trend] {blk['asof']} 종합 {g['label']}({g['score']}점) · 레이더 하락전환 "
           f"{blk['radar']['warn_total']} / 상승전환 {blk['radar']['catch_total']} · "
           f"업종 {(blk.get('sector_flow') or {}).get('mode')} · 추이 {len(blk.get('history') or [])}일 "
           f"({(blk.get('history_meta') or {}).get('text')}) · → {path}")
+    print(f"[trend] 장중 타임라인 {it.get('date')} {it.get('count')}칸"
+          + (f" (마지막 {it['last']['time']} {it['last']['score']}점)" if it.get("last") else "") +
+          f" · 과거 경고 사례 {bt.get('cases')}건"
+          + (f" · 5일 적중 {bt['h5']['hit']}% (아무 날 {bt['base5']['hit']}%)"
+             if (bt.get("h5") or {}).get("hit") is not None and (bt.get("base5") or {}).get("hit") is not None else ""))
+    ft = blk.get("foreign_trap") or {}
+    print(f"[trend] 고점 매도 전조 {ft.get('count')}/{ft.get('total')} — {ft.get('headline')} "
+          + " · ".join(f"{'O' if r['hit'] else 'X'} {r['title']}" for r in (ft.get("items") or [])))
     for r in g["reasons"]:
         print("   " + r)
     return 0
@@ -1879,6 +2340,20 @@ def _check(path: str) -> int:
     print(f"  보유종목 점검용 종목 신호표: {len(blk.get('stock_signals') or {})}종목")
     print(f"  추이: {len(blk.get('history') or [])}일 — {(blk.get('history_meta') or {}).get('text')}")
     print(f"  업종: {(blk.get('sector_flow') or {}).get('mode')} — {(blk.get('sector_flow') or {}).get('line', '')[:80]}")
+    _it = blk.get("intraday_timeline") or {}
+    print(f"  장중 타임라인: {_it.get('date')} {_it.get('count')}칸"
+          + (" " + ", ".join(f"{p['time']} {p['score']}" for p in (_it.get("points") or [])[-6:]) if _it.get("count") else ""))
+    _bt = blk.get("backtest") or {}
+    if _bt.get("available"):
+        print(f"  과거 경고 검증: {_bt['cases']}건 · 5일 적중 {(_bt.get('h5') or {}).get('hit')}%(아무 날 "
+              f"{(_bt.get('base5') or {}).get('hit')}%) · 10일 적중 {(_bt.get('h10') or {}).get('hit')}% · "
+              f"평균 낙폭 {_bt.get('mdd_avg')}% · 판정 {( _bt.get('verdict') or {}).get('label')}")
+    else:
+        print(f"  과거 경고 검증: {_bt.get('note')}")
+    _ft = blk.get("foreign_trap") or {}
+    print(f"  고점 매도 전조: {_ft.get('count')}/{_ft.get('total')} — {_ft.get('headline')}")
+    for r in (_ft.get("items") or []):
+        print(f"    {'O' if r['hit'] else 'X'} {r['title']}: {r['value']}")
     print(f"  등급: {blk['grade']['label']} {blk['grade']['score']}점 · "
           f"선행 {blk['leading']['level']} 수급 {blk['supply']['level']} "
           f"체력 {blk['breadth']['level']} 레이더 {blk['radar']['level']}")

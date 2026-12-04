@@ -2827,7 +2827,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     states: rows.map(r => ((r.querySelector('.st') || {}).textContent || '').trim()),
                     d5: rows.filter(r => ((r.querySelector('.d5') || {}).textContent || '').indexOf('5일') === 0).length,
                     why: rows.filter(r => ((r.querySelector('.rs') || {}).textContent || '').length > 5).length,
-                    down: c.querySelectorAll('.tr-pf-row.down').length,
+                    down: c.querySelectorAll('.tr-pf-row.st-down').length,
                     clickable: rows.filter(r => r.getAttribute('data-target')).length,
                     badge: ((c.querySelector('.tr-card-head .tr-badge') || {}).textContent || '').trim(),
                     guide: c.querySelectorAll('.tr-pf-checks li').length,

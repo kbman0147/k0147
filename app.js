@@ -6424,7 +6424,7 @@
       var hasChart = !!assetByCode(h.code);
       return {
         k: st.k, order: TR_PF_ORDER[st.k] || 9,
-        html: '<div class="tr-pf-row ' + st.k + (hasChart ? ' linkable' : '') + '"' +
+        html: '<div class="tr-pf-row st-' + st.k + (hasChart ? ' linkable' : '') + '"' +
           (hasChart ? ' role="button" tabindex="0" data-target="stock:' + h.code + '"' : '') +
           ' title="' + (hasChart ? h.name + ' 차트·시그널 보기' : h.name) + '">' +
           '<span class="nm">' + h.name + ' <small>' + h.code + ' · ' +

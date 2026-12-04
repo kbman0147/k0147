@@ -3418,6 +3418,8 @@ html[data-theme="light"] .tr-pf-row.st-turn .st { color: #8a5a00; }
 html[data-theme="light"] .tr-pf-row.st-up .st { color: #1a7f3c; }
 .tr-pf-row .ch { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tr-pf-row .d5 { font-size: 11px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-pf-row .d5.up { color: var(--up); }
+.tr-pf-row .d5.down { color: var(--down); }
 .tr-pf-row .rs { grid-column: 1 / -1; font-size: 11px; line-height: 1.45; color: var(--text-dim); }
 .tr-pf-guide h4 { margin: 0 0 8px; font-size: 12.5px; color: var(--text-dim); }
 .tr-pf-guide h4 small { font-size: 10.5px; font-weight: 600; color: var(--text-faint); }

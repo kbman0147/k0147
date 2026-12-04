@@ -2563,20 +2563,61 @@ def browser_checks(expect_top: str, expect_top_weight: float):
 
     HEADER_JS = r"""
     () => {
-      const tb = document.querySelector('.topbar').getBoundingClientRect();
-      const btn = document.querySelector('#shareBtn').getBoundingClientRect();
-      const brand = document.querySelector('.brand').getBoundingClientRect();
+      const rc = (el) => { const b = el.getBoundingClientRect();
+        return {x: b.x, y: b.y, w: b.width, h: b.height, right: b.right, bottom: b.bottom}; };
+      const tb = document.querySelector('.topbar');
+      const tbr = rc(tb);
+      const brand = rc(document.querySelector('.brand'));
+      const pill = rc(document.querySelector('#asofPill'));
+      const h1 = document.querySelector('.brand-text h1');
+      const rg = document.createRange(); rg.selectNodeContents(h1);
+      const hb = rg.getBoundingClientRect();
+      const h1r = {x: hb.x, y: hb.y, w: hb.width, h: hb.height, right: hb.right, bottom: hb.bottom};
+      const btns = ['#rtBtn', '#reloadBtn', '#themeBtn', '#shareBtn']
+        .map(s => document.querySelector(s)).filter(Boolean).map(rc);
+      const all = [h1r, pill].concat(btns);
+      let overlap = 0; const pairs = [];
+      for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], c = all[j];
+        if (!(a.right <= c.x + 0.5 || c.right <= a.x + 0.5 || a.bottom <= c.y + 0.5 || c.bottom <= a.y + 0.5)) {
+          overlap++; pairs.push([i, j]);
+        }
+      }
+      let outside = 0;
+      all.forEach(a => { if (a.x < tbr.x - 0.5 || a.right > tbr.right + 0.5 ||
+                            a.y < tbr.y - 0.5 || a.bottom > tbr.bottom + 0.5) outside++; });
+      const meta = document.querySelector('#metaLine');
       return {
-        vw: innerWidth, topbarH: tb.height, btnRight: btn.right, btnW: btn.width,
-        brandW: brand.width,
+        vw: innerWidth, topbarH: tbr.h, topbarBottom: tbr.bottom, btnRight: btns.length ? btns[btns.length - 1].right : 0,
+        btnW: btns.length ? btns[0].w : 0, btnCount: btns.length, brandW: brand.w,
+        overlap: overlap, pairs: pairs, outside: outside,
+        h1Text: (h1.textContent || '').trim(), h1Right: h1r.right, h1Bottom: h1r.bottom,
+        h1Clip: h1.scrollWidth > h1.clientWidth + 1,
+        pillTop: pill.y, pillRight: pill.right, pillBottom: pill.bottom,
+        twoRows: pill.y >= h1r.bottom - 0.5 && pill.bottom <= tbr.bottom + 0.5 && pill.y > h1r.y,
         docScrollW: document.documentElement.scrollWidth,
-        shareRight: btn.right, metaClip: (() => {
-          const m = document.querySelector('#metaLine');
-          return m ? (m.scrollWidth > m.clientWidth + 1) : false;
-        })()
+        metaClip: meta ? (meta.scrollWidth > meta.clientWidth + 1) : false
       };
     }
     """
+
+    # 탭 전환·뒤로 가기 뒤에 본문 제목이 고정 띠(헤더 + 탭 바)에 가려지는지 잰다.
+    BODY_JS = r"""
+    () => {
+      const tabs = document.querySelector('.tabs').getBoundingClientRect();
+      const on = document.querySelector('.panel:not([hidden])');
+      const head = on ? on.querySelector('h2') : null;
+      const hb = head ? head.getBoundingClientRect() : null;
+      const first = on ? on.querySelector('.card, .market-strip, .panel-head') : null;
+      const fb = first ? first.getBoundingClientRect() : null;
+      return { scrollY: Math.round(window.scrollY), tab: on ? on.id : '',
+               h2: head ? (head.textContent || '').trim() : '',
+               headTop: hb ? Math.round(hb.top) : null,
+               firstTop: fb ? Math.round(fb.top) : null,
+               tabsBottom: Math.round(tabs.bottom) };
+    }
+    """
+
 
     try:
         with sync_playwright() as pw:
@@ -2598,8 +2639,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
                      t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
                     (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
-                    (f"{w}px 헤더 한 줄 유지(높이 {hd['topbarH']:.0f}px · 문서 폭 {hd['docScrollW']}px)",
-                     hd["topbarH"] <= 56 and hd["docScrollW"] <= w + 1),
+                    (f"{w}px 헤더 2단(높이 {hd['topbarH']:.0f}px · 배지 아래줄 {hd['twoRows']} · 제목·배지·버튼 겹침 {hd['overlap']}) · 문서 폭 {hd['docScrollW']}",
+                     hd["topbarH"] <= 96 and hd["docScrollW"] <= w + 1 and hd["twoRows"] and hd["overlap"] == 0),
                     (f"{w}px 공유 버튼 헤더 안에 들어옴(우단 {hd['btnRight']:.0f} ≤ {hd['vw']})",
                      hd["btnRight"] <= hd["vw"] + 0.5 and hd["btnW"] >= 28),
                 ]
@@ -3699,6 +3740,54 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("점검한 버튼이 모두 화면에 있음(" + (", ".join(sorted(set(missing_sel))[:4]) or "없음") + ")",
                         not missing_sel))
             ctx.close()
+
+            # 11) 모바일 헤더 겹침·본문 상단 가려짐 (2026-12-04 제보 버그)
+            #   · 헤더: 제목 'Stock Insight' · '기준 …' 배지 · 버튼 4개가 1픽셀도 겹치지 않고,
+            #     배지는 2번째 줄로 내려간다(≤768px 2단 헤더).
+            #   · 본문: 아래로 스크롤한 뒤 탭을 바꾸거나 뒤로 가기로 돌아와도
+            #     패널 제목·첫 카드가 고정 헤더+탭 바 밑으로 깔리지 않는다.
+            for w2, h2 in ((390, 844), (360, 800)):
+                c2 = browser.new_context(viewport={"width": w2, "height": h2}, device_scale_factor=2,
+                                         is_mobile=True, has_touch=True)
+                p2 = c2.new_page()
+                p2.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                p2.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+                hh = p2.evaluate(HEADER_JS)
+                out += [
+                    (f"{w2}px 모바일 헤더: 제목·기준 배지·버튼 {hh['btnCount']}개 겹침 {hh['overlap']}건(배지 2번째 줄 {hh['twoRows']})",
+                     hh["overlap"] == 0 and hh["twoRows"] and hh["btnCount"] == 4),
+                    (f"{w2}px 헤더 요소가 헤더 밖으로 넘치지 않음(넘침 {hh['outside']} · 문서 폭 {hh['docScrollW']} ≤ {w2})",
+                     hh["outside"] == 0 and hh["docScrollW"] <= w2 + 1),
+                    (f"{w2}px 제목 '{hh['h1Text']}' 잘림 없이 표시(오른쪽 {hh['h1Right']:.0f} < 배지 시작)",
+                     bool(hh["h1Text"]) and not hh["h1Clip"]),
+                ]
+                # (11-a) 깊게 스크롤한 상태에서 탭 전환 → 본문 제목이 탭 바에 가려지지 않는다
+                p2.evaluate("window.scrollTo(0, 1500)")
+                p2.wait_for_timeout(150)
+                p2.click("#tab-reversal")
+                p2.wait_for_timeout(600)
+                sw = p2.evaluate(BODY_JS)
+                out += [
+                    (f"{w2}px 탭 전환 후 '{sw['h2']}' 제목 상단 {sw['headTop']}px ≥ 탭 바 아래 {sw['tabsBottom']}px",
+                     sw["headTop"] is not None and sw["headTop"] >= sw["tabsBottom"] - 0.5),
+                    (f"{w2}px 탭 전환 후 스크롤이 본문 맨 위로(스크롤 {sw['scrollY']}px)", sw["scrollY"] == 0),
+                ]
+                # (11-b) 뒤로 가기 — 예전에는 저장된 스크롤 위치가 되살아나 제목이 헤더 밑에 깔렸다
+                p2.evaluate("window.scrollTo(0, 600)")
+                p2.wait_for_timeout(150)
+                p2.click("#tab-indices")
+                p2.wait_for_timeout(400)
+                p2.go_back()
+                p2.wait_for_timeout(700)
+                bk = p2.evaluate(BODY_JS)
+                out += [
+                    (f"{w2}px 뒤로 가기 복원 후 '{bk['h2']}' 제목 상단 {bk['headTop']}px ≥ 탭 바 아래 {bk['tabsBottom']}px",
+                     bk["headTop"] is not None and bk["headTop"] >= bk["tabsBottom"] - 0.5),
+                    (f"{w2}px 뒤로 가기 복원 후 첫 카드 상단 {bk['firstTop']}px ≥ 탭 바 아래 {bk['tabsBottom']}px",
+                     bk["firstTop"] is not None and bk["firstTop"] >= bk["tabsBottom"] - 0.5),
+                ]
+                c2.close()
+
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
         import traceback as _tb; print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}"); print(_tb.format_exc()[-1800:])

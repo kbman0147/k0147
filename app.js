@@ -368,11 +368,33 @@
   }
 
   /* ---------------------------------------------------------------- 부트 */
+  /* 헤더(모바일 2단)·탭 바 높이는 글꼴·실시간 상태·화면 폭에 따라 바뀐다.
+     바뀔 때마다 --topbar-h·--tabs-h 를 다시 넘겨 고정 띠 아래로 본문이 가려지지 않게 한다. */
+  function watchStickyHeights() {
+    if (typeof ResizeObserver === 'undefined') return;
+    var obs = function (el) {
+      if (!el) return null;
+      try {
+        var ro = new ResizeObserver(function () { syncTopbarHeight(); });
+        ro.observe(el);
+        return ro;
+      } catch (e) { return null; }
+    };
+    STATE.stickyRO = [obs(document.querySelector('.topbar')), obs(document.querySelector('.tabs'))];
+  }
+
   function boot() {
+    /* 뒤로 가기 때 브라우저가 예전 스크롤 위치를 임의로 되살리지 않게 한다(탭마다 우리가 직접 잡는다). */
+    try {
+      if (typeof history !== 'undefined' && history && 'scrollRestoration' in history) {
+        history.scrollRestoration = 'manual';
+      }
+    } catch (e) {}
     initTheme();
     bindTabs();
     watchTableLayout();
     syncTopbarHeight();
+    watchStickyHeights();
     centerActiveTab(false);
     if (typeof window !== 'undefined' && window.addEventListener) {
       window.addEventListener('resize', function () {
@@ -601,7 +623,7 @@
     fitCharts();
     centerActiveTab();
     if (typeof decorateTables === 'function') decorateTables(document);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollToPanelTop();   // 고정 헤더·탭 바 아래로 본문 첫 카드가 가려지지 않게
     if (tab !== prev) pushHistory();
   }
 
@@ -642,12 +664,54 @@
     applyMetaLine();
   }
 
-  /* 탭 바가 헤더 바로 아래에 붙도록 실제 헤더 높이를 CSS 변수(--topbar-h)로 넘긴다. */
+  /* 탭 바가 헤더 바로 아래에 붙도록 실제 헤더·탭 바 높이를 CSS 변수로 넘긴다.
+     --topbar-h: 헤더 높이(모바일 2단이면 그만큼 커진다) · --tabs-h: 탭 바 높이
+     --sticky-h = 둘의 합. 본문이 이 띠 아래로 들어오지 않게 스크롤 위치를 잡는다. */
   function syncTopbarHeight() {
     var tb = document.querySelector('.topbar');
+    var tabs = document.querySelector('.tabs');
     var root = document.documentElement;
-    if (!tb || typeof tb.offsetHeight !== 'number' || !tb.offsetHeight) return;
-    if (root && root.style && root.style.setProperty) root.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+    if (!root || !root.style || !root.style.setProperty) return;
+    if (tb && typeof tb.offsetHeight === 'number' && tb.offsetHeight) {
+      root.style.setProperty('--topbar-h', tb.offsetHeight + 'px');
+    }
+    if (tabs && typeof tabs.offsetHeight === 'number' && tabs.offsetHeight) {
+      root.style.setProperty('--tabs-h', tabs.offsetHeight + 'px');
+    }
+  }
+
+  /* 고정 띠(헤더 + 탭 바)의 높이 */
+  function stickyStackHeight() {
+    var tb = document.querySelector('.topbar');
+    var tabs = document.querySelector('.tabs');
+    return ((tb && tb.offsetHeight) || 0) + ((tabs && tabs.offsetHeight) || 0);
+  }
+
+  /* 탭을 바꿨을 때 본문 첫 카드·제목이 고정 띠에 가려지지 않는 위치로 올린다.
+     예전에는 window.scrollTo({top:0,behavior:'smooth'}) 였는데,
+     (a) 뒤로 가기로 돌아올 때 브라우저가 예전 스크롤 위치(history)를 되살려
+     패널 제목·카드 윗부분이 헤더 밑에 깔렸고(모바일 3줄 탭 바 + 2단 헤더),
+     (b) 부드러운 스크롤이 중간에 끊기면 같은 일이 생겼다.
+     지금은 고정 띠 높이를 실제로 재서 한 번에 정확히 올린다. */
+  function scrollToPanelTop() {
+    var main = document.querySelector('main');
+    var tabs = document.querySelector('.tabs');
+    /* 탭 바는 고정(sticky)이라 화면 안에서의 아래 끝 = 헤더 높이 + 탭 바 높이. 서브픽셀까지 맞춘다. */
+    var stick = stickyStackHeight();
+    if (tabs && tabs.getBoundingClientRect) {
+      var tb = tabs.getBoundingClientRect();
+      if (tb && tb.height) stick = tb.bottom;
+    }
+    var y = 0;
+    if (main && main.getBoundingClientRect) {
+      y = main.getBoundingClientRect().top + (window.pageYOffset || window.scrollY || 0) - stick;
+    }
+    y = Math.max(0, Math.round(y));
+    try {
+      if (window.scrollTo) window.scrollTo({ top: y, left: 0, behavior: 'auto' });
+    } catch (e) {
+      try { window.scrollTo(0, y); } catch (e2) {}
+    }
   }
 
   function renderAll() {

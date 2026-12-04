@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261204-6" />
+<link rel="stylesheet" href="styles.css?v=20261204-7" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -27,7 +27,6 @@
     </div>
   </div>
   <div class="top-actions">
-    <span id="asofPill" class="pill">기준일 —</span>
     <button id="rtBtn" class="rt-btn" type="button" title="KIS 실시간 시세 연결"
             aria-haspopup="dialog" aria-expanded="false" aria-controls="rtModal">
       <span class="rt-dot" aria-hidden="true">⚡</span><span class="rt-label">실시간 연결</span><span class="rt-time" hidden></span>
@@ -47,6 +46,8 @@
       <p class="share-note">보유종목·관심종목은 이 기기에만 저장되어 링크에 담기지 않습니다.</p>
     </div>
   </div>
+  <!-- 기준일 배지는 헤더 2단째 줄에 따로 놓는다(모바일에서 제목·버튼과 겹치지 않게). -->
+  <span id="asofPill" class="pill">기준일 —</span>
 </header>
 
 <nav class="tabs" role="tablist" aria-label="분석 메뉴">
@@ -224,6 +225,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261204-6"></script>
+<script src="app.js?v=20261204-7"></script>
 </body>
 </html>

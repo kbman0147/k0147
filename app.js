@@ -805,7 +805,10 @@
         '<span class="hint">' + n + '개 · 달러/엔 · 유로/달러 · 위안 · 파운드 · VIX</span></summary>' +
         '<div class="strip-row">' + extra + '</div></details>';
     }
-    html += '<div class="hint strip-note">원천의 마지막 확정값 기준 · 실시간 아님</div>';
+    html += '<div class="hint strip-note">' +
+      ((STATE.rt && STATE.rt.on && (rtVal('index:KOSPI') || rtVal('index:KOSDAQ')))
+        ? '코스피·코스닥은 KIS 실시간(20초) · 나머지는 원천의 마지막 확정값'
+        : '원천의 마지막 확정값 기준 · 실시간 아님') + '</div>';
     box.innerHTML = html;
     bindTargetCards(box);
   }
@@ -6998,6 +7001,7 @@
     return '<article class="card dt-card">' +
       '<div class="dt-card-head"><h3>② 오늘의 종목 TOP 후보</h3>' +
         '<small>점수 높은 순 · 카드를 누르면 차트가 열립니다' +
+        (rtOn() ? ' · 현재가·등락률·거래대금은 KIS 실시간' : '') +
         (blk.universe && blk.universe.kr_total
           ? ' · 국내 ' + blk.universe.kr_total + '종목에서 ' + (blk.universe.candidates || 0) + '종목 통과'
           : '') + '</small></div>' +
@@ -11633,6 +11637,10 @@
   }
 
   /* 지수·종목 실시간 값 조회 — 연결 전에는 늘 null 이라 기존 값이 그대로 쓰인다. */
+  function rtOn() {
+    return !!(STATE.rt && STATE.rt.on);
+  }
+
   function rtVal(key) {
     var rt = STATE.rt;
     if (!rt || !rt.on || !rt.px) return null;

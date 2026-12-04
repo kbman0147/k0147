@@ -57,6 +57,27 @@ RADAR_SHOW = 12          # 그룹별 화면 노출 상한
 
 LEVEL_LABEL = {0: "안정", 1: "주의", 2: "경고"}
 
+# ② 외국인 현물 × 선물 4조합 — 초보자도 한눈에 읽도록 조합별 이름과 쉬운 풀이를 함께 둔다.
+#   spot / fut: +1 = 순매수, -1 = 순매도. lv 는 이 조합이 뜻하는 위험도(0 안정 / 1 주의 / 2 경고).
+COMBO_OPTIONS: Sequence[Dict[str, Any]] = (
+    {"key": "buy_buy", "spot": 1, "fut": 1, "lv": 0, "icon": "🚀",
+     "spot_label": "현물 매수", "fut_label": "선물 매수",
+     "title": "찐 상승",
+     "desc": "외국인이 실제 주식도 사고 지수 선물까지 삽니다 — 몸으로도, 베팅으로도 상승에 올라탄 상태"},
+    {"key": "sell_buy", "spot": -1, "fut": 1, "lv": 1, "icon": "🛡",
+     "spot_label": "현물 매도", "fut_label": "선물 매수",
+     "title": "비중 축소 + 반등 보험",
+     "desc": "주식은 팔아 현금화했지만 선물은 사서 지수 하락에 대비 — 한국에서 완전히 떠난 건 아닙니다"},
+    {"key": "buy_sell", "spot": 1, "fut": -1, "lv": 1, "icon": "⚖",
+     "spot_label": "현물 매수", "fut_label": "선물 매도",
+     "title": "주식 담기 + 하락 보험",
+     "desc": "주식은 사들이면서 선물은 팔아 하락 위험을 헤지 — 상승에 베팅하되 손실을 막는 상태"},
+    {"key": "sell_sell", "spot": -1, "fut": -1, "lv": 2, "icon": "🚨",
+     "spot_label": "현물 매도", "fut_label": "선물 매도",
+     "title": "전량 이탈 · 위험",
+     "desc": "주식도 팔고 선물도 파는 가장 위험한 하락 신호 — 한국 자산에서 발을 빼는 상태"},
+)
+
 
 # --------------------------------------------------------------------------------------
 # 수집
@@ -544,9 +565,48 @@ def _contract(v: Optional[float]) -> str:
     return "—" if v is None else f"{v:+,.0f}계약"
 
 
+def pct_txt(v: Optional[float]) -> str:
+    return "—" if not isinstance(v, (int, float)) else f"{v:+.2f}%"
+
+
 def _mean(vals: Sequence[Optional[float]]) -> Optional[float]:
     v = [x for x in vals if isinstance(x, (int, float))]
     return sum(v) / len(v) if v else None
+
+
+def _sign(v: Optional[float]) -> int:
+    """순매수 +1 / 순매도 -1 / 0 은 방향 없음."""
+    if not isinstance(v, (int, float)) or v == 0:
+        return 0
+    return 1 if v > 0 else -1
+
+
+def _dir(tag: str, label: str, line: str) -> Dict[str, Any]:
+    """패널이 말하는 '시장 방향성' 한 줄 — tag: up(상승 유지) / turn(전환 경계) / down(하락 우위)."""
+    return {"tag": tag, "label": label, "line": line}
+
+
+def _combo_insight(key: str, f_spot: Optional[float], f_fut: Optional[float]) -> str:
+    """지금 조합이 왜 그런 뜻인지 — 오늘 실제 수치를 넣어 2~3문장으로 풀어 쓴다."""
+    has = isinstance(f_spot, (int, float)) and isinstance(f_fut, (int, float))
+    spot_amt = f"{abs(f_spot):,.0f}억어치" if has else ""
+    fut_amt = f"{abs(f_fut):,.0f}계약" if has else ""
+    if key == "sell_buy":
+        return (f"외국인은 오늘 코스피 주식을 {spot_amt} 순매도했지만, 코스피200 선물은 {fut_amt} 순매수했습니다. "
+                "주식은 팔아 현금을 만들고 지수 하락에는 보험을 든 셈이라, '한국 증시를 완전히 떠났다'기보다 "
+                "'주식 비중을 줄이고 지켜보겠다'에 가깝습니다. 선물 매수는 하락 보험일 수도, "
+                "기존 하락 베팅(숏)을 되사서 청산하는 숏커버링일 수도 있습니다.")
+    if key == "sell_sell":
+        return (f"외국인은 오늘 코스피 주식을 {spot_amt} 순매도하고 선물도 {fut_amt} 순매도했습니다. "
+                "현물과 선물이 같은 방향(하락)을 가리키는 가장 위험한 조합으로, "
+                "주식과 지수 베팅을 동시에 줄이는 전량 이탈 신호입니다.")
+    if key == "buy_buy":
+        return (f"외국인은 오늘 코스피 주식을 {spot_amt} 순매수하고 선물도 {fut_amt} 순매수했습니다. "
+                "실제 주식과 지수 베팅이 같은 방향(상승)을 가리키는 가장 힘이 실린 조합입니다.")
+    if key == "buy_sell":
+        return (f"외국인은 오늘 코스피 주식을 {spot_amt} 순매수했지만 선물은 {fut_amt} 순매도했습니다. "
+                "주식은 담되 지수 하락에 대비한 보험을 든 상태로, 상승에 베팅하면서 손실을 줄이려는 조합입니다.")
+    return "외국인 현물·선물 방향을 함께 확인하지 못했습니다."
 
 
 def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
@@ -573,8 +633,19 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
     f_spot = ks.get("foreign")
     f_fut = fk.get("foreign")
     inst_spot = ks.get("institution")
-    prog_today = ((pk.get("total") or 0) + (pq.get("total") or 0)) if (pk or pq) else None
-    prog_nonarb = ((pk.get("non_arbitrage") or 0) + (pq.get("non_arbitrage") or 0)) if (pk or pq) else None
+
+    def _num(d: Dict[str, Any], k: str) -> Optional[float]:
+        v = (d or {}).get(k)
+        return float(v) if isinstance(v, (int, float)) else None
+
+    def _sum(a: Optional[float], b: Optional[float]) -> Optional[float]:
+        if a is None and b is None:
+            return None
+        return (a or 0.0) + (b or 0.0)
+
+    prog_today = _sum(_num(pk, "total"), _num(pq, "total"))
+    prog_nonarb = _sum(_num(pk, "non_arbitrage"), _num(pq, "non_arbitrage"))
+    prog_arb = _sum(_num(pk, "arbitrage"), _num(pq, "arbitrage"))
 
     items: List[Dict[str, Any]] = []
 
@@ -620,11 +691,13 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
             lv = 2
         elif prog_today <= -2000:
             lv = 1
-        note = (f"프로그램 순매수 {prog_today:+,.0f}억(비차익 {prog_nonarb:+,.0f}억)" +
+        note = (f"프로그램 순매수 {prog_today:+,.0f}억"
+                + (f"(차익 {prog_arb:+,.0f}억 · 비차익 {prog_nonarb:+,.0f}억)"
+                   if prog_arb is not None and prog_nonarb is not None else "") +
                 (f" · 5거래일 평균 {prog_avg5:+,.0f}억" if prog_avg5 is not None else ""))
     items.append({"key": "program", "name": "프로그램 매매(코스피+코스닥)",
                   "value": prog_today, "unit": "억원", "avg5": prog_avg5,
-                  "non_arb": prog_nonarb,
+                  "arb": prog_arb, "non_arb": prog_nonarb,
                   "level": lv, "label": LEVEL_LABEL[lv], "note": note})
 
     # 기관 현물(보조)
@@ -641,11 +714,75 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
     # 선물은 헤지 매수(현물 매도 + 선물 매수)일 수 있어 완화 근거로 따로 적는다
     hedge = (isinstance(f_spot, (int, float)) and isinstance(f_fut, (int, float))
              and f_spot < 0 < f_fut)
+
+    # ---- 외국인 현물 × 선물 4조합: 지금 어느 칸에 있는지 ----
+    s_sign, f_sign = _sign(f_spot), _sign(f_fut)
+    cur_key = None
+    if s_sign and f_sign:
+        cur_key = next((o["key"] for o in COMBO_OPTIONS if o["spot"] == s_sign and o["fut"] == f_sign), None)
+    cur_opt = next((o for o in COMBO_OPTIONS if o["key"] == cur_key), None) or {}
+    combo = {
+        "options": list(COMBO_OPTIONS), "current": cur_key,
+        "current_title": cur_opt.get("title"), "current_lv": cur_opt.get("lv"),
+        "spot_value": f_spot, "fut_value": f_fut,
+        "insight": _combo_insight(cur_key, f_spot, f_fut) if cur_key else _combo_insight("", None, None),
+    }
+
+    # ---- 프로그램 매매: 차익(기계적 단타) vs 비차익(큰손의 실제 방향) ----
+    program_split: Dict[str, Any] = {
+        "total": prog_today, "arb": prog_arb, "non_arb": prog_nonarb,
+        "kospi": {"total": _num(pk, "total"), "arb": _num(pk, "arbitrage"), "non_arb": _num(pk, "non_arbitrage")},
+        "kosdaq": {"total": _num(pq, "total"), "arb": _num(pq, "arbitrage"), "non_arb": _num(pq, "non_arbitrage")},
+        "arb_note": "선물·현물 가격 차이를 노린 기계적 단타 — 만기·괴리가 풀리면 빠져나갑니다",
+        "non_arb_note": "외국인·연기금 등 큰손이 실제 주식 바스켓을 사고파는 '진짜 방향성' 수급",
+    }
+    if prog_nonarb is None:
+        program_split["line"] = "비차익 수치를 확인하지 못했습니다."
+        program_split["tag"] = "turn"
+    elif prog_nonarb <= -5000:
+        program_split["line"] = (f"비차익 매도가 {_eok(prog_nonarb)} 규모로 크게 나와 "
+                                 "큰손의 실제 비중 축소가 진행 중입니다.")
+        program_split["tag"] = "down"
+    elif prog_nonarb <= -1500:
+        program_split["line"] = f"비차익 매도 {_eok(prog_nonarb)} — 큰손이 조금씩 바스켓을 줄이는 중입니다."
+        program_split["tag"] = "down"
+    elif prog_nonarb >= 5000:
+        program_split["line"] = f"비차익 매수 {_eok(prog_nonarb)} — 큰손이 실제 주식 바스켓을 사들이는 중입니다."
+        program_split["tag"] = "up"
+    elif prog_nonarb >= 1500:
+        program_split["line"] = f"비차익 매수 {_eok(prog_nonarb)} — 큰손이 완만하게 바스켓을 늘리는 중입니다."
+        program_split["tag"] = "up"
+    else:
+        program_split["line"] = f"비차익 {_eok(prog_nonarb)}로 뚜렷한 방향성이 없습니다."
+        program_split["tag"] = "turn"
+    if prog_arb is not None:
+        program_split["line"] += (f" 차익 {_eok(prog_arb)}은 기계적 단타라 방향성 신호로 보지 않습니다.")
+
+    # ---- ② 패널이 말하는 방향성 (조합 + 비차익) ----
+    if cur_key == "sell_sell":
+        sdir = _dir("down", "하락 압력 우위 · 전량 이탈",
+                    "현물과 선물을 함께 팔아 외국인이 한국 자산에서 발을 빼는 쪽입니다.")
+    elif cur_key == "sell_buy":
+        sdir = _dir("down", "하락 압력 우위 · 위험 회피",
+                    "주식은 팔고 선물은 산 '비중 축소 + 반등 보험' 조합 — 완전한 이탈보다는 위험 회피 성격입니다.")
+    elif cur_key == "buy_sell":
+        sdir = _dir("turn", "방향 전환 경계 · 주식 담기",
+                    "주식은 사지만 선물은 팔아 하락에 대비 — 상승 베팅과 보험을 함께 든 상태입니다.")
+    elif cur_key == "buy_buy":
+        sdir = _dir("up", "상승 추세 유지 · 찐 상승",
+                    "주식과 선물을 함께 사들여 상승 쪽에 힘이 실리는 조합입니다.")
+    else:
+        sdir = _dir("turn", "방향 확인 필요", "외국인 현물·선물 수급을 함께 확인하지 못했습니다.")
+    if prog_nonarb is not None and abs(prog_nonarb) >= 1500:
+        sdir["line"] += (" 비차익도 " + _eok(prog_nonarb) + "으로 큰손이 "
+                         + ("같은 방향(매도)" if prog_nonarb < 0 else "같은 방향(매수)") + "입니다.")
+
     return {
         "level": level, "label": LEVEL_LABEL[level], "items": items,
         "asof": today, "hedge": hedge,
         "summary": ("현물 매도 + 선물 매수 = 헤지성 매도(전량 이탈은 아님)" if hedge
                     else "현물·선물 방향이 같은 위험 회피" if level >= 1 else "수급은 중립 이상"),
+        "combo": combo, "program_split": program_split, "direction": sdir,
     }
 
 
@@ -724,6 +861,22 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
             "전 시장 등락 종목 수를 받지 못해 이 플랫폼의 국내 유니버스 350종목으로 대신 계산했습니다.")
     note += (f" 유니버스 350종목만 보면 상승 {u_up} · 하락 {u_dn} · 보합 {u_flat}이고, "
              "중앙값·괴리는 유니버스 기준입니다.")
+    if adr <= 0.60:
+        bdir = _dir("down", "하락 압력 우위 · 매도 우위 확산",
+                    f"오른 종목이 전체의 {round(up / total * 100, 1) if total else 0}%뿐입니다. "
+                    f"ADR이 {adr:.2f}이라 오른 종목 수가 내린 종목 수의 {adr:.2f}배에 그칩니다 — "
+                    "하락이 시장 전체에 퍼졌습니다.")
+    elif adr <= 1.20:
+        bdir = _dir("turn", "방향 전환 경계 · 균형",
+                    f"ADR이 {adr:.2f}이라 오르는 종목과 내리는 종목이 비슷해, "
+                    "방향이 아직 한쪽으로 정해지지 않았습니다.")
+    else:
+        bdir = _dir("up", "상승 추세 유지 · 상승 우위",
+                    f"ADR이 {adr:.2f}이라 오른 종목 수가 내린 종목 수의 {adr:.2f}배 — "
+                    "상승이 시장 전체에 퍼지고 있습니다" + ("(다만 과열권은 경계)." if adr >= 2.5 else "."))
+    if isinstance(divergence, (int, float)) and abs(divergence) >= 1:
+        bdir["line"] += (f" 지수({pct_txt(idx_pct)})보다 종목 중앙값({pct_txt(med)})이 "
+                         + ("낮아 체감이 더 나쁩니다." if divergence > 0 else "높아 체감이 더 납니다."))
     return {
         "level": lv, "label": LEVEL_LABEL[lv],
         "scope": scope, "markets": market,
@@ -736,12 +889,152 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
         "asof": (supply or {}).get("bizdate"),
         "summary": summary,
         "note": note,
+        "direction": bdir,
     }
 
 
 # --------------------------------------------------------------------------------------
 # 종합
 # --------------------------------------------------------------------------------------
+
+def _lead_direction(level: int, items: Sequence[Dict[str, Any]], fx_view: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """① 해외 선행이 말하는 시장 방향성."""
+    by = {i.get("key"): i for i in items}
+    es, nq, vx = by.get("ES_F") or {}, by.get("NQ_F") or {}, by.get("VIX") or {}
+    p_es = es.get("change_pct") if es.get("available") else None
+    p_nq = nq.get("change_pct") if nq.get("available") else None
+    vix = vx.get("value") if vx.get("available") else None
+    pfx = (fx_view or {}).get("change_pct")
+    bits = []
+    if p_es is not None:
+        bits.append(f"S&P500 선물 {p_es:+.2f}%")
+    if p_nq is not None:
+        bits.append(f"나스닥100 선물 {p_nq:+.2f}%")
+    if pfx is not None:
+        bits.append(f"원/달러 {pfx:+.2f}%")
+    if level == 2:
+        tag, label = "down", "하락 압력 우위 · 개장 전 위험 회피"
+        line = "미국 선물이 개장 전부터 밀려 국내도 하락 출발 쪽으로 기웁니다"
+    elif level == 1:
+        tag, label = "turn", "방향 전환 경계 · 약세 기움"
+        line = "해외 신호가 약세 쪽으로 조금씩 기울고 있습니다"
+    else:
+        tag, label = "up", "상승 추세 유지 · 해외 신호 양호"
+        line = "해외 신호는 국내 하락을 이끌지 않는 쪽입니다"
+    line += (" — " + " · ".join(bits) + ".") if bits else "."
+    if vix is not None:
+        if vix < 20:
+            line += f" VIX {vix:.1f}은 낮은 편이라 아직 패닉 단계는 아닙니다."
+        elif vix >= 28:
+            line += f" VIX {vix:.1f}은 공포 구간(28 이상)입니다."
+        else:
+            line += f" VIX {vix:.1f}은 공포 구간(28) 아래라 아직 패닉은 아닙니다."
+    if isinstance(pfx, (int, float)):
+        if pfx >= 0.4:
+            line += " 원/달러 상승은 외국인 자금 이탈 압력으로 작용합니다."
+        elif pfx <= -0.4:
+            line += " 원/달러 하락은 외국인 매수에 우호적입니다."
+    return _dir(tag, label, line)
+
+
+def _radar_direction(radar: Dict[str, Any]) -> Dict[str, Any]:
+    """④ 차트 레이더가 말하는 시장 방향성."""
+    warn, catch = radar.get("warn_total") or 0, radar.get("catch_total") or 0
+    w = radar.get("window") or WINDOW_BARS
+    if warn == 0 and catch == 0:
+        return _dir("turn", "추세 전환 신호 없음",
+                    f"최근 {w}봉 안에 추세가 꺾인 종목이 없어 차트만 보면 방향이 유지되는 구간입니다.")
+    if warn >= 10 and warn >= catch * 1.3:
+        return _dir("down", "하락 전환 우위",
+                    f"최근 {w}봉 안에 하락 전환 {warn}종목 vs 상승 전환 {catch}종목 — "
+                    "차트가 위에서 꺾이는 종목이 더 많습니다.")
+    if catch >= 10 and catch >= warn * 1.3:
+        return _dir("up", "상승 전환 우위",
+                    f"최근 {w}봉 안에 상승 전환 {catch}종목 vs 하락 전환 {warn}종목 — "
+                    "바닥을 다지고 올라서는 종목이 더 많습니다.")
+    return _dir("turn", "방향 전환 경계 · 엇갈림",
+                f"최근 {w}봉 안에 하락 전환 {warn}종목 · 상승 전환 {catch}종목으로 엇갈려, "
+                "차트만으로는 방향이 한쪽으로 정해지지 않았습니다.")
+
+
+def _overall_direction(level: int, score: int, leading: Dict[str, Any], supply: Dict[str, Any],
+                       breadth: Dict[str, Any], radar: Dict[str, Any]) -> Dict[str, Any]:
+    """네 신호를 묶어 '그래서 지금 시장 방향성이 어디로 가는가'를 한눈에 들어오게 요약한다.
+
+    line   : 결론 2문장 (방향 + 그 성격)
+    context: 반대편에서 버티는 요인(완화 요인) 한 줄
+    watch  : 방향이 바뀌는지 확인할 조건 한 줄
+    """
+    tags = {k: ((v.get("direction") or {}).get("tag") or "turn")
+            for k, v in (("leading", leading), ("supply", supply),
+                         ("breadth", breadth), ("radar", radar))}
+    down_n = sum(1 for t in tags.values() if t == "down")
+    up_n = sum(1 for t in tags.values() if t == "up")
+    if level == 2:
+        tag, label = "down", "단기 하락 압력 우위"
+    elif level == 1:
+        tag, label = "turn", "방향 전환 경계"
+    else:
+        tag, label = "up", "상승 추세 유지"
+
+    parts: List[str] = []
+    if down_n == 4:
+        parts.append("네 신호가 모두 하락 쪽을 가리킵니다")
+    elif down_n == 3:
+        parts.append("네 신호 중 셋이 같은 방향(하락)을 가리킵니다")
+    elif down_n == 2:
+        parts.append("네 신호 중 둘이 하락 쪽을 가리킵니다")
+    elif up_n >= 3:
+        parts.append(f"네 신호 중 {up_n}개가 상승 쪽을 가리킵니다")
+    else:
+        parts.append("네 신호가 서로 엇갈립니다")
+
+    combo = supply.get("combo") or {}
+    cur = combo.get("current")
+    if cur == "sell_buy":
+        parts.append("외국인은 현물을 팔면서 선물은 사들여('비중 축소 + 반등 보험') "
+                     "완전한 이탈보다는 위험 회피·비중 축소 성격입니다")
+    elif cur == "sell_sell":
+        parts.append("외국인이 현물·선물을 함께 팔아 전량 이탈에 가까운 위험 신호입니다")
+    elif cur == "buy_buy":
+        parts.append("외국인이 현물·선물을 함께 사들여 상승 쪽에 힘이 실립니다")
+    elif cur == "buy_sell":
+        parts.append("외국인은 주식을 사면서 선물은 팔아 상승 베팅과 하락 보험을 함께 든 상태입니다")
+
+    ps = supply.get("program_split") or {}
+    na = ps.get("non_arb")
+    if isinstance(na, (int, float)) and abs(na) >= 1500:
+        parts.append("프로그램 비차익도 " + _eok(na) + "으로 큰손의 실제 "
+                     + ("매도(비중 축소)" if na < 0 else "매수") + "가 같은 방향입니다")
+
+    line = label + "입니다 — " + ". ".join(parts) + "."
+
+    mitigants: List[str] = []
+    vx = next((i for i in (leading.get("items") or []) if i.get("key") == "VIX"), {})
+    if vx.get("available") and isinstance(vx.get("value"), (int, float)) and vx["value"] < 22:
+        mitigants.append(f"변동성(VIX {vx['value']:.1f})은 공포 구간(28) 아래라 패닉성 투매는 아닙니다")
+    inst = next((i for i in (supply.get("items") or []) if i.get("key") == "institution_spot"), {})
+    if isinstance(inst.get("value"), (int, float)) and inst["value"] >= 1000:
+        mitigants.append(f"기관은 현물 {_eok(inst['value'])} 순매수로 아래를 받쳐 주고 있습니다")
+    context = ("완화 요인: " + " · ".join(mitigants) + ".") if mitigants else ""
+
+    watch: List[str] = []
+    fs = next((i for i in (supply.get("items") or []) if i.get("key") == "foreign_spot"), {})
+    if fs.get("value") is not None:
+        watch.append(f"외국인 현물 순매수 전환(오늘 {_eok(fs.get('value'))})")
+    if isinstance(na, (int, float)):
+        watch.append(f"비차익 매수 복귀(오늘 {_eok(na)})")
+    if breadth.get("adr") is not None:
+        watch.append(f"ADR 1.0 회복(오늘 {breadth['adr']:.2f})")
+    return {
+        "tag": tag, "label": label, "score": score,
+        "line": line, "context": context,
+        "watch": ("방향이 바뀌는지 보려면 다음 셋을 확인하세요 — " + " · ".join(watch) + ".") if watch else "",
+        "parts": [{"key": k, "tag": tags[k], "label": ((v.get("direction") or {}).get("label") or "")}
+                  for k, v in (("leading", leading), ("supply", supply),
+                               ("breadth", breadth), ("radar", radar))],
+    }
+
 
 def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str, Any],
              radar: Dict[str, Any]) -> Dict[str, Any]:
@@ -785,6 +1078,7 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
     return {
         "level": level, "label": LEVEL_LABEL[level], "headline": headline,
         "score": score, "reasons": reasons, "levels": lv, "weights": w,
+        "direction": _overall_direction(level, score, leading, supply, breadth, radar),
         "signals": [
             {"key": "leading", "name": "① 해외 선행", "level": leading["level"],
              "label": leading["label"], "summary": leading.get("summary") or ""},
@@ -843,6 +1137,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "available": avail_n, "summary": lead_summary,
         "source": "Yahoo Finance 선물·변동성 최신 체결가 + fx(원/달러)",
     }
+    leading["direction"] = _lead_direction(lead_level, overseas["items"], fx_view)
 
     sup = build_supply(supply)
     # 헤드라인(② 근거 한 줄)
@@ -875,6 +1170,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         radar["level"] = 0
     radar["warn_ratio"] = round(ratio * 100, 1)
     radar["label"] = LEVEL_LABEL[radar["level"]]
+    radar["direction"] = _radar_direction(radar)
 
     overall = _overall(leading, sup, breadth, radar)
 
@@ -926,14 +1222,17 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "breadth": breadth,
         "radar": radar,
         "guide": [
-            {"n": 1, "title": "해외 선행 신호", "desc": "미국 선물·VIX·원/달러가 먼저 움직입니다. "
+            {"n": 1, "title": "해외 선행 신호", "desc": "미국 선물은 한국장보다 먼저 열려 오늘 밤 미국장 방향을 미리 보여 줍니다. "
+             "VIX(공포지수)는 투자자 불안을 수치로 나타낸 값으로 20 아래면 평온, 28 위면 공포 구간입니다. "
              "선물 -1%대·VIX 22 이상·원화 급락이 겹치면 국내 개장 전부터 경계합니다."},
-            {"n": 2, "title": "수급 변곡", "desc": "외국인이 현물을 팔면서 선물까지 팔면 위험 회피, "
-             "현물만 팔고 선물을 사면 헤지입니다. 프로그램 비차익 매도는 기관·연기금의 바스켓 이탈 신호입니다."},
-            {"n": 3, "title": "시장 내부 체력(ADR)", "desc": "지수가 올라도 하락 종목이 더 많으면(ADR<1) "
-             "체력이 약한 것입니다. ADR 0.3 이하는 투매성 하락입니다."},
-            {"n": 4, "title": "차트 기술적 전환", "desc": "슈퍼트렌드 전환·VWAP20 이탈·MACD 교차·"
-             "MFI 다이버전스가 최근 1~3봉에 겹치면 추세 전환 확률이 높아집니다."},
+            {"n": 2, "title": "수급 변곡", "desc": "외국인은 현물(실제 주식)과 선물(지수 베팅)을 따로 움직입니다. 둘 다 팔면 전량 이탈, "
+             "현물만 팔고 선물을 사면 '비중 축소 + 반등 보험'입니다. 프로그램 매매 중 비차익은 외국인·연기금 같은 "
+             "큰손이 실제 주식 바스켓을 사고파는 진짜 방향이고, 차익은 선물·현물 가격 차를 노린 기계적 단타입니다."},
+            {"n": 3, "title": "시장 내부 체력(ADR)", "desc": "ADR = 오른 종목 수 ÷ 내린 종목 수. 1.0이면 반반, 0.5면 오른 종목이 내린 종목의 절반입니다. "
+             "지수가 올라도 ADR이 1 아래면 속은 약한 것이고, 0.3 이하는 투매성 하락입니다."},
+            {"n": 4, "title": "차트 기술적 전환", "desc": "슈퍼트렌드 = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표, "
+             "VWAP = 거래량까지 반영한 그날의 평균 매입 단가, MFI(자금흐름지수) 다이버전스 = 가격은 오르는데 "
+             "거래량이 식어 힘이 빠지는 신호입니다. 최근 1~3봉에 겹치면 추세 전환 확률이 높아집니다."},
         ],
     }
 
@@ -1021,6 +1320,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="추세 전환 감지 블록 생성")
     ap.add_argument("--path", default=default)
     ap.add_argument("--check", action="store_true", help="지표 일치율·검출 수만 점검")
+    ap.add_argument("--only-reversal", action="store_true",
+                    help="trend_reversal 블록만 다시 만든다(기본 동작과 같음 · 명시용)")
     args = ap.parse_args(argv)
     return _check(args.path) if args.check else _rebuild(args.path)
 

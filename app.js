@@ -333,7 +333,6 @@
     $('#themeBtn').textContent = theme === 'dark' ? '☾' : '☀';
     try { localStorage.setItem('si-theme', theme); } catch (e) {}
     if (STATE.charts.length) renderChartTab();  // 차트 색상 갱신
-    if (TR_TV.done) mountTvBoard(true);          // 실시간 시세 보드 테마 다시 적용
   }
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -589,7 +588,7 @@
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
-    if (tab === 'reversal' && STATE.data) { renderReversal(); mountTvBoard(); }
+    if (tab === 'reversal' && STATE.data) renderReversal();
     if (tab === 'company') { loadKrx(); renderCompany(); }
     fitCharts();
     centerActiveTab();
@@ -670,7 +669,7 @@
     if (STATE.tab === 'chart') renderChartTab();
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
-    if (STATE.tab === 'reversal') { renderReversal(); mountTvBoard(); }
+    if (STATE.tab === 'reversal') renderReversal();
     if (STATE.tab === 'company') renderCompany();
   }
 
@@ -6018,7 +6017,6 @@
     1: { cls: 'lv1', word: '주의', dot: '🟡' },
     2: { cls: 'lv2', word: '경고', dot: '🔴' }
   };
-  var TR_TV = { done: false, theme: '', shown: '' };
 
   function trLv(l) { return TR_LV[l] || TR_LV[0]; }
   function trBadge(l, word) {
@@ -6038,67 +6036,6 @@
     return s.market === 'US' ? '미국' : '국내';
   }
 
-  /* 실시간 시세 보드(TradingView 공식 임베드) — 외부 스크립트가 막혀도 페이지 오류 없이 안내로 대체한다. */
-  function showTvFallback(msg) {
-    var f = $('#trTvFallback'), host = $('#trTvHost');
-    if (f) {
-      f.hidden = false;
-      if (msg) f.textContent = msg;
-    }
-    if (host && host.style) host.style.display = 'none';
-  }
-
-  function mountTvBoard(force) {
-    var host = $('#trTvHost');
-    if (!host || !document.createElement || !host.appendChild) return;
-    var theme = 'dark';
-    try { theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
-    if (!force && TR_TV.done && TR_TV.theme === theme) return;
-    TR_TV.done = true;
-    TR_TV.theme = theme;
-    try {
-      host.innerHTML = '';
-      if (host.style) host.style.display = '';
-      var f = $('#trTvFallback');
-      if (f) f.hidden = true;
-      var wrap = document.createElement('div');
-      wrap.className = 'tradingview-widget-container__widget';
-      host.appendChild(wrap);
-      var sc = document.createElement('script');
-      sc.type = 'text/javascript';
-      sc.async = true;
-      sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-      sc.text = JSON.stringify({
-        symbols: [
-          { proName: 'CME_MINI:NQ1!', title: '나스닥100 선물' },
-          { proName: 'CME_MINI:ES1!', title: 'S&P500 선물' },
-          { proName: 'TVC:VIX', title: 'VIX' },
-          { proName: 'FX_IDC:USDKRW', title: '원/달러' }
-        ],
-        showSymbolLogo: true,
-        isTransparent: true,
-        displayMode: 'compact',
-        colorTheme: theme,
-        locale: 'kr'
-      });
-      sc.onerror = function () { TR_TV.done = false; showTvFallback(); };
-      host.appendChild(sc);
-      if (host.setAttribute) host.setAttribute('data-tv-theme', theme);
-      if (typeof setTimeout === 'function') {
-        setTimeout(function () {
-          try {
-            if (host.querySelector && !host.querySelector('iframe')) {
-              showTvFallback('실시간 위젯이 응답하지 않습니다. 아래 수집 수치 카드는 1시간 단위로 갱신됩니다.');
-            }
-          } catch (e) {}
-        }, 9000);
-      }
-    } catch (e) {
-      TR_TV.done = false;
-      showTvFallback();
-    }
-  }
-
   function trLeadItemHtml(it) {
     var m = trLv(it.level);
     var dg = it.digits === undefined ? 2 : it.digits;
@@ -6115,14 +6052,61 @@
       '</div>';
   }
 
+  /* 방향성 표기 — tag: down(하락 우위) / turn(전환 경계) / up(상승 유지) */
+  function trDirCls(tag) { return tag === 'down' ? 'down' : (tag === 'up' ? 'up' : 'turn'); }
+  function trDirWord(tag) { return tag === 'down' ? '하락 우위' : (tag === 'up' ? '상승 유지' : '전환 경계'); }
+  function trDirBadge(tag) {
+    var lv = tag === 'down' ? 2 : (tag === 'up' ? 0 : 1);
+    return trBadge(lv, trDirWord(tag));
+  }
+  /* 억원 값을 '1조 2,530억'처럼 — Python _eok 와 같은 표기 */
+  function trEok(v) {
+    if (v === null || v === undefined || (typeof v === 'number' && !isFinite(v))) return '—';
+    var s = v < 0 ? '-' : '+', a = Math.abs(v);
+    if (a >= 10000) {
+      var jo = Math.floor(a / 10000), rest = a - jo * 10000;
+      return s + jo + '조' + (rest >= 1 ? ' ' + fmt(rest, 0) + '억' : '');
+    }
+    return s + fmt(a, 0) + '억';
+  }
+  /* 패널이 말하는 방향성 한 줄 — 라벨(방향)을 먼저, 수치 해석을 뒤에 */
+  function trDirLine(d, prefix) {
+    if (!d || !d.label) return '';
+    return '<p class="tr-dirline ' + trDirCls(d.tag) + '">' +
+      (prefix ? '<span class="k">' + prefix + '</span>' : '') +
+      '<b>' + d.label + '</b>' +
+      (d.line ? '<span class="tx">' + d.line + '</span>' : '') +
+      '</p>';
+  }
+
   function renderReversalAlert(blk) {
     var box = $('#trAlert');
     if (!box) return;
     var g = blk.grade || {};
     var m = trLv(g.level);
-    var chips = (g.signals || []).map(function (s) {
-      return '<span class="tr-chip ' + trLv(s.level).cls + '">' + s.name + ' <b>' + (s.label || '') + '</b></span>';
+    var D = g.direction || {};
+    var score = (g.score === null || g.score === undefined) ? null : g.score;
+    var pos = score === null ? 50 : Math.max(2, Math.min(98, score));
+    var nameOf = { leading: '① 해외 선행', supply: '② 수급 변곡', breadth: '③ 시장 체력', radar: '④ 차트 레이더' };
+    var chips = (D.parts || []).map(function (x) {
+      var lv = x.tag === 'down' ? 2 : (x.tag === 'up' ? 0 : 1);
+      return '<span class="tr-chip ' + trLv(lv).cls + '">' + (nameOf[x.key] || x.key) +
+        ' <b>' + trDirWord(x.tag) + '</b></span>';
     }).join('');
+    var dirHtml = D.label ? '<div class="tr-dir ' + trDirCls(D.tag) + '">' +
+        '<div class="tr-dir-top">' +
+          '<span class="tr-dir-k">지금 시장의 방향성</span>' +
+          '<b class="tr-dir-label">' + D.label + '</b>' +
+          (score === null ? '' : '<span class="tr-dir-score">방향 점수 ' + score + '/100</span>') +
+        '</div>' +
+        (D.line ? '<p class="tr-dir-line">' + D.line + '</p>' : '') +
+        '<div class="tr-dir-scale" aria-hidden="true">' +
+          '<i class="su"></i><i class="sm"></i><i class="sd"></i>' +
+          '<b class="mk" style="left:' + pos + '%"></b></div>' +
+        '<div class="tr-dir-legend"><span>상승 추세 유지</span><span>방향 전환 경계</span><span>하락 압력 우위</span></div>' +
+        (D.context ? '<p class="tr-dir-sub">' + D.context + '</p>' : '') +
+        (D.watch ? '<p class="tr-dir-sub watch">' + D.watch + '</p>' : '') +
+      '</div>' : '';
     var keys = (g.key3 || []).map(function (t) { return '<li>' + t + '</li>'; }).join('');
     var detail = (g.reasons || []).map(function (t) { return '<p>' + t + '</p>'; }).join('');
     var radar = blk.radar || {};
@@ -6133,6 +6117,7 @@
         '<div class="tr-alert-copy"><h3>' + (g.headline || '') + '</h3>' +
           '<p>기준 ' + (fmtStampKST(blk.generated_at) || '—') + ' KST · 1시간 단위 갱신(장중) · 초 단위 실시간 호가 아님</p></div>' +
       '</div>' +
+      dirHtml +
       (keys ? '<ul class="tr-key3">' + keys + '</ul>' : '') +
       (chips ? '<div class="tr-chips">' + chips + '</div>' : '') +
       foldNote('신호별 상세 근거·한계', '<p>' + (blk.interval_note || '') + '</p>' + detail +
@@ -6171,12 +6156,15 @@
     }
     var leadHtml = '<article class="card tr-card">' +
       '<div class="tr-card-head"><h3>① 해외 선행 신호</h3>' + trBadge(L.level) + '</div>' +
+      trDirLine(L.direction, '방향') +
       '<div class="tr-lead-grid">' + leadItems + '</div>' +
-      '<p class="tr-foot">선물·VIX는 야후 최신 체결가(미국장 시간), 환율은 서울외환시장 종가 기준입니다. ' +
-      (L.available !== undefined ? '이번 갱신에서 ' + L.available + '/4개 지표를 확인했습니다.' : '') + '</p>' +
-      '</article>';
+      '<p class="tr-foot"><b>VIX = 공포지수</b>(투자자 불안을 수치로 — 20 아래 평온, 28 위 공포) · ' +
+        '<b>미국 선물</b>은 한국장보다 먼저 열려 오늘 밤 방향을 미리 보여 줍니다. ' +
+        '환율은 서울외환시장 종가 기준입니다. ' +
+      (L.available !== undefined ? '이번 갱신에서 ' + L.available + '/4개 지표를 확인했습니다.' : '') +
+      '</p></article>';
 
-    // ② 수급 변곡 · ③ 시장 체력
+    // ② 수급 변곡 — 외국인 현물 × 선물 4조합 + 프로그램 차익/비차익
     var S = blk.supply || {};
     var supRows = (S.items || []).map(function (it) {
       return '<div class="tr-sup-row">' +
@@ -6188,49 +6176,93 @@
         '<span class="tr-sup-note">' + (it.note || '') + '</span>' +
         '</div>';
     }).join('');
+
+    var combo = S.combo || {};
+    var comboHtml = '<div class="tr-combo-grid">' + (combo.options || []).map(function (o) {
+      var on = o.key === combo.current;
+      return '<div class="tr-combo-chip lv' + o.lv + (on ? ' on' : '') + '">' +
+        '<div class="cc-top"><span class="cc-pair">' + o.spot_label + ' · ' + o.fut_label + '</span>' +
+          (on ? '<span class="cc-now">지금 여기</span>' : '') + '</div>' +
+        '<b class="cc-title">' + o.icon + ' ' + o.title + '</b>' +
+        '<p class="cc-desc">' + o.desc + '</p>' +
+        '</div>';
+    }).join('') + '</div>';
+
+    var ps = S.program_split || {};
+    var progHtml = (ps.arb !== undefined || ps.non_arb !== undefined) ? '<div class="tr-prog">' +
+        '<div class="tr-subhead"><h4>프로그램 매매 뜯어보기</h4><small class="hint" style="margin:0">코스피+코스닥 합계</small></div>' +
+        '<div class="tr-prog-cols">' +
+          '<div class="tr-prog-cell">' +
+            '<span class="k">차익거래</span>' +
+            '<b class="v ' + cls(ps.arb) + '">' + trEok(ps.arb) + '</b>' +
+            '<p>선물·현물 가격 차이를 노린 기계적 단타 — 만기·괴리가 풀리면 빠져나갑니다</p>' +
+          '</div>' +
+          '<div class="tr-prog-cell core">' +
+            '<span class="k">비차익거래 <em>핵심</em></span>' +
+            '<b class="v ' + cls(ps.non_arb) + '">' + trEok(ps.non_arb) + '</b>' +
+            '<p>외국인·연기금 등 큰손이 실제 주식 바스켓을 사고파는 진짜 방향성 수급</p>' +
+          '</div>' +
+        '</div>' +
+        (ps.line ? '<p class="tr-prog-line ' + trDirCls(ps.tag) + '">→ ' + ps.line + '</p>' : '') +
+      '</div>' : '';
+
+    var supHtml = '<article class="card tr-card">' +
+      '<div class="tr-card-head"><h3>② 수급 변곡 — 외국인은 지금 어느 쪽?</h3>' + trBadge(S.level) + '</div>' +
+      trDirLine(S.direction, '방향') +
+      '<div class="tr-sup-grid">' +
+        '<section class="tr-combo">' +
+          '<div class="tr-subhead"><h4>외국인 현물 × 선물 4조합</h4>' +
+            '<small class="hint" style="margin:0">강조된 칸이 오늘 상태</small></div>' +
+          comboHtml +
+        '</section>' +
+        '<section class="tr-sup-nums">' +
+          '<div class="tr-subhead"><h4>오늘 수급 숫자</h4>' +
+            '<small class="hint" style="margin:0">' + fmtBizDate(S.asof) + '</small></div>' +
+          supRows +
+        '</section>' +
+      '</div>' +
+      progHtml +
+      (combo.insight ? '<p class="tr-combo-why"><b>왜 이런 해석?</b> ' + combo.insight + '</p>' : '') +
+      (S.headline ? '<p class="tr-foot">' + S.headline + '</p>' : '') +
+      '</article>';
+
+    // ③ 시장 체력(ADR)
     var B = blk.breadth || {};
     var total = B.total || 0;
     var uw = total ? (B.up || 0) / total * 100 : 0;
     var dw = total ? (B.down || 0) / total * 100 : 0;
     var fw = Math.max(0, 100 - uw - dw);
     var breadthHtml = '<article class="card tr-card">' +
-      '<div class="tr-card-head"><h3>② 수급 변곡 &amp; ③ 시장 체력(ADR)</h3>' +
-        '<span class="tr-chips" style="margin:0">' + trBadge(S.level) + trBadge(B.level) + '</span></div>' +
-      '<div class="tr-two">' +
-        '<section class="tr-supply"><div class="tr-subhead"><h4>수급 변곡</h4>' +
-          '<small class="hint" style="margin:0">' + fmtBizDate(S.asof) + '</small></div>' +
-          supRows +
-          (S.headline ? '<p class="tr-foot">' + S.headline + '</p>' : '') +
-        '</section>' +
-        '<section class="tr-breadth"><div class="tr-subhead"><h4>시장 내부 체력</h4>' +
-          '<small class="hint" style="margin:0">ADR ' + trNum(B.adr, 2) + (B.scope ? ' · ' + B.scope : '') + '</small></div>' +
-          '<div class="tr-adr-nums">' +
-            '<div class="n up">' + (B.up || 0) + '<small>상승</small></div>' +
-            '<div class="n flat">' + (B.flat || 0) + '<small>보합</small></div>' +
-            '<div class="n down">' + (B.down || 0) + '<small>하락</small></div>' +
-          '</div>' +
-          '<div class="tr-adr-bar" aria-hidden="true">' +
-            '<i class="u" style="width:' + uw.toFixed(1) + '%"></i>' +
-            '<i class="f" style="width:' + fw.toFixed(1) + '%"></i>' +
-            '<i class="d" style="width:' + dw.toFixed(1) + '%"></i>' +
-          '</div>' +
-          '<div class="tr-adr-legend"><span><b class="up">상승</b> ' + uw.toFixed(1) + '%</span>' +
-            '<span><b class="down">하락</b> ' + dw.toFixed(1) + '%</span>' +
-            '<span>코스피 ' + pct(B.index_pct) + '</span>' +
-            '<span>중앙값 ' + pct(B.median_pct) + '</span>' +
-            (B.markets ? Object.keys(B.markets).map(function (k) {
-              var mk = B.markets[k] || {};
-              return '<span>' + (k === 'KOSPI' ? '코스피' : '코스닥') + ' ' +
-                (mk.rise + mk.upper) + '↑/' + (mk.fall + mk.lower) + '↓</span>';
-            }).join('') : '') + '</div>' +
-          '<p class="tr-adr-line">' + (B.summary || '') +
-            (B.divergence === null || B.divergence === undefined ? '' :
-              '<br>지수와 종목 중앙값의 괴리 ' + (B.divergence > 0 ? '+' : '') + fmt(B.divergence, 2) + '%p' +
-              (B.divergence > 1 ? ' — 지수보다 체감이 나쁩니다.' : B.divergence < -1 ? ' — 지수보다 체감이 낫습니다.' : ' — 지수와 종목 흐름이 비슷합니다.')) +
-          '</p>' +
-          '<p class="tr-foot">' + (B.note || '') + '</p>' +
-        '</section>' +
-      '</div></article>';
+      '<div class="tr-card-head"><h3>③ 시장 체력 — 오르는 종목이 몇 개?</h3>' + trBadge(B.level) + '</div>' +
+      trDirLine(B.direction, '방향') +
+      '<div class="tr-adr-nums">' +
+        '<div class="n up">' + (B.up || 0) + '<small>상승</small></div>' +
+        '<div class="n flat">' + (B.flat || 0) + '<small>보합</small></div>' +
+        '<div class="n down">' + (B.down || 0) + '<small>하락</small></div>' +
+        '<div class="n adr">' + trNum(B.adr, 2) + '<small>ADR</small></div>' +
+      '</div>' +
+      '<div class="tr-adr-bar" aria-hidden="true">' +
+        '<i class="u" style="width:' + uw.toFixed(1) + '%"></i>' +
+        '<i class="f" style="width:' + fw.toFixed(1) + '%"></i>' +
+        '<i class="d" style="width:' + dw.toFixed(1) + '%"></i>' +
+      '</div>' +
+      '<div class="tr-adr-legend"><span><b class="up">상승</b> ' + uw.toFixed(1) + '%</span>' +
+        '<span><b class="down">하락</b> ' + dw.toFixed(1) + '%</span>' +
+        '<span>코스피 ' + pct(B.index_pct) + '</span>' +
+        '<span>중앙값 ' + pct(B.median_pct) + '</span>' +
+        (B.markets ? Object.keys(B.markets).map(function (k) {
+          var mk = B.markets[k] || {};
+          return '<span>' + (k === 'KOSPI' ? '코스피' : '코스닥') + ' ' +
+            (mk.rise + mk.upper) + '↑/' + (mk.fall + mk.lower) + '↓</span>';
+        }).join('') : '') + '</div>' +
+      '<p class="tr-adr-line">' + (B.summary || '') +
+        (B.divergence === null || B.divergence === undefined ? '' :
+          '<br>지수와 종목 중앙값의 괴리 ' + (B.divergence > 0 ? '+' : '') + fmt(B.divergence, 2) + '%p' +
+          (B.divergence > 1 ? ' — 지수보다 체감이 나쁩니다.' : B.divergence < -1 ? ' — 지수보다 체감이 낫습니다.' : ' — 지수와 종목 흐름이 비슷합니다.')) +
+      '</p>' +
+      '<p class="tr-foot"><b>ADR = 오른 종목 수 ÷ 내린 종목 수</b>(1.0이면 반반, 0.5면 오른 종목이 내린 종목의 절반). ' +
+        (B.note || '') + '</p>' +
+      '</article>';
 
     // ④ 차트 전환 레이더
     var R = blk.radar || {};
@@ -6248,6 +6280,7 @@
       (STATE.reversalTab === 'catch' ? '상승 전환' : '하락 전환') + ' 신호가 잡힌 종목이 없습니다.</div>';
     var radarHtml = '<article class="card tr-card">' +
       '<div class="tr-card-head"><h3>④ 차트 추세 전환 종목 레이더</h3>' + trBadge(R.level) + '</div>' +
+      trDirLine(R.direction, '방향') +
       '<div class="tr-radar-tabs" role="tablist" aria-label="전환 방향">' +
         '<button type="button" role="tab" class="tr-radar-tab' + (STATE.reversalTab === 'warn' ? ' on' : '') +
           '" aria-selected="' + (STATE.reversalTab === 'warn') + '" data-tr-tab="warn">하락 전환 경고' +
@@ -6257,7 +6290,10 @@
           '<span class="cnt">' + (R.catch_total || 0) + '</span></button>' +
       '</div>' +
       '<div class="tr-names">' + listHtml + '</div>' +
-      '<p class="tr-foot">최근 ' + (R.window || 3) + '봉(오늘 포함) 기준 · 유니버스 ' + (R.scanned || 0) + '종목 중 ' +
+      '<p class="tr-foot"><b>슈퍼트렌드</b> = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표 · ' +
+        '<b>VWAP</b> = 거래량까지 반영한 그날의 평균 매입 단가 · ' +
+        '<b>MFI 다이버전스</b> = 가격과 자금흐름이 반대로 움직이며 힘이 빠지는 신호. ' +
+        '최근 ' + (R.window || 3) + '봉(오늘 포함) 기준 · 유니버스 ' + (R.scanned || 0) + '종목 중 ' +
         '하락 전환 ' + (R.warn_total || 0) + ' · 상승 전환 ' + (R.catch_total || 0) + '종목. ' +
         '종목을 누르면 차트·시그널 탭에서 그 종목 차트를 엽니다.' +
         (rows.length < (STATE.reversalTab === 'catch' ? (R.catch_total || 0) : (R.warn_total || 0))
@@ -6273,7 +6309,8 @@
         '<div class="tr-guide-list">' + guide + '</div></article>'
       : '';
 
-    box.innerHTML = leadHtml + breadthHtml + radarHtml + guideHtml;
+    box.innerHTML = leadHtml + supHtml +
+      '<div class="tr-two tr-adr-radar">' + breadthHtml + radarHtml + '</div>' + guideHtml;
 
     $$('[data-tr-tab]', box).forEach(function (b) {
       b.addEventListener('click', function () {

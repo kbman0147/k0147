@@ -326,6 +326,16 @@ try {
     radarRows: (__rb.match(/class="tr-name-row"/g) || []).length,
     radarTabs: (__rb.match(/data-tr-tab="/g) || []).length,
     guideItems: (__rb.match(/class="tr-guide-item"/g) || []).length,
+    dirBlock: __ab.indexOf('지금 시장의 방향성') >= 0 && __ab.indexOf('tr-dir-scale') >= 0,
+    dirWatch: __ab.indexOf('방향이 바뀌는지 보려면') >= 0,
+    dirChips: (__ab.match(/해외 선행 <b>/g) || []).length + (__ab.match(/수급 변곡 <b>/g) || []).length,
+    comboChips: (__rb.match(/class="tr-combo-chip /g) || []).length,
+    comboOn: __rb.indexOf('지금 여기') >= 0,
+    progCells: (__rb.match(/class="tr-prog-cell/g) || []).length,
+    progArb: __rb.indexOf('차익거래') >= 0 && __rb.indexOf('비차익거래') >= 0,
+    dirLines: (__rb.match(/class="tr-dirline /g) || []).length,
+    glossary: __rb.indexOf('VIX = 공포지수') >= 0 && __rb.indexOf('ADR = 오른 종목 수') >= 0
+      && __rb.indexOf('슈퍼트렌드') >= 0,
     warnTotal: __rd.warn_total || 0,
     catchTotal: __rd.catch_total || 0,
     hasHeadline: __ab.indexOf(__g.headline || '###') >= 0,
@@ -2600,11 +2610,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
               const alert = document.querySelector('#trAlert .tr-alert');
               const cards = [...panel.querySelectorAll('.tr-card')];
               const rows = [...panel.querySelectorAll('.tr-name-row')];
-              const tv = document.querySelector('#trTvBoard');
-              const host = document.querySelector('#trTvHost');
-              const fb = document.querySelector('#trTvFallback');
-              const r = tv ? tv.getBoundingClientRect() : null;
-              const hs = host ? host.getBoundingClientRect() : null;
+              const tvGone = !document.querySelector('#trTvBoard, #trTvHost');
+              const firstCard = panel.querySelector('.card');
               const tab = document.querySelector('#tab-reversal');
               const shortEl = tab ? tab.querySelector('.t-short') : null;
               const fullEl = tab ? tab.querySelector('.t-full') : null;
@@ -2615,6 +2622,20 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 lamp: (panel.querySelector('.tr-lamp b') || {}).textContent || '',
                 chips: panel.querySelectorAll('.tr-chip').length,
                 cards: cards.length,
+                dirBlock: !!panel.querySelector('.tr-dir'),
+                dirLabel: (panel.querySelector('.tr-dir-label') || {}).textContent || '',
+                dirScale: !!panel.querySelector('.tr-dir-scale .mk'),
+                dirSub: panel.querySelectorAll('.tr-dir-sub').length,
+                dirLines: panel.querySelectorAll('.tr-dirline').length,
+                comboChips: panel.querySelectorAll('.tr-combo-chip').length,
+                comboOn: panel.querySelectorAll('.tr-combo-chip.on').length,
+                comboNow: (panel.querySelector('.tr-combo-chip.on .cc-now') || {}).textContent || '',
+                comboTitle: (panel.querySelector('.tr-combo-chip.on .cc-title') || {}).textContent || '',
+                progCells: panel.querySelectorAll('.tr-prog-cell').length,
+                progLine: ((panel.querySelector('.tr-prog-line') || {}).textContent || '').slice(0, 80),
+                comboGridW: (() => { const g = panel.querySelector('.tr-combo-grid');
+                  const c = panel.querySelector('.tr-combo-chip');
+                  return g && c ? Math.round(g.getBoundingClientRect().width - c.getBoundingClientRect().width) : 0; })(),
                 leadItems: panel.querySelectorAll('.tr-lead-item').length,
                 supplyRows: panel.querySelectorAll('.tr-sup-row').length,
                 guide: panel.querySelectorAll('.tr-guide-item').length,
@@ -2622,11 +2643,10 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 tabLabel: tab ? tab.innerText.trim() : '',
                 shortVisible: shortEl ? getComputedStyle(shortEl).display !== 'none' : null,
                 fullVisible: fullEl ? getComputedStyle(fullEl).display !== 'none' : null,
-                tvH: r ? r.height : 0, hostH: hs ? hs.height : 0,
-                iframe: !!(host && host.querySelector('iframe')),
-                fallback: fb ? !fb.hidden : null,
+                tvGone,
+                firstCard: firstCard ? (firstCard.querySelector('h3') || {}).textContent || '' : '',
                 docW: document.documentElement.scrollWidth, vw: innerWidth,
-                over: !!r && (r.right > innerWidth + 1 || r.left < -1),
+                over: document.documentElement.scrollWidth > innerWidth + 1,
                 bad: /undefined|NaN/.test(panel.innerText || '')
               };
             }"""
@@ -2649,10 +2669,19 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      bool(rv["title"]) and "추세전환감지" in rv["title"] and rv["alert"] and rv["chips"] == 4),
                     (f"{w}px ① 선행 4지표 · ② 수급 4행 · 가이드 4개 · 카드 {rv['cards']}장",
                      rv["leadItems"] == 4 and rv["supplyRows"] == 4 and rv["guide"] == 4 and rv["cards"] >= 3),
+                    (f"{w}px 방향성 요약 '{rv['dirLabel']}' · 눈금 · 신호 4칸 · 보조 2줄",
+                     rv["dirBlock"] and bool(rv["dirLabel"]) and rv["dirScale"]
+                     and rv["chips"] == 4 and rv["dirSub"] == 2),
+                    (f"{w}px ② 외국인 4조합 카드 4칸 중 1칸 강조('{rv['comboNow']}' · {rv['comboTitle'].strip()})",
+                     rv["comboChips"] == 4 and rv["comboOn"] == 1 and "지금" in rv["comboNow"]),
+                    (f"{w}px ② 프로그램 차익·비차익 분리 2칸 · 해석 '{rv['progLine'][:16]}'",
+                     rv["progCells"] == 2 and len(rv["progLine"]) > 5),
+                    (f"{w}px ①~④ 카드마다 방향 한 줄 {rv['dirLines']}개",
+                     rv["dirLines"] == 4),
                     (f"{w}px ④ 레이더 목록 {rv['rows']}줄 · 가로 넘침 없음(문서 {rv['docW']} ≤ {rv['vw']})",
                      rv["rows"] > 0 and not rv["over"] and rv["docW"] <= rv["vw"] + 1),
-                    (f"{w}px 실시간 시세 보드(위젯 {'로드' if rv['iframe'] else '미로드'} · 높이 {rv['tvH']:.0f}px)",
-                     rv["tvH"] > 0 and rv["tvH"] <= 200 and (rv["iframe"] or rv["fallback"] is True)),
+                    (f"{w}px 실시간 시세 보드 제거 · 첫 카드 '{rv['firstCard']}'",
+                     rv["tvGone"] and "해외 선행" in rv["firstCard"]),
                     (f"{w}px 추세전환감지 undefined/NaN 없음", not rv["bad"]),
                 ]
                 if rv["rows"]:
@@ -4204,6 +4233,13 @@ fetch = function(){ return {
          (_rv.get("warnTotal") or 0) > 0 and (_rv.get("catchTotal") or 0) > 0),
         ("④ 하락/상승 전환 탭 2개·전환 동작", _rv.get("radarTabs") == 2 and bool(_rv.get("afterCatch"))),
         ("추세 전환 감지 가이드 4개", _rv.get("guideItems") == 4),
+        ("경보 카드 '지금 시장의 방향성' 결론·눈금·확인 조건", bool(_rv.get("dirBlock")) and bool(_rv.get("dirWatch"))),
+        ("신호 4칸이 방향(하락/전환/상승)으로 표시", (_rv.get("dirChips") or 0) == 2),
+        ("② 외국인 4조합 카드 4칸 + '지금 여기' 1칸", (_rv.get("comboChips") or 0) == 4
+         and bool(_rv.get("comboOn"))),
+        ("② 프로그램 차익·비차익 분리", (_rv.get("progCells") or 0) == 2 and bool(_rv.get("progArb"))),
+        ("①~④ 카드별 '방향' 한 줄 4개", (_rv.get("dirLines") or 0) == 4),
+        ("VIX·ADR·슈퍼트렌드 쉬운 풀이 병기", bool(_rv.get("glossary"))),
         (f"레이더 종목 클릭 → 차트 탭('{_rv.get('rowTarget')}')", bool(_rv.get("chartOpened"))),
         ("추세전환감지 undefined/NaN 없음", not _rv.get("bad")),
     ]

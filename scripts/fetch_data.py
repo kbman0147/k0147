@@ -49,6 +49,7 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import html
+import http.client
 import http.cookiejar
 import json
 import os
@@ -501,7 +502,7 @@ def http_get(url: str, *, timeout: int = 25, retries: int = 3,
             # 4xx 는 재시도해도 결과가 같다(404/409 등). 단 429 는 재시도.
             if e.code not in (429, 500, 502, 503, 504):
                 break
-        except (urllib.error.URLError, TimeoutError, OSError) as e:  # noqa: PERF203
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:  # noqa: PERF203
             last_err = e
         time.sleep(0.8 * (attempt + 1) + random.random() * 0.3)
     log(f"GET 실패 {url} :: {last_err}")
@@ -705,7 +706,9 @@ def sec_get(url: str, *, timeout: int = 45, retries: int = 3) -> Optional[bytes]
                 _SEC_LAST = time.monotonic()
                 if e.code not in (429, 500, 502, 503, 504):
                     break
-            except (urllib.error.URLError, TimeoutError, OSError) as e:  # noqa: PERF203
+            except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:  # noqa: PERF203
+                # IncompleteRead(연결이 끊긴 채 본문이 잘림)도 재시도 대상 — 2026-12-04 16:05 자동 수집이
+                # SEC companyfacts 응답 절단으로 통째로 실패한 사례가 있어 예외 범위에 넣었다.
                 last_err = e
                 _SEC_LAST = time.monotonic()
         time.sleep(0.6 * (attempt + 1))
@@ -4898,7 +4901,11 @@ def prefetch_all() -> None:
                 PRE["daily"][code] = daily
     # 미국 기업분석은 Yahoo 호출 한도(429)를 피하려고 병렬 풀 밖에서 순차·간격을 두고 수집한다.
     for spec in (s for s in UNIVERSE if s["market"] == "US" and not is_etf(s)):
-        uc = collect_us_company(spec["code"])
+        try:
+            uc = collect_us_company(spec["code"])
+        except Exception as _e:              # noqa: BLE001 — 한 종목 실패로 시간별 수집 전체를 멈추지 않는다
+            warn(f"미국 기업분석 수집 실패 {spec['code']} — {type(_e).__name__}: {_e}")
+            uc = None
         if uc:
             PRE["us_company"][spec["code"]] = uc
             if uc.get("calendar"):
@@ -4911,7 +4918,11 @@ def prefetch_all() -> None:
                  and not (sp["market"] == "KR" and is_etf(sp))]   # 국내 ETF 는 기업 실적 일정이 없다
 
     def cal_job(sp: Dict[str, Any]):
-        return sp["code"], calendar_events(yahoo_quote_summary(sp["ticker"], "calendarEvents"))
+        try:
+            return sp["code"], calendar_events(yahoo_quote_summary(sp["ticker"], "calendarEvents"))
+        except Exception as _e:              # noqa: BLE001 — 일정 수집 실패가 전체를 막지 않게
+            log(f"일정 수집 실패 {sp.get('code')} — {type(_e).__name__}: {_e}")
+            return sp["code"], None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=CAL_WORKERS) as ex:
         for code, cal in ex.map(cal_job, cal_specs):

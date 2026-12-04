@@ -6461,7 +6461,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         try:
             import trend_reversal as _tr
             _blk = _tr.build(fx=prev_data.get("fx"), supply=prev_data.get("supply"),
-                             stocks=prev_data.get("stocks"), indices=prev_data.get("indices"), warn=warn)
+                             stocks=prev_data.get("stocks"), indices=prev_data.get("indices"),
+                             sectors=prev_data.get("sectors_kr"), warn=warn)
+            _tr.record_history(_blk)
         except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
             warn(f"추세 전환 감지 생성 실패 — {_e}")
             return 1
@@ -6471,6 +6473,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _c["trend_score"] = _blk["grade"]["score"]
         _c["trend_warn_stocks"] = _blk["radar"]["warn_total"]
         _c["trend_catch_stocks"] = _blk["radar"]["catch_total"]
+        _c["trend_sector_mode"] = (_blk.get("sector_flow") or {}).get("mode")
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
         _g = _blk["grade"]
@@ -6557,10 +6560,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     #   실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다(수집 전체를 막지 않는다).
     try:
         import trend_reversal as _tr
-        reversal = _tr.build(fx=fx, supply=supply, stocks=stocks, indices=indices, warn=warn)
+        reversal = _tr.build(fx=fx, supply=supply, stocks=stocks, indices=indices,
+                             sectors=kr_sectors, warn=warn)
+        _tr.record_history(reversal)
         print(f"[fetch] ⚡ 추세 전환 {reversal.get('asof')} {reversal['grade']['label']}"
               f"({reversal['grade']['score']}점) · 하락 전환 {reversal['radar']['warn_total']} / "
-              f"상승 전환 {reversal['radar']['catch_total']}")
+              f"상승 전환 {reversal['radar']['catch_total']} · 업종 "
+              f"{(reversal.get('sector_flow') or {}).get('mode')}")
     except Exception as e:                     # noqa: BLE001
         warn(f"추세 전환 감지 생성 실패 — {e}")
         reversal = prev.get("trend_reversal") or {}
@@ -6732,6 +6738,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         data["meta"]["counts"]["trend_score"] = (reversal.get("grade") or {}).get("score")
         data["meta"]["counts"]["trend_warn_stocks"] = (reversal.get("radar") or {}).get("warn_total")
         data["meta"]["counts"]["trend_catch_stocks"] = (reversal.get("radar") or {}).get("catch_total")
+        data["meta"]["counts"]["trend_sector_mode"] = (reversal.get("sector_flow") or {}).get("mode")
 
     # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
     for _s in (macro or {}).get("sources") or []:

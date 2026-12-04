@@ -378,6 +378,11 @@
       window.addEventListener('resize', function () {
         syncTopbarHeight(); applyMetaLine(); centerActiveTab(false);
         if (STATE.data && $('#sectorThemes')) renderSectors();   // 타일 크기는 화면 폭에 맞춰 다시 계산
+        // 추세전환 점수 추이 그래프는 폭에 맞춰 좌표를 다시 잡는다(좁은 화면↔넓은 화면 전환 때만).
+        if (STATE.data && STATE.tab === 'reversal' && $('#reversalBody')) {
+          var nr = window.innerWidth < 700;
+          if (nr !== STATE.trNarrow) renderReversal();
+        }
       });
     }
     // 업종·테마 트리맵 — 숨은 탭에서 그렸거나(폭 0) 화면 폭이 바뀌면 그린 폭과 달라지므로 다시 그린다.
@@ -6127,6 +6132,337 @@
       '</article>';
   }
 
+  /* ⑤ 일자별 추세전환 점수 추이 — 순수 SVG(외부 라이브러리 없음) */
+  var TR_PART_NAME = { leading: '① 해외', supply: '② 수급', breadth: '③ 체력', radar: '④ 레이더' };
+  var TR_PART_ORDER = ['leading', 'supply', 'breadth', 'radar'];
+
+  function trMMDD(d) {
+    var m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})/);
+    return m ? (m[1] + '.' + m[2]) : (d || '—');
+  }
+  function trWeekday(d) {
+    var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    var dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return '일월화수목금토'.charAt(dt.getDay());
+  }
+
+  function trHistTipHtml(h, n) {
+    var parts = TR_PART_ORDER.map(function (k) {
+      var v = (h.parts || {})[k];
+      if (v === null || v === undefined) {
+        return '<span class="p off">' + TR_PART_NAME[k] + ' 제외</span>';
+      }
+      return '<span class="p ' + trLv(v).cls + '">' + TR_PART_NAME[k] + ' ' + trLv(v).word + '</span>';
+    }).join('');
+    var extra = '';
+    if (h.supply_used === false) extra += '<p class="tt-note">이날은 수급 표에 기록이 없어 나머지 세 신호로 환산했습니다.</p>';
+    if (h.source === 'recorded') extra += '<p class="tt-note">그날 실제로 기록해 둔 확정 점수입니다.</p>';
+    else if (h.source === 'live') extra += '<p class="tt-note">' + (h.today ? '오늘' : '최근') + ' 실시간 점수(맨 위 경보와 같은 값)입니다.</p>';
+    return '<div class="tt-head"><b>' + trMMDD(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
+      '<span class="tt-score ' + trLv(h.level).cls + '">' + h.score + '점 · ' + (h.label || '') + '</span></div>' +
+      '<div class="tt-parts">' + parts + '</div>' +
+      (h.up !== undefined && h.down !== undefined
+        ? '<p class="tt-line">상승 ' + h.up + ' · 하락 ' + h.down + '종목(ADR ' + trNum(h.adr, 2) +
+          ') · 차트 하락 전환 ' + (h.warn || 0) + ' vs 상승 전환 ' + (h.catch || 0) + '</p>' : '') +
+      extra;
+  }
+
+  function trHistorySvg(H) {
+    var narrow = (window.innerWidth || 1280) < 700;
+    var W = narrow ? 360 : 980, HH = narrow ? 196 : 248;
+    var pl = narrow ? 27 : 40, pr = narrow ? 10 : 18, pt = 16, pb = narrow ? 24 : 30;
+    var iw = W - pl - pr, ih = HH - pt - pb;
+    var n = H.length;
+    var X = function (i) { return pl + (n > 1 ? iw * i / (n - 1) : iw / 2); };
+    var Y = function (s) { return pt + ih * (1 - Math.max(0, Math.min(100, Number(s) || 0)) / 100); };
+    var out = '';
+
+    // 구간 띠 — 0~33 안정 / 34~66 주의 / 67~100 경고
+    [[0, 34, 'lv0'], [34, 67, 'lv1'], [67, 100, 'lv2']].forEach(function (b) {
+      var top = Y(b[1]), bot = Y(b[0]);
+      out += '<rect class="band ' + b[2] + '" x="' + pl + '" y="' + top.toFixed(1) + '" width="' + iw +
+        '" height="' + Math.max(0, bot - top).toFixed(1) + '"></rect>';
+    });
+    [0, 34, 67, 100].forEach(function (v) {
+      var y = Y(v);
+      out += '<line class="gl' + (v === 67 ? ' thr' : '') + '" x1="' + pl + '" y1="' + y.toFixed(1) +
+        '" x2="' + (pl + iw).toFixed(1) + '" y2="' + y.toFixed(1) + '"></line>' +
+        '<text class="ax" x="' + (pl - 5) + '" y="' + (y + 3.4).toFixed(1) + '" text-anchor="end">' + v + '</text>';
+    });
+
+    var pts = H.map(function (h, i) { return X(i).toFixed(1) + ',' + Y(h.score).toFixed(1); });
+    var base = (pt + ih).toFixed(1);
+    out += '<path class="area" d="M' + X(0).toFixed(1) + ',' + base + ' L' + pts.join(' L') +
+      ' L' + X(n - 1).toFixed(1) + ',' + base + ' Z"></path>';
+    out += '<polyline class="line" points="' + pts.join(' ') + '"></polyline>';
+
+    var ticks = [];
+    var every = Math.ceil(n / (narrow ? 4 : 6));
+    for (var i = 0; i < n; i += every) ticks.push(i);
+    if (ticks[ticks.length - 1] !== n - 1) ticks.push(n - 1);
+
+    H.forEach(function (h, i) {
+      var x = X(i), y = Y(h.score);
+      var isLast = i === n - 1;
+      out += '<circle class="dot ' + trLv(h.level).cls + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+        '" r="' + (isLast ? (narrow ? 5 : 5.5) : (narrow ? 2.8 : 3.2)) + '"></circle>';
+      if (isLast) {
+        out += '<circle class="halo ' + trLv(h.level).cls + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
+          '" r="' + (narrow ? 9 : 10) + '"></circle>';
+        var ly = y - (narrow ? 12 : 13);
+        if (ly < pt + 9) ly = y + (narrow ? 17 : 19);
+        out += '<text class="cur ' + trLv(h.level).cls + '" x="' + (x - 4).toFixed(1) + '" y="' +
+          ly.toFixed(1) + '" text-anchor="end">' + h.score + '점</text>';
+      }
+    });
+
+    // 날짜 눈금
+    var sw = iw / Math.max(1, n - 1);
+    ticks.forEach(function (i) {
+      var anchor = 'middle';
+      if (i === 0) anchor = 'start';
+      if (i === n - 1 && n > 1) anchor = 'end';
+      out += '<text class="ax-x" x="' + X(i).toFixed(1) + '" y="' + (pt + ih + (narrow ? 15 : 17)) +
+        '" text-anchor="' + anchor + '">' + trMMDD(H[i].date) + '</text>';
+    });
+
+    // 마우스오버·터치·키보드용 투명 히트 영역
+    H.forEach(function (h, i) {
+      var x = X(i) - sw / 2;
+      if (i === 0) x = pl;
+      if (i === n - 1) x = X(i) - sw / 2;
+      out += '<rect class="hit" x="' + x.toFixed(1) + '" y="' + pt + '" width="' + Math.max(6, sw).toFixed(1) +
+        '" height="' + ih.toFixed(1) + '" data-tr-hi="' + i + '" tabindex="0" role="button" aria-label="' +
+        trMMDD(h.date) + ' ' + h.score + '점 ' + (h.label || '') + '"></rect>';
+    });
+
+    return '<svg class="tr-hist" viewBox="0 0 ' + W + ' ' + HH + '" role="img" aria-label="최근 ' + n +
+      '거래일 추세전환 점수 추이">' +
+      '<defs>' +
+        '<linearGradient id="trh-line" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#ff5252"></stop><stop offset="0.33" stop-color="#ff5252"></stop>' +
+          '<stop offset="0.3301" stop-color="#ffb020"></stop><stop offset="0.6599" stop-color="#ffb020"></stop>' +
+          '<stop offset="0.66" stop-color="#22c55e"></stop><stop offset="1" stop-color="#22c55e"></stop>' +
+        '</linearGradient>' +
+        '<linearGradient id="trh-area" x1="0" y1="0" x2="0" y2="1">' +
+          '<stop offset="0" stop-color="#ff5252" stop-opacity="0.20"></stop>' +
+          '<stop offset="0.55" stop-color="#ffb020" stop-opacity="0.12"></stop>' +
+          '<stop offset="1" stop-color="#22c55e" stop-opacity="0.05"></stop>' +
+        '</linearGradient>' +
+      '</defs>' + out + '</svg>';
+  }
+
+  function trHistoryCard(blk) {
+    var H = blk.history || [];
+    if (!H.length) return '';
+    var M = blk.history_meta || {};
+    var cur = H[H.length - 1];
+    var dist = M.dist || {};
+    var deltaTxt = (M.delta === null || M.delta === undefined) ? (cur.label || '—')
+      : ((M.delta > 0 ? '+' : '') + M.delta + '점');
+    return '<article class="card tr-card tr-hist-card">' +
+      '<div class="tr-card-head"><h3>📈 추세전환 점수 추이 <small class="hint" style="margin:0">최근 ' +
+        H.length + '거래일</small></h3>' + trBadge(cur.level) + '</div>' +
+      '<p class="tr-hist-sum">' +
+        ((M.delta === null || M.delta === undefined) ? '' : '<span class="k">어제 대비</span>') +
+        '<b class="' + trLv(cur.level).cls + '">' + deltaTxt + '</b>' +
+        '<span>' + (M.flow || M.text || (cur.label + ' 유지')) + '</span>' +
+        '<em>최근 ' + H.length + '일 · 안정 ' + (dist['안정'] || 0) + ' · 주의 ' + (dist['주의'] || 0) +
+          ' · 경고 ' + (dist['경고'] || 0) + '</em>' +
+      '</p>' +
+      '<div class="tr-hist-wrap">' + trHistorySvg(H) +
+        '<div class="tr-hist-tip" hidden></div>' +
+      '</div>' +
+      '<div class="tr-hist-legend">' +
+        '<span class="b0">안정 0~33</span><span class="b1">주의 34~66</span><span class="b2">경고 67~100</span>' +
+        '<em>점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요</em>' +
+      '</div>' +
+      '<p class="tr-foot">' + (M.note || '') + '</p>' +
+      '</article>';
+  }
+
+  function bindTrHistory(box, H) {
+    if (!H || !H.length) return;
+    var wrap = $$('.tr-hist-wrap', box)[0];
+    if (!wrap) return;
+    var tip = $$('.tr-hist-tip', wrap)[0];
+    var svg = $$('.tr-hist', wrap)[0];
+    if (!tip || !svg) return;
+    var vw = parseFloat(String(svg.getAttribute('viewBox') || '').split(/\s+/)[2]) || 760;
+    var vh = parseFloat(String(svg.getAttribute('viewBox') || '').split(/\s+/)[3]) || 232;
+    var pl = vw < 500 ? 27 : 34, pr = vw < 500 ? 10 : 16, pt = 16;
+    var pb = vw < 500 ? 24 : 28;
+    var iw = vw - pl - pr, ih = vh - pt - pb;
+    var X = function (i) { return pl + (H.length > 1 ? iw * i / (H.length - 1) : iw / 2); };
+    var Y = function (s) { return pt + ih * (1 - Math.max(0, Math.min(100, Number(s) || 0)) / 100); };
+    var show = function (i) {
+      var h = H[i];
+      if (!h) return;
+      var ty = Y(h.score) / vh * 100;
+      tip.innerHTML = trHistTipHtml(h, H.length);
+      tip.className = 'tr-hist-tip' + (ty < 34 ? ' below' : '');
+      tip.hidden = false;
+      var wrapW = wrap.clientWidth || wrap.offsetWidth || 360;
+      var tw = tip.offsetWidth || 180;
+      var px = X(i) / vw * wrapW;
+      var lx = Math.max(4, Math.min(wrapW - tw - 4, px - tw / 2));
+      if (wrapW - tw - 4 < 4) lx = 4;
+      tip.style.left = Math.round(lx) + 'px';
+      tip.style.top = ty.toFixed(2) + '%';
+    };
+    var hide = function () { tip.hidden = true; };
+    $$('[data-tr-hi]', wrap).forEach(function (r) {
+      var i = Number(r.getAttribute('data-tr-hi'));
+      r.addEventListener('mouseenter', function () { show(i); });
+      r.addEventListener('click', function (e) { if (e && e.preventDefault) e.preventDefault(); show(i); });
+      r.addEventListener('focus', function () { show(i); });
+      r.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { if (e.preventDefault) e.preventDefault(); show(i); }
+      });
+    });
+    wrap.addEventListener('mouseleave', hide);
+  }
+
+  /* ⑥ 업종별 자금 이동 — 전면 투매 vs 업종 순환매 */
+  function trSectorFlowCard(blk) {
+    var S = blk.sector_flow || {};
+    if (!S.available) {
+      return '<article class="card tr-card"><div class="tr-card-head"><h3>🔄 업종별 자금 이동</h3></div>' +
+        '<div class="tr-empty">' + (S.note || '업종 데이터를 받지 못했습니다.') + '</div></article>';
+    }
+    var total = S.total || 0;
+    var uw = total ? S.up / total * 100 : 0;
+    var dw = total ? S.down / total * 100 : 0;
+    var lv = S.mode === 'selloff' ? 'lv2' : (S.mode === 'rotation' ? 'lv0' : (S.mode === 'rally' ? 'lv0' : 'lv1'));
+    var row = function (x) {
+      return '<li><b>' + x.name + '</b>' +
+        '<span class="chg ' + cls(x.change_pct) + '">' + pct(x.change_pct) + '</span>' +
+        '<small>' + (x.tag || '') + ' · 업종 비중 ' + trNum(x.weight_pct, 2) + '%' +
+        (x.rising === undefined || x.rising === null ? '' : ' · 상승 ' + x.rising + '·하락 ' + x.falling) +
+        '</small></li>';
+    };
+    return '<article class="card tr-card tr-sf-card">' +
+      '<div class="tr-card-head"><h3>🔄 업종별 자금 이동 — 전면 투매 vs 순환매</h3>' +
+        '<span class="tr-badge ' + lv + '">' + (S.title || '') + '</span></div>' +
+      '<p class="tr-sf-line">' + (S.line || '') + '</p>' +
+      '<div class="tr-sf-bar" aria-hidden="true">' +
+        '<i class="u" style="width:' + uw.toFixed(1) + '%"></i>' +
+        '<i class="d" style="width:' + dw.toFixed(1) + '%"></i>' +
+      '</div>' +
+      '<div class="tr-sf-legend">' +
+        '<span><b class="up">상승 ' + (S.up || 0) + '개 업종</b> ' + uw.toFixed(1) + '%</span>' +
+        '<span><b class="down">하락 ' + (S.down || 0) + '개 업종</b> ' + dw.toFixed(1) + '%</span>' +
+        '<span>시총 가중 평균 <b class="' + cls(S.weighted_change) + '">' + pct(S.weighted_change) + '</b></span>' +
+        '<span>상승 업종 몫 ' + trNum(S.up_weight_pct, 1) + '%</span>' +
+      '</div>' +
+      '<div class="tr-sf-cols">' +
+        '<section><h4>상대적 강세·방어 Top 3</h4><ul class="tr-sf-list up">' +
+          (S.strong || []).map(row).join('') + '</ul></section>' +
+        '<section><h4>약세·이탈 Top 3</h4><ul class="tr-sf-list down">' +
+          (S.weak || []).map(row).join('') + '</ul></section>' +
+      '</div>' +
+      '<p class="tr-foot">' + (S.note || '') + '</p>' +
+      '</article>';
+  }
+
+  /* ⑦ 내 보유종목 위험 체크 + 행동 가이드 */
+  var TR_PF_ORDER = { down: 0, turn: 1, soft: 2, up: 3, na: 4 };
+  var TR_PF_GUIDE = {
+    0: ['신규 매수는 나눠서 — 지수가 올라도 체력(ADR)과 수급이 같이 좋아지는지 확인하세요.',
+        '보유종목의 목표가·손절가는 그대로 두고, 급등한 종목만 일부 익절을 검토하세요.',
+        '해외 선물·VIX가 흔들리면 다음 갱신 때 이 화면의 등급 변화를 먼저 확인하세요.'],
+    1: ['신규 매수는 절반만, 나머지는 수급이 돌아선 것을 확인한 뒤로 미루세요.',
+        '보유종목 중 ‘전환 경계’ 종목은 손절선을 조금 올려 두고 지켜보세요.',
+        '외국인 현물·비차익 매수 전환과 ADR 1.0 회복 여부를 확인하세요.'],
+    2: ['신규 매수는 멈추고 현금 비중을 먼저 확보하세요.',
+        '하락 전환 신호가 뜬 보유종목은 비중을 줄이거나 손절선을 반드시 지키세요.',
+        '지수가 반등해도 수급(외국인·비차익)과 ADR이 돌아서기 전에는 추격 매수를 삼가세요.']
+  };
+
+  function trPfState(sg) {
+    if (!sg) return { k: 'na', label: '차트 신호 없음' };
+    if (sg.status === 'down') return { k: 'down', label: '하락 전환' };
+    if (sg.status === 'up') return { k: 'up', label: '상승 전환' };
+    if (sg.status === 'turn') return { k: 'turn', label: '전환 경계' };
+    return (sg.st === 1) ? { k: 'up', label: '상승 유지' } : { k: 'soft', label: '하락 흐름 유지' };
+  }
+
+  function trHoldingsCard(blk) {
+    var holds = (STATE.portfolio || []).filter(function (h) { return h && h.code; });
+    var sig = blk.stock_signals || {};
+    var g = blk.grade || {};
+    var glv = g.level === undefined ? 0 : g.level;
+    var guide = (TR_PF_GUIDE[glv] || TR_PF_GUIDE[0]).map(function (t, i) {
+      return '<li><b>' + (i + 1) + '</b><span>' + t + '</span></li>';
+    }).join('');
+    var guideHtml = '<section class="tr-pf-guide">' +
+      '<h4>지금(' + (g.label || '—') + ') 행동 가이드 <small>3줄 체크리스트</small></h4>' +
+      '<ol class="tr-pf-checks">' + guide + '</ol></section>';
+
+    if (!holds.length) {
+      return '<article class="card tr-card tr-pf-card">' +
+        '<div class="tr-card-head"><h3>🛡️ 내 보유종목 위험 체크</h3>' + trBadge(glv) + '</div>' +
+        '<div class="tr-pf-grid">' +
+          '<section><div class="tr-empty">보유종목 탭에서 종목을 등록하면 여기서 자동으로 점검합니다.<br>' +
+            '등록한 종목이 최근 3봉 안에 하락 전환 신호를 내면 빨간 배지로 알려 드립니다.<br>' +
+            '<button type="button" class="mini-btn tr-pf-go" data-goto-pf="1">보유종목 탭으로 이동 →</button>' +
+          '</div></section>' + guideHtml +
+        '</div></article>';
+    }
+
+    var items = holds.map(function (h) {
+      var sg = sig[String(h.code)] || null;
+      var st = trPfState(sg);
+      var d5 = sg ? sg.chg5 : null;
+      var reasons = sg && (sg.reasons || []).length ? sg.reasons.join(' · ') : '';
+      if (!reasons) {
+        reasons = sg ? (sg.note || (sg.status === 'hold'
+          ? '최근 3봉 안에 전환 신호 없음 — 기존 추세가 이어지는 중' : '뚜렷한 전환 신호 없음'))
+          : '이 플랫폼 유니버스에 일봉이 없어 차트 신호를 점검하지 못했습니다';
+      }
+      var hasChart = !!assetByCode(h.code);
+      return {
+        k: st.k, order: TR_PF_ORDER[st.k] || 9,
+        html: '<div class="tr-pf-row ' + st.k + (hasChart ? ' linkable' : '') + '"' +
+          (hasChart ? ' role="button" tabindex="0" data-target="stock:' + h.code + '"' : '') +
+          ' title="' + (hasChart ? h.name + ' 차트·시그널 보기' : h.name) + '">' +
+          '<span class="nm">' + h.name + ' <small>' + h.code + ' · ' +
+            (h.market === 'US' ? '미국' : '국내') + '</small></span>' +
+          '<span class="st">' + st.label + '</span>' +
+          '<span class="ch ' + cls(sg ? sg.change_pct : null) + '">' + pct(sg ? sg.change_pct : null) + '</span>' +
+          '<span class="d5 ' + cls(d5) + '">5일 ' + pct(d5, 1) + '</span>' +
+          '<span class="rs">' + reasons + '</span>' +
+          '</div>'
+      };
+    });
+    items.sort(function (a, b) { return a.order - b.order; });
+    var rows = items.map(function (x) { return x.html; });
+    var cnt = { down: 0, turn: 0, up: 0, soft: 0, na: 0 };
+    holds.forEach(function (h) { cnt[trPfState(sig[String(h.code)]).k] += 1; });
+    var downN = cnt.down;
+    var badge = downN
+      ? '<span class="tr-badge lv2">하락 전환 ' + downN + '종목</span>'
+      : '<span class="tr-badge lv0">하락 전환 경고 없음</span>';
+    var line = '보유 ' + holds.length + '종목 — 하락 전환 ' + downN + ' · 전환 경계 ' + cnt.turn +
+      ' · 상승 유지·전환 ' + cnt.up + ' · 하락 흐름 ' + cnt.soft +
+      (cnt.na ? ' · 차트 신호 없음 ' + cnt.na : '');
+    var emptyNote = downN
+      ? '하락 전환 종목은 최근 3봉 안에 차트가 꺾인 종목입니다. 종목을 누르면 차트·시그널 탭에서 그 종목 차트를 엽니다.'
+      : '등록된 보유종목 중 하락 전환 경고 종목이 없습니다. 아래 흐름표로 각 종목의 상태를 계속 확인하세요.';
+    return '<article class="card tr-card tr-pf-card">' +
+      '<div class="tr-card-head"><h3>🛡️ 내 보유종목 위험 체크 <small class="hint" style="margin:0">등록 ' +
+        holds.length + '종목 전부 점검</small></h3>' + badge + '</div>' +
+      '<div class="tr-pf-grid">' +
+        '<section class="tr-pf-list">' +
+          '<p class="tr-pf-line">' + line + '</p>' +
+          '<div class="tr-pf-rows">' + rows.join('') + '</div>' +
+          '<p class="tr-foot">' + emptyNote + ' 상태는 ④ 차트 레이더와 같은 기준(슈퍼트렌드·VWAP20·MACD·RSI·MFI)이며, ' +
+            '5일 등락률은 최근 5거래일 종가 기준입니다. ‘차트 신호 없음’은 이 유니버스에 일봉이 없는 종목입니다.</p>' +
+        '</section>' + guideHtml +
+      '</div></article>';
+  }
+
   function renderReversal() {
     var box = $('#reversalBody');
     if (!box) return;
@@ -6309,8 +6645,22 @@
         '<div class="tr-guide-list">' + guide + '</div></article>'
       : '';
 
-    box.innerHTML = leadHtml + supHtml + breadthHtml + radarHtml + guideHtml;
+    // ⑤ 일자별 추이 → 경보 바로 아래, ⑥ 업종 자금 이동, ⑦ 보유종목 체크 + 행동 가이드
+    var histHtml = trHistoryCard(blk);
+    var sectorHtml = trSectorFlowCard(blk);
+    var pfHtml = trHoldingsCard(blk);
+    STATE.trNarrow = (window.innerWidth || 1280) < 700;
 
+    box.innerHTML = histHtml + leadHtml + supHtml + breadthHtml + radarHtml +
+      sectorHtml + pfHtml + guideHtml;
+
+    bindTrHistory(box, blk.history || []);
+    $$('[data-goto-pf]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        switchTab('portfolio');
+      });
+    });
     $$('[data-tr-tab]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.reversalTab = b.getAttribute('data-tr-tab');

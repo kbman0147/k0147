@@ -6504,9 +6504,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
         _env = _blk.get("env") or {}
-        print(f"[fetch] 🎯 오늘의 단타 {_blk.get('asof')} '{_env.get('label')}' "
-              f"(추세전환 {_env.get('trend_label')} {_env.get('trend_score')}점 · ADR {_env.get('adr')}) · "
-              f"후보 {len(_blk.get('picks') or [])}종목 → {args.out}")
+        print("[fetch] 🎯 오늘의 단타 {} '{}' (추세전환 {} {}점 · ADR {}) · 후보 {}종목 → {}".format(
+            _blk.get("asof"), _env.get("label"), _env.get("trend_label"), _env.get("trend_score"),
+            _env.get("adr"), len(_blk.get("picks") or []), args.out))
         return 0
 
     if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)
@@ -6606,8 +6606,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         import daytrading as _dt
         daytrading = _dt.build(stocks=stocks, reversal=reversal, supply=supply, warn=warn)
         _env = daytrading.get("env") or {}
-        print(f"[fetch] 🎯 오늘의 단타 '{_env.get('label')}' — 후보 {len(daytrading.get('picks') or [])}종목"
-              f" (1위 {(daytrading.get('picks') or [{}])[0].get('name')})")
+        _first = (daytrading.get("picks") or [{}])[0].get("name")
+        print("[fetch] 🎯 오늘의 단타 '{}' — 후보 {}종목 (1위 {})".format(
+            _env.get("label"), len(daytrading.get("picks") or []), _first))
     except Exception as e:                     # noqa: BLE001
         warn(f"오늘의 단타 생성 실패 — {e}")
         daytrading = prev.get("daytrading") or {}

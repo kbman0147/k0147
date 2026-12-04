@@ -423,13 +423,15 @@ def _env(reversal: Optional[Dict[str, Any]], picks: Sequence[Dict[str, Any]]) ->
             "tone": "off" if (warn_n or 0) > (catch_n or 0) else "ok",
         })
 
+    score_txt = "({}점)".format(score) if score is not None else ""
+    adr_txt = " · ADR {:.2f}".format(adr) if adr is not None else ""
+
     if level >= 2 or (adr is not None and adr < 0.6):
         key, tone = "off", "off"
         env_label = "단타 자제(하락장 주의)"
         size = "신규 진입 0~10% · 하루 1회 이내"
         stop = "-1.0% 이내 · 안 되면 들어가지 않기"
-        comment = (f"추세전환 '{label}'{(f'({score}점)' if score is not None else '')}"
-                   + (f" · ADR {adr:.2f}" if adr is not None else "")
+        comment = ("추세전환 '" + str(label) + "'" + score_txt + adr_txt
                    + " — 지금은 버티기보다 현금을 지키는 날입니다. 굳이 한다면 거래대금 1위 종목만 소액으로.")
         checks = [
             "오늘은 후보 목록을 '관찰용'으로만 봅니다. 매수 버튼은 마지막에.",
@@ -441,8 +443,7 @@ def _env(reversal: Optional[Dict[str, Any]], picks: Sequence[Dict[str, Any]]) ->
         env_label = "선별·소액 대응"
         size = "1회 20~30% · 하루 2회 이내"
         stop = "-1.5% 칼손절"
-        comment = (f"추세전환 '{label}'{(f'({score}점)' if score is not None else '')}"
-                   + (f" · ADR {adr:.2f}" if adr is not None else "")
+        comment = ("추세전환 '" + str(label) + "'" + score_txt + adr_txt
                    + " — 방향이 애매합니다. 후보 중 거래대금 상위·VWAP 위 종목만 골라 짧게 대응하세요.")
         checks = [
             "후보 12개 중 거래대금 1,000억 이상만 추립니다(얇은 종목은 미끄러짐이 큽니다).",
@@ -454,8 +455,7 @@ def _env(reversal: Optional[Dict[str, Any]], picks: Sequence[Dict[str, Any]]) ->
         env_label = "적극 공략"
         size = "1회 30~50% · 하루 3회 이내"
         stop = "-2% 또는 VWAP 이탈"
-        comment = (f"추세전환 '{label}'{(f'({score}점)' if score is not None else '')}"
-                   + (f" · ADR {adr:.2f}" if adr is not None else "")
+        comment = ("추세전환 '" + str(label) + "'" + score_txt + adr_txt
                    + " — 오늘은 단타하기 좋은 장입니다. 거래대금이 실린 돌파 종목을 중심으로 대응하세요.")
         checks = [
             "09:00~09:40 거래대금 상위 + 전일 고점 돌파 종목부터 봅니다.",
@@ -638,8 +638,10 @@ def _rebuild(path: str) -> int:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
     env = blk["env"]
-    print(f"[daytrading] {blk['asof']} 환경 '{env['label']}' (추세전환 {env.get('trend_label')}"
-          f"{env.get('trend_score')}점 · ADR {env.get('adr')}) · 후보 {len(blk['picks'])}종목 → {path}")
+    env_label, env_trend = env.get("label"), env.get("trend_label")
+    print("[daytrading] {} 환경 '{}' (추세전환 {} {}점 · ADR {}) · 후보 {}종목 → {}".format(
+        blk["asof"], env_label, env_trend, env.get("trend_score"), env.get("adr"),
+        len(blk["picks"]), path))
     for p in blk["picks"]:
         print(f"   {p['rank']:2d}. {p['name']}({p['code']}) {p['score']:.1f}점 · {p['type']} · "
               f"{p['change_pct']:+.2f}% · 거래대금 {p['value_eok']:.0f}억 · 거래량 {p['volume_ratio']:.2f}배")

@@ -6449,7 +6449,7 @@
 
     return '<article class="card tr-card tr-it-card">' +
       '<div class="tr-card-head"><h3>⏱️ 오늘 장중 수급·점수 타임라인 ' +
-        '<small class="hint" style="margin:0">' + day + ' · ' + cnt + '개 시각</small></h3>' +
+        '<small class="hint" style="margin:0">' + day + ' · ' + cnt + '개</small></h3>' +
         (last ? trBadge(last.level) : '') + '</div>' +
       '<p class="tr-it-sum">' + deltaTxt + '<em>· ' + (T.cadence || '') + ' · 08:30~16:00</em></p>' +
       (cnt >= 2 ? '<div class="tr-it-wrap">' + trIntradaySvg(pts) + '</div>' : '') +

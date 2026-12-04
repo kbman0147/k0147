@@ -1278,7 +1278,8 @@ def _bt_verdict(h5: Dict[str, Any], b5: Dict[str, Any], mdd_avg: Optional[float]
 
 
 def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Dict[str, Any]]],
-                   now: Optional[dt.datetime] = None) -> Dict[str, Any]:
+                   now: Optional[dt.datetime] = None,
+                   live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """과거 '경고(67점 이상)' 사례 뒤 코스피의 +5·+10거래일 수익률과 10일 내 최대 낙폭을 집계한다.
 
     · 사례: 경고 등급에 새로 들어섰거나 머문 날 중 직전 사례와 5거래일 이상 떨어진 날(디바운싱)
@@ -1322,12 +1323,16 @@ def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Di
         if r["date"] not in ki:
             continue
         fwd, mdd = _fwd(str(r["date"]))
+        score, level, label = int(r["score"]), int(r.get("level") or 0), (r.get("label") or "경고")
+        # 오늘 사례는 맨 위 경보와 같은 실시간 점수로 맞춘다(과거 복원값과 따로 보이지 않게).
+        if live and live.get("date") == r["date"] and isinstance(live.get("score"), (int, float)):
+            score, level, label = int(live["score"]), int(live.get("level") or 0), live.get("label") or label
         cases.append({
-            "date": r["date"], "score": int(r["score"]), "label": r.get("label") or "경고",
+            "date": r["date"], "score": score, "label": label,
             "close": round(kclose[r["date"]], 2),
             "f5": fwd.get(5), "f10": fwd.get(10), "mdd": mdd,
             "shock": (isinstance(mdd, (int, float)) and mdd <= BT_SHOCK),
-            "open": (5 not in fwd),
+            "open": (5 not in fwd), "live": bool(live and live.get("date") == r["date"]),
         })
         last_i = i
 
@@ -2212,7 +2217,10 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     foreign_trap = build_foreign_trap(leading, sup, breadth, indices, stocks, intraday)
 
     # ⑨ 과거 '경고' 신호 백테스트 — 250거래일 점수 시계열 × 코스피 일봉
-    backtest = build_backtest(rows_all, indices)
+    backtest = build_backtest(rows_all, indices,
+                              live={"date": dt.datetime.now(KST).date().isoformat(),
+                                    "score": overall.get("score"), "level": overall.get("level"),
+                                    "label": overall.get("label")})
 
     # ④ 레이더의 전체 종목 신호표 — 보유종목을 상위 12종목 밖이라도 빠짐없이 교차 점검하려고 함께 싣는다.
     stock_signals = radar.pop("signals", {})

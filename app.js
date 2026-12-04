@@ -6463,7 +6463,7 @@
       ? '하락 전환 종목은 최근 3봉 안에 차트가 꺾인 종목입니다. 종목을 누르면 차트·시그널 탭에서 그 종목 차트를 엽니다.'
       : '등록된 보유종목 중 하락 전환 경고 종목이 없습니다. 아래 흐름표로 각 종목의 상태를 계속 확인하세요.';
     return '<article class="card tr-card tr-pf-card">' +
-      '<div class="tr-card-head"><h3>🛡️ 내 보유종목 위험 체크 <small class="hint" style="margin:0">등록 ' +
+      '<div class="tr-card-head pf-head"><h3>🛡️ 내 보유종목 위험 체크 <small class="hint" style="margin:0">' +
         holds.length + '종목 전부 점검</small></h3>' + badge + '</div>' +
       '<div class="tr-pf-grid">' +
         '<section class="tr-pf-list">' +

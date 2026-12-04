@@ -3397,6 +3397,8 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-sf-list.down li { border-left: 3px solid var(--down); }
 
 /* ── ⑦ 내 보유종목 위험 체크 + 행동 가이드 ───────────────────── */
+.tr-pf-card .tr-card-head.pf-head { flex-wrap: wrap; gap: 6px 10px; }
+.tr-pf-card .tr-card-head.pf-head h3 { min-width: 0; }
 .tr-pf-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; }
 .tr-pf-line { margin: 0 0 9px; font-size: 12px; color: var(--text-dim); }
 .tr-pf-rows { display: grid; gap: 6px; }
@@ -3432,6 +3434,7 @@ html[data-theme="light"] .tr-pf-row.st-up .st { color: #1a7f3c; }
   .tr-pf-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 }
 @media (max-width: 720px) {
+  .tr-pf-card .tr-card-head.pf-head small { display: none; }
   .tr-hist-sum b { font-size: 17px; }
   .tr-hist-sum em { flex: 1 1 100%; margin-left: 0; }
   .tr-hist-legend em { flex: 1 1 100%; margin-left: 0; }

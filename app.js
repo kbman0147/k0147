@@ -6309,8 +6309,7 @@
         '<div class="tr-guide-list">' + guide + '</div></article>'
       : '';
 
-    box.innerHTML = leadHtml + supHtml +
-      '<div class="tr-two tr-adr-radar">' + breadthHtml + radarHtml + '</div>' + guideHtml;
+    box.innerHTML = leadHtml + supHtml + breadthHtml + radarHtml + guideHtml;
 
     $$('[data-tr-tab]', box).forEach(function (b) {
       b.addEventListener('click', function () {

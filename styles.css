@@ -3280,15 +3280,13 @@ html[data-theme="light"] .tr-prog-line.down { color: #c81e1e; }
 .tr-prog-line.up { color: #4ed07e; }
 html[data-theme="light"] .tr-prog-line.up { color: #1a7f3c; }
 
-/* ③ 시장 체력 · ④ 레이더 나란히 */
-.tr-two.tr-adr-radar { grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 12px; }
-.tr-adr-nums { justify-content: flex-start; gap: 22px; }
-.tr-adr-nums .n.adr { margin-left: auto; font-size: 19px; color: var(--text-dim); }
+/* ③ 시장 체력 — 전체 폭에서 상승/보합/하락/ADR 을 고르게 */
+.tr-adr-nums { justify-content: flex-start; gap: 44px; }
+.tr-adr-nums .n.adr { margin-left: auto; font-size: 20px; color: var(--text-dim); }
 
 @media (max-width: 1024px) {
   .tr-lead-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tr-sup-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .tr-two.tr-adr-radar { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
   .tr-alert { padding: 12px 13px; }
@@ -3316,7 +3314,7 @@ html[data-theme="light"] .tr-prog-line.up { color: #1a7f3c; }
   .cc-title { font-size: 12px; }
   .cc-desc { font-size: 10.2px; line-height: 1.4; }
   .cc-pair { font-size: 9.6px; }
-  .tr-adr-nums { gap: 14px; }
+  .tr-adr-nums { gap: 10px; }
   .tr-adr-nums .n { font-size: 18px; }
   .tr-adr-nums .n.adr { font-size: 16px; }
 }

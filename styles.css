@@ -3420,6 +3420,15 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-hist .gl { stroke: var(--line-soft); stroke-width: 1; }
 .tr-hist .gl.thr { stroke: rgba(255, 82, 82, .38); stroke-dasharray: 3 3; }
 .tr-hist .ax, .tr-hist .ax-x { fill: var(--text-faint); font-size: 9.5px; font-family: var(--mono); }
+.tr-hist .ax-x { font-size: 10.5px; }
+.tr-hist .ax-x.sm { font-size: 9.5px; }
+.tr-hist .trg { stroke: var(--text-faint); stroke-width: .8; stroke-opacity: .16; }
+.tr-hist .trt { stroke: var(--text-faint); stroke-width: 1; stroke-opacity: .6; }
+.tr-hist .trX { stroke: var(--text-faint); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.tr-hist .trXdot { fill: none; stroke-width: 1.8; pointer-events: none; }
+.tr-hist .trXdot.lv0 { stroke: #22c55e; }
+.tr-hist .trXdot.lv1 { stroke: #ffb020; }
+.tr-hist .trXdot.lv2 { stroke: #ff5252; }
 .tr-hist .area { fill: url(#trh-area); }
 .tr-hist .line { fill: none; stroke: url(#trh-line); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 .tr-hist .dot { stroke: var(--card); stroke-width: 1; }
@@ -3452,6 +3461,14 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-hist-tip .p.lv0 { border-color: rgba(34, 197, 94, .4); background: rgba(34, 197, 94, .09); color: #35c46a; }
 .tr-hist-tip .p.off { opacity: .6; }
 .tr-hist-tip .tt-line, .tr-hist-tip .tt-note { margin: 5px 0 0; font-size: 10.2px; line-height: 1.45; color: var(--text-faint); }
+.tr-hist-tip .tt-delta { margin: 0 0 4px; }
+.tr-hist-tip .tt-delta b { font-variant-numeric: tabular-nums; }
+.tr-hist-tip .tt-delta b.lv2 { color: #ff7b7b; }
+.tr-hist-tip .tt-delta b.lv1 { color: var(--warn); }
+.tr-hist-tip .tt-delta b.lv0 { color: #35c46a; }
+html[data-theme="light"] .tr-hist-tip .tt-delta b.lv2 { color: #c81e1e; }
+html[data-theme="light"] .tr-hist-tip .tt-delta b.lv1 { color: #8a5a00; }
+html[data-theme="light"] .tr-hist-tip .tt-delta b.lv0 { color: #1a7f3c; }
 .tr-hist-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 8px 0 0; font-size: 10.5px; color: var(--text-faint); }
 .tr-hist-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .tr-hist-legend span::before { content: ''; width: 8px; height: 8px; border-radius: 2px; }

@@ -3356,9 +3356,11 @@
     var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
     for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
     var xlab = ticks.map(function (idx) {
-      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
-      return '<text x="' + x(idx).toFixed(1) + '" y="' + (H - B + 17) + '" text-anchor="' + anchor +
-        '" class="krr-axis">' + krrDateLabel(pts[idx].d, period, narrow) + '</text>';
+      var tx = x(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".55"/>' +
+        '<text x="' + tx + '" y="' + (H - B + 17) + '" text-anchor="middle" class="krr-axis">' +
+        krrDateLabel(pts[idx].d, period, narrow) + '</text>';
     }).join('');
 
     var lastI = n - 1;
@@ -3824,9 +3826,11 @@
     var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
     for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
     var xlab = ticks.map(function (idx) {
-      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
-      return '<text x="' + px(idx).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="' + anchor +
-        '" class="mx-axis">' + mxLabel(rows[idx].d, period, narrow) + '</text>';
+      var tx = px(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".55"/>' +
+        '<text x="' + tx + '" y="' + (H - B + 16) + '" text-anchor="middle" class="mx-axis">' +
+        mxLabel(rows[idx].d, period, narrow) + '</text>';
     }).join('');
 
     var area = mxOn('mcap') ? '<path class="mx-area" d="' + mxAreaPath(ms, px, pyM, baseY) + '"/>' +
@@ -4414,9 +4418,11 @@
     var ticks = [], tn = Math.min(narrow ? 3 : 5, n), ti;
     for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
     var xlab = ticks.map(function (idx) {
-      var anchor = idx === 0 ? 'start' : (idx === n - 1 ? 'end' : 'middle');
-      return '<text x="' + px(idx).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="' + anchor +
-        '" class="us-axis">' + usLabel(rows[idx].d, period, narrow) + '</text>';
+      var tx = px(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".55"/>' +
+        '<text x="' + tx + '" y="' + (H - B + 16) + '" text-anchor="middle" class="us-axis">' +
+        usLabel(rows[idx].d, period, narrow) + '</text>';
     }).join('');
 
     var lineS = usOn('spread') ? '<path class="us-line spread" d="' + usPath(ss, px, pyS) + '"/>' : '';
@@ -6479,7 +6485,31 @@
     return '일월화수목금토'.charAt(dt.getDay());
   }
 
-  function trHistTipHtml(h, n) {
+  function trFullDate(d) {
+    var m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? (m[1] + '.' + m[2] + '.' + m[3]) : (d || '—');
+  }
+
+  /* 그래프 여백 한 벌 — 그리는 쪽과 툴팁·기준선 위치를 잡는 쪽이 같은 값을 쓴다.
+     폭 세 단계: 폰(<700) / 작은 창·태블릿(700~1099) / 넓은 화면(≥1100). 단계마다 viewBox 폭을
+     화면 폭에 가깝게 잡아 글자가 과하게 작거나 커지지 않게 한다. */
+  function trHistMode() {
+    var w = window.innerWidth || 1280;
+    return w < 700 ? 'm' : (w < 1100 ? 't' : 'w');
+  }
+
+  function trHistGeom(mode) {
+    if (typeof mode !== 'string') mode = mode ? 'm' : 'w';
+    var W = mode === 'm' ? 330 : (mode === 't' ? 760 : 980);
+    var HH = mode === 'm' ? 230 : 252;
+    var pl = mode === 'm' ? 26 : 40, pr = mode === 'm' ? 11 : 20, pt = 16, pb = mode === 'm' ? 46 : 40;
+    return { W: W, HH: HH, pl: pl, pr: pr, pt: pt, pb: pb, iw: W - pl - pr, ih: HH - pt - pb,
+      narrow: mode === 'm', mode: mode };
+  }
+
+  function trHistTipHtml(h, i, H) {
+    var prev = (H && i > 0) ? H[i - 1] : null;
+    var delta = prev ? (h.score - prev.score) : null;
     var parts = TR_PART_ORDER.map(function (k) {
       var v = (h.parts || {})[k];
       if (v === null || v === undefined) {
@@ -6491,8 +6521,10 @@
     if (h.supply_used === false) extra += '<p class="tt-note">이날은 수급 표에 기록이 없어 나머지 세 신호로 환산했습니다.</p>';
     if (h.source === 'recorded') extra += '<p class="tt-note">그날 실제로 기록해 둔 확정 점수입니다.</p>';
     else if (h.source === 'live') extra += '<p class="tt-note">' + (h.today ? '오늘' : '최근') + ' 실시간 점수(맨 위 경보와 같은 값)입니다.</p>';
-    return '<div class="tt-head"><b>' + trMMDD(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
+    return '<div class="tt-head"><b>' + trFullDate(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
       '<span class="tt-score ' + trLv(h.level).cls + '">' + h.score + '점 · ' + (h.label || '') + '</span></div>' +
+      (delta === null ? '' : '<p class="tt-line tt-delta">직전 거래일(' + trMMDD(prev.date) + ') 대비 <b class="' +
+        trLv(h.level).cls + '">' + (delta > 0 ? '+' : '') + delta + '점</b></p>') +
       '<div class="tt-parts">' + parts + '</div>' +
       (h.up !== undefined && h.down !== undefined
         ? '<p class="tt-line">상승 ' + h.up + ' · 하락 ' + h.down + '종목(ADR ' + trNum(h.adr, 2) +
@@ -6501,11 +6533,12 @@
   }
 
   function trHistorySvg(H) {
-    var narrow = (window.innerWidth || 1280) < 700;
-    var W = narrow ? 360 : 980, HH = narrow ? 196 : 248;
-    var pl = narrow ? 27 : 40, pr = narrow ? 10 : 18, pt = 16, pb = narrow ? 24 : 30;
-    var iw = W - pl - pr, ih = HH - pt - pb;
+    var mode = trHistMode();
+    var narrow = mode === 'm';
+    var G = trHistGeom(mode);
+    var W = G.W, HH = G.HH, pl = G.pl, pr = G.pr, pt = G.pt, pb = G.pb, iw = G.iw, ih = G.ih;
     var n = H.length;
+    var axisY = pt + ih;
     var X = function (i) { return pl + (n > 1 ? iw * i / (n - 1) : iw / 2); };
     var Y = function (s) { return pt + ih * (1 - Math.max(0, Math.min(100, Number(s) || 0)) / 100); };
     var out = '';
@@ -6523,16 +6556,18 @@
         '<text class="ax" x="' + (pl - 5) + '" y="' + (y + 3.4).toFixed(1) + '" text-anchor="end">' + v + '</text>';
     });
 
+    // 연한 세로 가이드 — 점 하나하나가 아래 날짜 눈금과 같은 자리에 있음을 보여 준다.
+    H.forEach(function (h, i) {
+      var x = X(i), y = Y(h.score);
+      out += '<line class="trg" x1="' + x.toFixed(1) + '" y1="' + axisY.toFixed(1) + '" x2="' + x.toFixed(1) +
+        '" y2="' + Math.min(axisY, y).toFixed(1) + '"></line>';
+    });
+
     var pts = H.map(function (h, i) { return X(i).toFixed(1) + ',' + Y(h.score).toFixed(1); });
-    var base = (pt + ih).toFixed(1);
+    var base = axisY.toFixed(1);
     out += '<path class="area" d="M' + X(0).toFixed(1) + ',' + base + ' L' + pts.join(' L') +
       ' L' + X(n - 1).toFixed(1) + ',' + base + ' Z"></path>';
     out += '<polyline class="line" points="' + pts.join(' ') + '"></polyline>';
-
-    var ticks = [];
-    var every = Math.ceil(n / (narrow ? 4 : 6));
-    for (var i = 0; i < n; i += every) ticks.push(i);
-    if (ticks[ticks.length - 1] !== n - 1) ticks.push(n - 1);
 
     H.forEach(function (h, i) {
       var x = X(i), y = Y(h.score);
@@ -6549,28 +6584,40 @@
       }
     });
 
-    // 날짜 눈금
-    var sw = iw / Math.max(1, n - 1);
-    ticks.forEach(function (i) {
-      var anchor = 'middle';
-      if (i === 0) anchor = 'start';
-      if (i === n - 1 && n > 1) anchor = 'end';
-      out += '<text class="ax-x" x="' + X(i).toFixed(1) + '" y="' + (pt + ih + (narrow ? 15 : 17)) +
-        '" text-anchor="' + anchor + '">' + trMMDD(H[i].date) + '</text>';
-    });
-
-    // 마우스오버·터치·키보드용 투명 히트 영역
+    // 날짜 눈금(tick) — 점 중심 X(i) 에서 축 아래로 짧게 내려 라벨과 1:1로 붙인다.
     H.forEach(function (h, i) {
-      var x = X(i) - sw / 2;
-      if (i === 0) x = pl;
-      if (i === n - 1) x = X(i) - sw / 2;
-      out += '<rect class="hit" x="' + x.toFixed(1) + '" y="' + pt + '" width="' + Math.max(6, sw).toFixed(1) +
-        '" height="' + ih.toFixed(1) + '" data-tr-hi="' + i + '" tabindex="0" role="button" aria-label="' +
-        trMMDD(h.date) + ' ' + h.score + '점 ' + (h.label || '') + '"></rect>';
+      var x = X(i);
+      out += '<line class="trt" x1="' + x.toFixed(1) + '" y1="' + axisY.toFixed(1) + '" x2="' + x.toFixed(1) +
+        '" y2="' + (axisY + 4).toFixed(1) + '"></line>';
     });
 
-    return '<svg class="tr-hist" viewBox="0 0 ' + W + ' ' + HH + '" role="img" aria-label="최근 ' + n +
-      '거래일 추세전환 점수 추이">' +
+    // 날짜 라벨 — 최근 20거래일을 하루도 빠짐없이. 데스크톱 -45°, 모바일 -90°(좁은 폭에서 겹치지 않는 각도).
+    var rot = narrow ? -90 : -45;
+    var labY = axisY + (narrow ? 10 : 11);
+    H.forEach(function (h, i) {
+      var x = X(i).toFixed(1), y = labY.toFixed(1);
+      out += '<text class="ax-x' + (narrow ? ' sm' : '') + '" x="' + x + '" y="' + y +
+        '" text-anchor="end" dominant-baseline="central" transform="rotate(' + rot + ' ' + x + ' ' + y + ')">' +
+        trMMDD(h.date) + '</text>';
+    });
+
+    // 마우스오버·터치·키보드용 투명 히트 영역 — 양 끝은 축 끝까지 넓혀 준다.
+    var sw = iw / Math.max(1, n - 1);
+    H.forEach(function (h, i) {
+      var x0 = (i === 0) ? pl : X(i) - sw / 2;
+      var x1 = (i === n - 1) ? pl + iw : X(i) + sw / 2;
+      out += '<rect class="hit" x="' + x0.toFixed(1) + '" y="' + pt + '" width="' + Math.max(6, x1 - x0).toFixed(1) +
+        '" height="' + ih.toFixed(1) + '" data-tr-hi="' + i + '" tabindex="0" role="button" aria-label="' +
+        trFullDate(h.date) + ' (' + trWeekday(h.date) + ') ' + h.score + '점 ' + (h.label || '') + '"></rect>';
+    });
+
+    // 점을 가리키면 세로 기준선(crosshair)이 그 점 위에 선다.
+    out += '<line class="trX" x1="' + pl + '" y1="' + pt + '" x2="' + pl + '" y2="' + axisY.toFixed(1) + '" opacity="0"></line>' +
+      '<circle class="trXdot" cx="' + pl + '" cy="' + pt + '" r="' + (narrow ? 5 : 5.5) + '" opacity="0"></circle>';
+
+    return '<svg class="tr-hist" viewBox="0 0 ' + W + ' ' + HH + '" data-pl="' + pl + '" data-pr="' + pr +
+      '" data-pt="' + pt + '" data-ih="' + ih.toFixed(1) + '" data-narrow="' + (narrow ? 1 : 0) +
+      '" role="img" aria-label="최근 ' + n + '거래일 추세전환 점수 추이">' +
       '<defs>' +
         '<linearGradient id="trh-line" x1="0" y1="0" x2="0" y2="1">' +
           '<stop offset="0" stop-color="#ff5252"></stop><stop offset="0.33" stop-color="#ff5252"></stop>' +
@@ -6623,18 +6670,37 @@
     if (!tip || !svg) return;
     var vw = parseFloat(String(svg.getAttribute('viewBox') || '').split(/\s+/)[2]) || 760;
     var vh = parseFloat(String(svg.getAttribute('viewBox') || '').split(/\s+/)[3]) || 232;
-    var pl = vw < 500 ? 27 : 34, pr = vw < 500 ? 10 : 16, pt = 16;
-    var pb = vw < 500 ? 24 : 28;
-    var iw = vw - pl - pr, ih = vh - pt - pb;
+    // 여백은 그릴 때 쓴 값(data-*)을 그대로 읽어 온다 — 툴팁·기준선이 점과 어긋나지 않게.
+    var pl = parseFloat(svg.getAttribute('data-pl'));
+    var pr = parseFloat(svg.getAttribute('data-pr'));
+    var pt = parseFloat(svg.getAttribute('data-pt'));
+    var ih = parseFloat(svg.getAttribute('data-ih'));
+    if (!isFinite(pl)) pl = vw < 500 ? 26 : 40;
+    if (!isFinite(pr)) pr = vw < 500 ? 11 : 20;
+    if (!isFinite(pt)) pt = 16;
+    if (!isFinite(ih)) ih = vh - pt - 40;
+    var iw = vw - pl - pr;
+    var cross = $$('.trX', svg)[0], xdot = $$('.trXdot', svg)[0];
     var X = function (i) { return pl + (H.length > 1 ? iw * i / (H.length - 1) : iw / 2); };
     var Y = function (s) { return pt + ih * (1 - Math.max(0, Math.min(100, Number(s) || 0)) / 100); };
     var show = function (i) {
       var h = H[i];
       if (!h) return;
       var ty = Y(h.score) / vh * 100;
-      tip.innerHTML = trHistTipHtml(h, H.length);
+      tip.innerHTML = trHistTipHtml(h, i, H);
       tip.className = 'tr-hist-tip' + (ty < 34 ? ' below' : '');
       tip.hidden = false;
+      if (cross) {
+        cross.setAttribute('x1', X(i).toFixed(1));
+        cross.setAttribute('x2', X(i).toFixed(1));
+        cross.setAttribute('opacity', '1');
+      }
+      if (xdot) {
+        xdot.setAttribute('cx', X(i).toFixed(1));
+        xdot.setAttribute('cy', Y(h.score).toFixed(1));
+        xdot.setAttribute('class', 'trXdot ' + trLv(h.level).cls);
+        xdot.setAttribute('opacity', '1');
+      }
       var wrapW = wrap.clientWidth || wrap.offsetWidth || 360;
       var tw = tip.offsetWidth || 180;
       var px = X(i) / vw * wrapW;
@@ -6643,7 +6709,11 @@
       tip.style.left = Math.round(lx) + 'px';
       tip.style.top = ty.toFixed(2) + '%';
     };
-    var hide = function () { tip.hidden = true; };
+    var hide = function () {
+      tip.hidden = true;
+      if (cross) cross.setAttribute('opacity', '0');
+      if (xdot) xdot.setAttribute('opacity', '0');
+    };
     $$('[data-tr-hi]', wrap).forEach(function (r) {
       var i = Number(r.getAttribute('data-tr-hi'));
       r.addEventListener('mouseenter', function () { show(i); });
@@ -6664,6 +6734,9 @@
         if (!w || (e && w.contains(e.target))) return;
         var t = w.querySelector('.tr-hist-tip');
         if (t) t.hidden = true;
+        var c = w.querySelector('.trX'), d = w.querySelector('.trXdot');
+        if (c) c.setAttribute('opacity', '0');
+        if (d) d.setAttribute('opacity', '0');
       }, true);
     }
   }

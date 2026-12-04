@@ -14,6 +14,10 @@ import quickjs
 
 ROOT = "stock-platform"
 DATA = open(f"{ROOT}/data/market_data.json", encoding="utf-8").read()
+# 추세전환 점수 추이 그래프의 X축 날짜 — 데이터 20거래일이 라벨로 하나도 빠짐없이 나오는지 비교한다.
+TR_DATES = ["%s.%s" % (d[5:7], d[8:10])
+            for d in [h.get("date", "") for h in json.loads(DATA).get("trend_reversal", {}).get("history", [])]
+            if len(d) >= 10]
 COMPANIES = open(f"{ROOT}/data/company_reports.json", encoding="utf-8").read()
 try:
     KRX = open(f"{ROOT}/data/krx_list.json", encoding="utf-8").read()
@@ -2943,7 +2947,41 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     svgW: Math.round(((c.querySelector('svg.tr-hist') || {}).getBoundingClientRect ?
                       c.querySelector('svg.tr-hist').getBoundingClientRect().width : 0)),
                     cardW: Math.round(c.getBoundingClientRect().width),
-                    tip: !!c.querySelector('.tr-hist-tip')
+                    tip: !!c.querySelector('.tr-hist-tip'),
+                    xLabels: c.querySelectorAll('text.ax-x').length,
+                    xText: [...c.querySelectorAll('text.ax-x')].map(t => (t.textContent || '').trim()).join(','),
+                    xTicks: c.querySelectorAll('line.trt').length,
+                    xGuides: c.querySelectorAll('line.trg').length,
+                    xRot: (() => { const t = c.querySelector('text.ax-x'); return t ? (t.getAttribute('transform') || '') : ''; })(),
+                    xCross: !!c.querySelector('line.trX') && !!c.querySelector('circle.trXdot'),
+                    xAligned: (() => {
+                      const ts = [...c.querySelectorAll('text.ax-x')].map(t => parseFloat(t.getAttribute('x')));
+                      const ds = [...c.querySelectorAll('circle.dot')].map(d => parseFloat(d.getAttribute('cx')));
+                      if (!ts.length || ts.length !== ds.length) return -1;
+                      let worst = 0;
+                      ts.forEach((x, i) => { worst = Math.max(worst, Math.abs(x - ds[i])); });
+                      return Math.round(worst * 100) / 100;
+                    })(),
+                    xOverlap: (() => {
+                      const bs = [...c.querySelectorAll('text.ax-x')].map(t => t.getBoundingClientRect());
+                      let worst = 0;
+                      for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) {
+                        const ox = Math.min(bs[i].right, bs[j].right) - Math.max(bs[i].left, bs[j].left);
+                        const oy = Math.min(bs[i].bottom, bs[j].bottom) - Math.max(bs[i].top, bs[j].top);
+                        if (ox > 0.5 && oy > 0.5) worst = Math.max(worst, ox);
+                      }
+                      return Math.round(worst * 10) / 10;
+                    })(),
+                    xClipped: (() => {
+                      const s = c.querySelector('svg.tr-hist');
+                      if (!s) return 99;
+                      const sb = s.getBoundingClientRect();
+                      return [...c.querySelectorAll('text.ax-x')].filter(t => {
+                        const b = t.getBoundingClientRect();
+                        return b.left < sb.left - 1 || b.right > sb.right + 1 ||
+                          b.top < sb.top - 1 || b.bottom > sb.bottom + 1 || b.width < 3 || b.height < 3;
+                      }).length;
+                    })()
                   };
                 })(),
                 sf: (() => {
@@ -3071,6 +3109,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and rv["hist"]["svgW"] <= rv["hist"]["cardW"]),
                     (f"{w}px ⑤ 어제 대비 요약 '{rv['hist']['sum'][:46]}'",
                      ("어제 대비" in rv["hist"]["sum"]) and rv["hist"]["tip"]),
+                    (f"{w}px ⑤ X축 날짜 {rv['hist']['xLabels']}개 전부({rv['hist']['xText'][:38]}…) · "
+                     f"눈금 {rv['hist']['xTicks']} · 가이드 {rv['hist']['xGuides']} · 회전 {rv['hist']['xRot'][:14]}",
+                     rv["hist"]["xLabels"] == len(TR_DATES) and rv["hist"]["xTicks"] == len(TR_DATES)
+                     and rv["hist"]["xGuides"] == len(TR_DATES) and rv["hist"]["xText"] == ",".join(TR_DATES)),
+                    (f"{w}px ⑤ 날짜 라벨이 점 중심과 1:1(어긋남 {rv['hist']['xAligned']}px) · "
+                     f"겹침 {rv['hist']['xOverlap']}px · 잘림 {rv['hist']['xClipped']}개 · 기준선 {rv['hist']['xCross']}",
+                     rv["hist"]["xAligned"] >= 0 and rv["hist"]["xAligned"] <= 0.15
+                     and rv["hist"]["xOverlap"] <= 0.5 and rv["hist"]["xClipped"] == 0
+                     and rv["hist"]["xCross"]),
                     (f"{w}px ⑥ 업종 판정 '{rv['sf']['mode']}' · 강세 {rv['sf']['strong']}/"
                      f"약세 {rv['sf']['weak']} · 막대 {rv['sf']['bar']}",
                      bool(rv["sf"]["mode"]) and rv["sf"]["strong"] == 3
@@ -3132,9 +3179,26 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         pg2.mouse.move(_hitbox["x"], _hitbox["y"])
                         pg2.wait_for_timeout(250)
                     _tip = pg2.evaluate("() => { const t = document.querySelector('#panel-reversal .tr-hist-tip'); return t ? { hidden: t.hidden, text: (t.innerText || '').replace(/\\s+/g, ' ').slice(0, 80), left: t.style.left } : null; }")
+                    _crx = pg2.evaluate("""() => {
+                      const l = document.querySelector('#panel-reversal .tr-hist .trX');
+                      const d = document.querySelector('#panel-reversal .tr-hist .trXdot');
+                      if (!l || !d) return null;
+                      return { o: l.getAttribute('opacity'), x: parseFloat(l.getAttribute('x1')),
+                               cx: parseFloat(d.getAttribute('cx')), do: d.getAttribute('opacity'),
+                               cls: d.getAttribute('class') || '' };
+                    }""")
                     out.append((f"{w}px ⑤ 점 위에 마우스 → 툴팁 '{(_tip or {}).get('text', '')[:34]}' (좌 {(_tip or {}).get('left')})",
                                 bool(_tip) and not _tip["hidden"] and len(_tip["text"]) > 6
                                 and bool(_tip["left"])))
+                    _tx = (_tip or {}).get("text", "")
+                    out.append((f"{w}px ⑤ 툴팁에 연도까지 날짜·직전 거래일 대비({_tx[:26]})",
+                                bool(re.search(r"\d{4}\.\d{2}\.\d{2}\s*\([일월화수목금토]\)", _tx))
+                                and "직전 거래일" in _tx))
+                    out.append((f"{w}px ⑤ 점을 가리키면 세로 기준선이 그 점에(불투명 {(_crx or {}).get('o')} · "
+                                f"X {(_crx or {}).get('x')} = 점 {(_crx or {}).get('cx')})",
+                                bool(_crx) and _crx["o"] == "1" and _crx["do"] == "1"
+                                and _crx["x"] is not None and abs(_crx["x"] - _crx["cx"]) <= 0.15
+                                and "trXdot" in _crx["cls"]))
                 except Exception as _et:
                     out.append((f"{w}px ⑤ 점 위에 마우스 → 툴팁 ({_et})", False))
                 out.append((f"{w}px 추세전환감지 점검 중 JS 오류 없음", not _err2))

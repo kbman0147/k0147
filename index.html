@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Stock Insight · 개인투자용 시장 분석</title>
-<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·추세전환감지·오늘의 단타(거래대금·VWAP·변동성으로 고른 12종목)·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261204-3" />
+<link rel="stylesheet" href="styles.css?v=20261204-4" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -57,6 +57,7 @@
   <button class="tab" id="tab-company" role="tab" data-tab="company" aria-controls="panel-company" aria-selected="false"><span class="t-full">기업분석</span><span class="t-short">기업분석</span></button>
   <button class="tab" id="tab-paper" role="tab" data-tab="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🤖</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
   <button class="tab" id="tab-reversal" role="tab" data-tab="reversal" aria-controls="panel-reversal" aria-selected="false" aria-label="추세전환감지"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-full">추세전환감지</span><span class="t-short">추세전환감지</span></button>
+  <button class="tab" id="tab-daytrading" role="tab" data-tab="daytrading" aria-controls="panel-daytrading" aria-selected="false" aria-label="오늘의 단타"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">오늘의 단타</span><span class="t-short">오늘의 단타</span></button>
 </nav>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -172,6 +173,17 @@
     <div id="reversalBody"></div>
   </section>
 
+  <!-- 🎯 오늘의 단타 -->
+  <section class="panel" id="panel-daytrading" role="tabpanel" aria-labelledby="tab-daytrading" hidden>
+    <div class="panel-head">
+      <h2>🎯 오늘의 단타</h2>
+      <p class="hint">맨 위 신호등에서 <b>오늘 단타해도 되는 날인지</b>를 먼저 보고, ② 후보 카드를 누르면 차트·시그널 탭에서 그 종목 차트가 열립니다.</p>
+    </div>
+    <div id="dtEnv"></div>
+    <div id="dtPicks"></div>
+    <div id="dtGuide"></div>
+  </section>
+
   <section id="errorBox" class="error-box" hidden></section>
 </main>
 
@@ -180,6 +192,6 @@
   <div class="src" id="sources"></div>
 </footer>
 
-<script src="app.js?v=20261204-3"></script>
+<script src="app.js?v=20261204-4"></script>
 </body>
 </html>

@@ -61,8 +61,8 @@ function elFor(sel) {
   return __els[sel];
 }
 
-// 탭 버튼 9개
-['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper','reversal'].forEach(function(t){
+// 탭 버튼 12개
+['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -144,6 +144,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-hmsort]') attr = 'data-hmsort';
   else if (sel === '[data-hmmore]') attr = 'data-hmmore';
   else if (sel === '[data-tr-tab]') attr = 'data-tr-tab';
+  else if (sel === '[data-dt-filter]') attr = 'data-dt-filter';
   else if (sel === '[data-screenmore]') attr = 'data-screenmore';
   else if (sel === '[data-skx]') attr = 'data-skx';
   else if (sel === '[data-asset]') attr = 'data-asset';
@@ -271,7 +272,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -372,6 +373,70 @@ try {
   out.reversal.chartOpened = !!(__els['#panel-chart'] && __els['#panel-chart'].hidden === false);
   out.reversal.chartName = ((__els['#chartBody'] || {})._html || '').slice(0, 200);
 } catch (e) { out.errors.push('reversal: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 🎯 오늘의 단타 탭 ----
+out.daytrading = {};
+try {
+  var __dtTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'daytrading'; })[0];
+  if (__dtTab && __dtTab._h && __dtTab._h.click) __dtTab._h.click();
+  var __env = (__els['#dtEnv'] || {})._html || '';
+  var __pk = (__els['#dtPicks'] || {})._html || '';
+  var __gd = (__els['#dtGuide'] || {})._html || '';
+  var __db = DATA.daytrading || {};
+  var __denv = __db.env || {};
+  out.daytrading = {
+    has: !!__denv.label,
+    envLabel: __denv.label || '',
+    envKey: __denv.key || '',
+    envCard: __env.indexOf('class="dt-env lv') >= 0,
+    lamps: (__env.match(/class="dt-lights"/g) || []).length,
+    ev: (__env.match(/class="dt-ev /g) || []).length,
+    checks: (__env.match(/dt-env-checks/g) || []).length,
+    guideSize: __env.indexOf('권장 매매 비중') >= 0 && __env.indexOf('손절폭') >= 0,
+    rows: (__pk.match(/class="dt-row"/g) || []).length,
+    picks: (__db.picks || []).length,
+    filters: (__pk.match(/data-dt-filter="/g) || []).length,
+    badges: (__pk.match(/class="dt-badge /g) || []).length,
+    plans: (__pk.match(/class="dt-plan"/g) || []).length,
+    why: (__pk.match(/class="dt-why"/g) || []).length,
+    cautions: (__pk.match(/class="dt-care"/g) || []).length,
+    entryTargets: (__pk.match(/data-target="stock:/g) || []).length,
+    sessions: (__gd.match(/class="dt-session /g) || []).length,
+    sessionNames: ['장 초반 수급 폭발', '횡보장 휴식', '종가 수급']
+      .filter(function (n) { return __gd.indexOf(n) >= 0; }).length,
+    rules: (__gd.match(/<li><b>\d\. /g) || []).length,
+    rulesNames: ['거래대금', 'VWAP 위에서만', '시간대를 지켜라', '칼손절', '시장 역행 금지']
+      .filter(function (n) { return __gd.indexOf(n) >= 0; }).length,
+    bad: /\bundefined\b|\bNaN\b/.test(__env + __pk + __gd)
+  };
+  // 유형 필터: '돌파 모멘텀'을 누르면 그 유형만 남는지
+  var __fbtns = fresh('[data-dt-filter]', '#dtPicks');
+  out.daytrading.filterBtns = __fbtns.length;
+  var __bo = __fbtns.filter(function (b) { return b.getAttribute('data-dt-filter') === 'breakout'; })[0];
+  var __boWant = ((__db.types || []).filter(function (t) { return t.key === 'breakout'; })[0] || {}).count;
+  if (__bo && __bo._h && __bo._h.click) {
+    __bo._h.click();
+    var __pk2 = (__els['#dtPicks'] || {})._html || '';
+    out.daytrading.afterFilter = (__pk2.match(/class="dt-row"/g) || []).length;
+    out.daytrading.afterFilterBadges = (__pk2.match(/class="dt-badge t-breakout"/g) || []).length;
+    out.daytrading.afterFilterOn = (__pk2.match(/class="dt-filter on"/g) || []).length;
+    out.daytrading.filterWant = __boWant || 0;
+    // 후보 카드를 누르면 차트 탭으로
+    var __drow = fresh('[data-target]', '#dtPicks').filter(function (r) {
+      return String(r.getAttribute('data-target')).indexOf('stock:') === 0;
+    })[0];
+    out.daytrading.rowTarget = __drow ? __drow.getAttribute('data-target') : '';
+    if (__drow && __drow._h && __drow._h.click) __drow._h.click();
+    out.daytrading.chartOpened = !!(__els['#panel-chart'] && __els['#panel-chart'].hidden === false);
+    // 되돌리기: 전체 필터
+    var __ab2 = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'daytrading'; })[0];
+    if (__ab2 && __ab2._h && __ab2._h.click) __ab2._h.click();
+    var __all = fresh('[data-dt-filter]', '#dtPicks')[0];
+    if (__all && __all._h && __all._h.click) __all._h.click();
+    out.daytrading.backToAll = ((__els['#dtPicks'] || {})._html || '').match(/class="dt-row"/g) || [];
+    out.daytrading.backToAll = out.daytrading.backToAll.length;
+  }
+} catch (e) { out.errors.push('daytrading: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 주요 지수 투자의견 요약(지수 탭) ----
 out.indexOpinion = {};
@@ -2266,7 +2331,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         navScrollW: svg, navClientW: cv,
         docScrollW: document.documentElement.scrollWidth,
         clipped, wrapped,
-        label: tabs[10].innerText.trim()
+        label: tabs[tabs.length - 1].innerText.trim()
       };
     }
     """
@@ -2475,9 +2540,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 t = pg.evaluate(TAB_JS)
                 hd = pg.evaluate(HEADER_JS)
                 out += [
-                    (f"{w}px 메인 메뉴 11개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
-                     t["count"] == 11 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
-                    (f"{w}px 메인 메뉴 5열 × 3줄 그리드(마지막 ⚡ 한 줄)", t["rows"] == 3 and t["perRow"] == [5, 5, 1]),
+                    (f"{w}px 메인 메뉴 12개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
+                     t["count"] == 12 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
+                    (f"{w}px 메인 메뉴 5+5+2 그리드(마지막 줄 ⚡·🎯 두 개)", t["rows"] == 3 and t["perRow"] == [5, 5, 2]),
                     (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
                      t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
                     (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
@@ -2622,7 +2687,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
             pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
             t = pg.evaluate(TAB_JS)
-            out.append(("1280px 데스크톱 메뉴 11개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [11]))
+            out.append(("1280px 데스크톱 메뉴 12개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [12]))
             hm = pg.evaluate(HEAT_JS)
             out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
                         hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
@@ -2801,6 +2866,97 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 except Exception as _et:
                     out.append((f"{w}px ⑤ 점 위에 마우스 → 툴팁 ({_et})", False))
                 out.append((f"{w}px 추세전환감지 점검 중 JS 오류 없음", not _err2))
+
+                # (4-z-1) 🎯 오늘의 단타 — ① 신호등 ② 후보(필터·차트 이동) ③ 시간대 전략·5대 철칙
+                DT_JS = r"""() => {
+                  const panel = document.querySelector('#panel-daytrading');
+                  const env = panel.querySelector('.dt-env');
+                  const rows = [...panel.querySelectorAll('.dt-row')];
+                  const tab = document.querySelector('#tab-daytrading');
+                  const shortEl = tab ? tab.querySelector('.t-short') : null;
+                  const fullEl = tab ? tab.querySelector('.t-full') : null;
+                  const first = rows[0];
+                  const litOn = [...panel.querySelectorAll('.dt-lights i')]
+                    .filter(i => getComputedStyle(i).opacity === '1').length;
+                  return {
+                    tabLabel: tab ? tab.innerText.replace(/\s+/g, ' ').trim() : '',
+                    shortVisible: shortEl ? getComputedStyle(shortEl).display !== 'none' : null,
+                    fullVisible: fullEl ? getComputedStyle(fullEl).display !== 'none' : null,
+                    title: (panel.querySelector('h2') || {}).textContent || '',
+                    env: !!env,
+                    label: (panel.querySelector('.dt-lamp b') || {}).textContent || '',
+                    lights: panel.querySelectorAll('.dt-lights i').length,
+                    litOn: litOn,
+                    ev: panel.querySelectorAll('.dt-ev').length,
+                    checks: panel.querySelectorAll('.dt-env-checks li').length,
+                    size: (panel.querySelector('.dt-env-guide b') || {}).textContent || '',
+                    rows: rows.length,
+                    filters: [...panel.querySelectorAll('.dt-filter')].map(b => b.textContent.trim()),
+                    sessions: panel.querySelectorAll('.dt-session').length,
+                    rules: panel.querySelectorAll('.dt-rules li').length,
+                    times: [...panel.querySelectorAll('.dt-time')].map(t => t.textContent.trim()),
+                    badges: [...new Set([...panel.querySelectorAll('.dt-badge')].map(b => b.textContent))],
+                    scores: rows.map(r => (r.querySelector('.dt-score b') || {}).textContent || ''),
+                    firstPlan: first ? [...first.querySelectorAll('.dt-plan span')]
+                      .map(s => s.textContent.replace(/\s+/g, ' ').trim()) : [],
+                    firstWhy: first ? ((first.querySelector('.dt-why') || {}).textContent || '') : '',
+                    over: rows.filter(r => r.getBoundingClientRect().right > innerWidth + 0.5).length,
+                    docW: document.documentElement.scrollWidth, vw: innerWidth,
+                    bad: /undefined|NaN/.test(panel.innerText || '')
+                  };
+                }"""
+                pg2.click("#tab-daytrading")
+                pg2.wait_for_selector("#panel-daytrading .dt-row", timeout=30000)
+                pg2.wait_for_timeout(400)
+                dt = pg2.evaluate(DT_JS)
+                out += [
+                    (f"{w}px 🎯 탭 라벨 '{dt['tabLabel']}' (축약 {dt['shortVisible']} · 전체 {dt['fullVisible']})",
+                     "오늘의 단타" in (dt["tabLabel"] or "") and (dt["shortVisible"] or dt["fullVisible"])),
+                    (f"{w}px ① 난이도 신호등 '{dt['label']}' · 램프 {dt['lights']}칸(켜짐 {dt['litOn']}) · 근거 {dt['ev']}개",
+                     bool(dt["title"]) and "오늘의 단타" in dt["title"] and dt["env"]
+                     and bool(dt["label"]) and dt["lights"] == 3 and dt["litOn"] == 1 and dt["ev"] >= 3),
+                    (f"{w}px ① 권장 비중 '{dt['size'][:16]}' · 행동 지침 {dt['checks']}줄",
+                     len(dt["size"]) > 4 and dt["checks"] == 3),
+                    (f"{w}px ② 후보 {dt['rows']}개 · 필터 {dt['filters']} · 점수 상위 {dt['scores'][:3]}",
+                     dt["rows"] > 0 and len(dt["filters"]) == 4
+                     and all(float(x) > 0 for x in dt["scores"] if x)),
+                    (f"{w}px ② 유형 배지 {dt['badges']} · 기준선 {dt['firstPlan']}",
+                     len(dt["badges"]) >= 1 and len(dt["firstPlan"]) == 3
+                     and len(dt["firstWhy"]) > 15),
+                    (f"{w}px ② 후보 가로 넘침 없음(문서 {dt['docW']} ≤ {dt['vw']})",
+                     dt["over"] == 0 and dt["docW"] <= dt["vw"] + 1),
+                    (f"{w}px ③ 시간대 전략 {dt['sessions']}개 {dt['times']} · 5대 철칙 {dt['rules']}개",
+                     dt["sessions"] == 3 and dt["rules"] == 5
+                     and dt["times"] == ["09:00~09:40", "10:30~14:00", "14:30~15:20"]),
+                    (f"{w}px 오늘의 단타 undefined/NaN 없음", not dt["bad"]),
+                ]
+                # 유형 필터를 누르면 그 유형만 남는다
+                _all_rows = dt["rows"]
+                pg2.locator("#panel-daytrading .dt-filter").nth(1).click()
+                pg2.wait_for_timeout(300)
+                _fl = pg2.evaluate("""() => {
+                  const panel = document.querySelector('#panel-daytrading');
+                  const rows = [...panel.querySelectorAll('.dt-row')];
+                  return { rows: rows.length,
+                    on: panel.querySelectorAll('.dt-filter.on').length,
+                    onLabel: (panel.querySelector('.dt-filter.on') || {}).textContent || '',
+                    onlyType: rows.every(r => (r.querySelector('.dt-badge') || {}).textContent === '돌파 모멘텀') };
+                }""")
+                out.append((f"{w}px ② 필터 '{_fl['onLabel'].strip()}' → {_fl['rows']}건(전체 {_all_rows}) · 칩 1개 켜짐",
+                            _fl["rows"] > 0 and _fl["rows"] < _all_rows and _fl["on"] == 1 and _fl["onlyType"]))
+                pg2.locator("#panel-daytrading .dt-filter").first.click()
+                pg2.wait_for_timeout(250)
+                _back = pg2.evaluate("() => document.querySelectorAll('#panel-daytrading .dt-row').length")
+                out.append((f"{w}px ② '전체' 필터로 {_back}건 복귀", _back == _all_rows))
+                # 후보 카드를 누르면 차트·시그널 탭에서 그 종목 차트가 열린다
+                _pick = pg2.evaluate("() => (document.querySelector('#panel-daytrading .dt-row') || {}).getAttribute ? document.querySelector('#panel-daytrading .dt-row').getAttribute('data-target') : ''")
+                pg2.locator("#panel-daytrading .dt-row").first.click()
+                pg2.wait_for_timeout(600)
+                _dact = pg2.evaluate("() => (document.querySelector('.tab.is-active') || {}).getAttribute ? document.querySelector('.tab.is-active').getAttribute('data-tab') : ''")
+                _dhas = pg2.evaluate("() => !!document.querySelector('#panel-chart .chart-stack, #panel-chart #priceChart')")
+                out.append((f"{w}px ② 후보 클릭('{_pick}') → 차트 탭 이동(활성 '{_dact}')",
+                            _dact == "chart" and _dhas and str(_pick).startswith("stock:")))
+                out.append((f"{w}px 오늘의 단타 점검 중 JS 오류 없음", not _err2))
                 ctx2.close()
 
             # (4-z-2) ⑦ 보유종목을 등록하면 흐름표가 채워지는지(1920)
@@ -4414,6 +4570,33 @@ fetch = function(){ return {
          and len((_rv.get("pfAfter") or {}).get("states") or []) == (_rv.get("pfAfter") or {}).get("holdings")
          and not (_rv.get("pfAfter") or {}).get("bad")),
         ("추세전환감지 undefined/NaN 없음", not _rv.get("bad")),
+    ]
+
+    # ---- 🎯 오늘의 단타 ----
+    _dt = res.get("daytrading") or {}
+    checks += [
+        ("🎯 오늘의 단타 데이터(daytrading) 존재", bool(_dt.get("has"))),
+        (f"① 난이도 신호등 카드('{_dt.get('envLabel')}' · 신호 {_dt.get('lamps')}칸 · 근거 {_dt.get('ev')}개)",
+         bool(_dt.get("envCard")) and bool(_dt.get("envLabel")) and (_dt.get("lamps") or 0) == 1
+         and (_dt.get("ev") or 0) >= 3),
+        (f"① 권장 비중·손절폭·행동 지침 {_dt.get('checks')}줄",
+         bool(_dt.get("guideSize")) and (_dt.get("checks") or 0) == 1),
+        (f"② 후보 {_dt.get('rows')}개(데이터 {_dt.get('picks')}종목) · 유형 배지·기준선·사유",
+         _dt.get("rows") == _dt.get("picks") and (_dt.get("rows") or 0) > 0
+         and (_dt.get("badges") or 0) == (_dt.get("rows") or -1)
+         and (_dt.get("plans") or 0) == (_dt.get("rows") or -1)
+         and (_dt.get("why") or 0) == (_dt.get("rows") or -1)),
+        (f"② 필터 칩 {_dt.get('filters')}개(전체+유형3) · 카드마다 차트 이동 연결",
+         (_dt.get("filters") or 0) == 4 and (_dt.get("entryTargets") or 0) == (_dt.get("rows") or -1)),
+        (f"② 유형 필터 '돌파 모멘텀' → {_dt.get('afterFilter')}건(기대 {_dt.get('filterWant')}) · 배지 일치·칩 켜짐",
+         _dt.get("afterFilter") == _dt.get("filterWant") and _dt.get("afterFilterOn") == 1
+         and (_dt.get("afterFilterBadges") or 0) == (_dt.get("afterFilter") or -1)),
+        (f"② 필터 해제 → 전체 {_dt.get('backToAll')}건 복귀 · 후보 클릭 → 차트 탭('{_dt.get('rowTarget')}')",
+         _dt.get("backToAll") == _dt.get("picks") and bool(_dt.get("chartOpened"))),
+        (f"③ 시간대 전략 {_dt.get('sessions')}개({_dt.get('sessionNames')}) · 5대 철칙 {_dt.get('rules')}개({_dt.get('rulesNames')})",
+         (_dt.get("sessions") or 0) == 3 and _dt.get("sessionNames") == 3
+         and (_dt.get("rules") or 0) == 5 and _dt.get("rulesNames") == 5),
+        ("오늘의 단타 undefined/NaN 없음", not _dt.get("bad")),
     ]
 
     print("\n== 콘텐츠 확인 ==")

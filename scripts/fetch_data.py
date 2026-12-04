@@ -6447,6 +6447,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="업종별·테마별 등락률만 다시 받아 기존 market_data.json 에 덮어쓴다(빠른 갱신)")
     ap.add_argument("--only-reversal", action="store_true",
                     help="⚡ 추세 전환 감지 블록(trend_reversal)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
+    ap.add_argument("--only-daytrading", action="store_true",
+                    help="🎯 오늘의 단타 블록(daytrading)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
@@ -6480,6 +6482,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         _g = _blk["grade"]
         print(f"[fetch] ⚡ 추세 전환 {_blk.get('asof')} {_g['label']}({_g['score']}점) · "
               f"하락 전환 {_blk['radar']['warn_total']} / 상승 전환 {_blk['radar']['catch_total']} → {args.out}")
+        return 0
+
+    if args.only_daytrading:                    # 오늘의 단타 블록만 갱신(수집 없이 1초 이내)
+        prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 단타 블록만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        try:
+            import daytrading as _dt               # scripts/ 디렉터리(이 파일과 같은 위치)
+            _blk = _dt.build(stocks=prev_data.get("stocks"),
+                             reversal=prev_data.get("trend_reversal"),
+                             supply=prev_data.get("supply"), warn=warn)
+        except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
+            warn(f"오늘의 단타 생성 실패 — {_e}")
+            return 1
+        prev_data["daytrading"] = _blk
+        _c = prev_data.setdefault("meta", {}).setdefault("counts", {})
+        _c["daytrading_env"] = (_blk.get("env") or {}).get("label")
+        _c["daytrading_picks"] = len(_blk.get("picks") or [])
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        _env = _blk.get("env") or {}
+        print(f"[fetch] 🎯 오늘의 단타 {_blk.get('asof')} '{_env.get('label')}' "
+              f"(추세전환 {_env.get('trend_label')} {_env.get('trend_score')}점 · ADR {_env.get('adr')}) · "
+              f"후보 {len(_blk.get('picks') or [])}종목 → {args.out}")
         return 0
 
     if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)
@@ -6572,6 +6599,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception as e:                     # noqa: BLE001
         warn(f"추세 전환 감지 생성 실패 — {e}")
         reversal = prev.get("trend_reversal") or {}
+
+    # 🎯 오늘의 단타 — 거래대금·거래량 폭발·VWAP 자리·변동성으로 오늘 단타 후보 12종목과
+    #   시장 난이도(추세전환 등급·ADR 연동)를 한 블록으로. 실패해도 직전 값을 실어 화면이 비지 않게 한다.
+    try:
+        import daytrading as _dt
+        daytrading = _dt.build(stocks=stocks, reversal=reversal, supply=supply, warn=warn)
+        _env = daytrading.get("env") or {}
+        print(f"[fetch] 🎯 오늘의 단타 '{_env.get('label')}' — 후보 {len(daytrading.get('picks') or [])}종목"
+              f" (1위 {(daytrading.get('picks') or [{}])[0].get('name')})")
+    except Exception as e:                     # noqa: BLE001
+        warn(f"오늘의 단타 생성 실패 — {e}")
+        daytrading = prev.get("daytrading") or {}
 
     now_local = dt.datetime.now().astimezone()
     today = now_local.date().isoformat()
@@ -6729,6 +6768,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "paper_trading": paper,
         "macro_regime": macro,
         "trend_reversal": reversal,
+        "daytrading": daytrading,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
@@ -6741,6 +6781,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         data["meta"]["counts"]["trend_warn_stocks"] = (reversal.get("radar") or {}).get("warn_total")
         data["meta"]["counts"]["trend_catch_stocks"] = (reversal.get("radar") or {}).get("catch_total")
         data["meta"]["counts"]["trend_sector_mode"] = (reversal.get("sector_flow") or {}).get("mode")
+
+    # 🎯 오늘의 단타 요약도 meta.counts 에 남긴다(헤더·점검 스크립트가 읽는다).
+    if daytrading:
+        data["meta"]["counts"]["daytrading_env"] = (daytrading.get("env") or {}).get("label")
+        data["meta"]["counts"]["daytrading_picks"] = len(daytrading.get("picks") or [])
 
     # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
     for _s in (macro or {}).get("sources") or []:

@@ -411,7 +411,7 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper', 'reversal'];
+  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper', 'reversal', 'daytrading'];
 
   function histObj() { return (typeof history !== 'undefined') ? history : null; }
 
@@ -529,7 +529,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody', '#reversalBody', '#trAlert'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -594,6 +594,7 @@
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
     if (tab === 'reversal' && STATE.data) renderReversal();
+    if (tab === 'daytrading' && STATE.data) renderDayTrading();
     if (tab === 'company') { loadKrx(); renderCompany(); }
     fitCharts();
     centerActiveTab();
@@ -675,6 +676,7 @@
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
     if (STATE.tab === 'reversal') renderReversal();
+    if (STATE.tab === 'daytrading') renderDayTrading();
     if (STATE.tab === 'company') renderCompany();
   }
 
@@ -6680,6 +6682,160 @@
       });
     });
     bindTargetCards(box);
+  }
+
+  /* ================================================================
+     🎯 오늘의 단타 — ① 오늘 단타해도 되는 날? ② TOP 후보 ③ 시간대 전략·5대 철칙
+     · 데이터는 수집기가 만든 daytrading 블록(점수·기준선·유형)을 그대로 씁니다.
+     · 후보 카드를 누르면 차트·시그널 탭에서 그 종목 차트가 열립니다(data-target).
+     ================================================================ */
+  var DT_TONE = { go: 0, sel: 1, off: 2 };
+
+  function dtPrice(v) {
+    return (v === null || v === undefined) ? '—' : fmt(v, 0) + '원';
+  }
+
+  function dtEnvCard(blk) {
+    var e = blk.env || {};
+    var lv = DT_TONE[e.key] === undefined ? 1 : DT_TONE[e.key];
+    var lights = '<div class="dt-lights" aria-hidden="true"><i class="ok"></i><i class="warn"></i><i class="off"></i></div>';
+    var ev = (e.evidence || []).map(function (x) {
+      return '<span class="dt-ev ' + (x.tone || 'warn') + '"><em>' + escHtml(x.k) + '</em><b>' +
+        escHtml(x.v) + '</b></span>';
+    }).join('');
+    var checks = (e.checks || []).map(function (t) {
+      return '<li>' + escHtml(t) + '</li>';
+    }).join('');
+    return '<article class="dt-env lv' + lv + '">' +
+      '<div class="dt-env-top">' +
+        lights +
+        '<div class="dt-lamp"><em>오늘 단타해도 되는 날?</em><b>' + escHtml(e.label || '—') + '</b></div>' +
+        '<div class="dt-env-guide">' +
+          '<span><em>권장 매매 비중</em><b>' + escHtml(e.size || '—') + '</b></span>' +
+          '<span><em>손절폭</em><b>' + escHtml(e.stop || '—') + '</b></span>' +
+        '</div>' +
+      '</div>' +
+      '<p class="dt-env-comment">' + escHtml(e.comment || '') + '</p>' +
+      (checks ? '<ul class="dt-env-checks">' + checks + '</ul>' : '') +
+      (ev ? '<div class="dt-env-ev">' + ev + '</div>' : '') +
+      '<p class="dt-env-foot">기준 ' + fmtBizDate(blk.asof) + ' · ' +
+        escHtml(blk.basis || '') + '</p>' +
+    '</article>';
+  }
+
+  function dtPickRow(p) {
+    var parts = p.parts || {};
+    var tip = '점수 근거 — 유동성 ' + (parts.liquidity || 0) + ' · 거래량 ' + (parts.volume || 0) +
+      ' · 자리 ' + (parts.place || 0) + ' · 리스크 ' + (parts.risk || 0) + '/100';
+    var badge = p.is_etf ? '<span class="dt-etf">ETF</span>' : '';
+    return '<div class="dt-row" data-target="stock:' + escHtml(p.code) + '" role="button" tabindex="0" ' +
+        'aria-label="' + escHtml(p.name) + ' 차트 열기" title="' + escHtml(tip) + '">' +
+      '<div class="dt-rank">' + (p.rank || '') + '</div>' +
+      '<div class="dt-main">' +
+        '<div class="dt-name">' +
+          '<b>' + escHtml(p.name) + '</b>' +
+          '<small>' + escHtml(p.code || '') + '</small>' + badge +
+          '<span class="dt-badge t-' + escHtml(p.type_key) + '">' + escHtml(p.type) + '</span>' +
+        '</div>' +
+        '<div class="dt-nums">' +
+          '<span class="px">' + dtPrice(p.price) + '</span>' +
+          '<span class="' + cls(p.change_pct) + '">' + pct(p.change_pct, 2) + '</span>' +
+          '<span>거래대금 <b>' + fmt(p.value_eok, 0) + '억</b></span>' +
+          '<span>거래량 <b>' + fmt(p.volume_ratio, 2) + '배</b></span>' +
+        '</div>' +
+        '<div class="dt-plan">' +
+          '<span class="entry"><em>진입 참고</em><b>' + dtPrice(p.entry) + '</b></span>' +
+          '<span class="stop"><em>손절</em><b>' + dtPrice(p.stop) + '</b></span>' +
+          '<span class="target"><em>목표</em><b>' + dtPrice(p.target_low) +
+            (p.target_high && p.target_high !== p.target_low ? '~' + fmt(p.target_high, 0) + '원' : '') + '</b></span>' +
+        '</div>' +
+        '<p class="dt-why">' + escHtml(p.reason || '') + '</p>' +
+        (p.caution ? '<p class="dt-care">⚠ ' + escHtml(p.caution) + '</p>' : '') +
+      '</div>' +
+      '<div class="dt-score"><b>' + fmt(p.score, 1) + '</b><small>점</small></div>' +
+    '</div>';
+  }
+
+  function dtPicksCard(blk) {
+    var picks = blk.picks || [];
+    var types = blk.types || [];
+    var cur = STATE.dtFilter || 'all';
+    var chips = types.map(function (t) {
+      return '<button type="button" class="dt-filter' + (t.key === cur ? ' on' : '') +
+        '" data-dt-filter="' + escHtml(t.key) + '" aria-pressed="' + (t.key === cur ? 'true' : 'false') + '">' +
+        escHtml(t.label) + ' <b>' + (t.count || 0) + '</b></button>';
+    }).join('');
+    var rows = picks.filter(function (p) { return cur === 'all' || p.type_key === cur; });
+    var list = rows.length
+      ? rows.map(dtPickRow).join('')
+      : '<p class="dt-empty">이 유형에 맞는 후보가 오늘은 없습니다. 다른 유형을 눌러 보세요.</p>';
+    return '<article class="card dt-card">' +
+      '<div class="dt-card-head"><h3>② 오늘의 단타 TOP 후보</h3>' +
+        '<small>점수 높은 순 · 카드를 누르면 차트가 열립니다' +
+        (blk.universe && blk.universe.kr_total
+          ? ' · 국내 ' + blk.universe.kr_total + '종목에서 ' + (blk.universe.candidates || 0) + '종목 통과'
+          : '') + '</small></div>' +
+      '<div class="dt-filters">' + chips + '</div>' +
+      '<div class="dt-list">' + list + '</div>' +
+      '<p class="dt-foot">' + (blk.score_rule ? '<b>점수 기준</b> — ' + escHtml(blk.score_rule.note || '') : '') + '</p>' +
+      (blk.type_note ? foldNote('공략 유형 3가지 설명',
+        ['breakout', 'vwap', 'rebound'].map(function (k) {
+          var lbl = null;
+          (blk.types || []).forEach(function (t) { if (t.key === k) lbl = t.label; });
+          return '<p><b>' + escHtml(lbl || k) + '</b> — ' + escHtml((blk.type_note || {})[k] || '') + '</p>';
+        }).join('') +
+        '<p>목표 구간은 현재가(눌림목은 VWAP) 기준 +3~5%, 손절은 -2% 또는 VWAP 이탈로 잡았습니다. ' +
+        '가격은 참고값이고 호가단위·체결 가능성은 진입 전에 꼭 다시 확인하세요.</p>') : '') +
+    '</article>';
+  }
+
+  function dtGuideCard(blk) {
+    var sessions = (blk.sessions || []).map(function (s) {
+      return '<div class="dt-session ' + escHtml(s.tone || 'rest') + '">' +
+        '<span class="dt-time">' + escHtml(s.time) + '</span>' +
+        '<b>' + escHtml(s.title) + '</b>' +
+        '<p class="act">' + escHtml(s.act) + '</p>' +
+        (s.watch ? '<p class="watch">👀 ' + escHtml(s.watch) + '</p>' : '') +
+        (s.care ? '<p class="care">⚠ ' + escHtml(s.care) + '</p>' : '') +
+      '</div>';
+    }).join('');
+    var rules = (blk.rules || []).map(function (r) {
+      return '<li><b>' + escHtml(r.n) + '. ' + escHtml(r.title) + '</b><p>' + escHtml(r.desc) + '</p></li>';
+    }).join('');
+    return '<article class="card dt-card">' +
+      '<div class="dt-card-head"><h3>③ 장 시간대별 단타 전략 &amp; 5대 철칙</h3>' +
+        '<small>시간대를 지키는 것만으로 손실의 절반을 줄입니다</small></div>' +
+      '<div class="dt-sessions">' + sessions + '</div>' +
+      '<h4 class="dt-rules-head">🔒 지켜야 할 5대 철칙</h4>' +
+      '<ol class="dt-rules">' + rules + '</ol>' +
+      (blk.note ? '<p class="dt-foot">' + escHtml(blk.note) + '</p>' : '') +
+    '</article>';
+  }
+
+  function renderDayTrading() {
+    var envBox = $('#dtEnv'), pickBox = $('#dtPicks'), guideBox = $('#dtGuide');
+    if (!envBox || !pickBox || !guideBox) return;
+    var blk = (STATE.data || {}).daytrading;
+    if (!blk || !blk.env) {
+      var msg = STATE.data
+        ? '<div class="tr-empty">오늘의 단타 데이터가 아직 없습니다. 다음 자동 갱신 때 채워집니다 — ' +
+          '지금 바로 보려면 ⟳ 새로고침을 눌러 주세요.</div>'
+        : '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
+      envBox.innerHTML = msg;
+      pickBox.innerHTML = '';
+      guideBox.innerHTML = '';
+      return;
+    }
+    envBox.innerHTML = dtEnvCard(blk);
+    pickBox.innerHTML = dtPicksCard(blk);
+    guideBox.innerHTML = dtGuideCard(blk);
+    $$('[data-dt-filter]', pickBox).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.dtFilter = b.getAttribute('data-dt-filter');
+        renderDayTrading();
+      });
+    });
+    bindTargetCards(pickBox);
   }
 
   /* ---------------------------------------------------------------- 차트 탭 */

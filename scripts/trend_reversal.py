@@ -1,0 +1,985 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+⚡ 추세 전환 감지 — 장중·단기 추세 전환 신호 블록(trend_reversal) 생성기
+========================================================================
+
+`data/market_data.json` 최상위 `trend_reversal` 블록을 만든다. 네 가지 기준을 한 번에 본다.
+
+  ① 해외 선행 신호   : S&P500 선물(ES=F)·나스닥100 선물(NQ=F)·VIX(^VIX)·원/달러 환율
+  ② 수급 변곡        : 외국인 현물 매수→매도 전환, 선물 방향, 프로그램(차익/비차익) 압력
+  ③ 시장 내부 체력   : 국내 유니버스 상승/하락 종목 수, ADR(등락비율), 지수 대비 괴리
+  ④ 차트 전환 레이더 : 일봉 250개에서 최근 1~3봉에 발생한 추세 전환(슈퍼트렌드·VWAP20·
+                       MACD·MFI 다이버전스·RSI 과매도 탈출/과열 이탈 등)
+
+이 네 신호를 0(안정)·1(주의)·2(경고)로 등급화하고 가중 합산해 종합 등급(안정/주의/경고)과
+핵심 근거 3줄을 만든다.
+
+원칙
+----
+* 값은 수집한 실제 시세에서만 계산한다. 수집에 실패한 항목은 available=false 로 두고 등급 계산에서 뺀다.
+* 초 단위 실시간 호가가 아니라 ①은 야후 최신 체결가, ②③은 최신 확정 거래일, ④는 일봉(장중이면 장중 봉 포함) 기준이다.
+* 서드파티 패키지 없이 표준 라이브러리만 쓴다.
+
+사용법
+------
+    python3 scripts/trend_reversal.py                 # data/market_data.json 의 trend_reversal 만 다시 만든다
+    python3 scripts/trend_reversal.py --check         # 계산 점검(지표 일치율·검출 종목 수)만 출력
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import random
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+KST = dt.timezone(dt.timedelta(hours=9))
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122 Safari/537.36"
+
+# ① 해외 선행 지표: (키, 표시이름, 야후 심볼, 단위, 소수자릿수)
+OVERSEAS: Sequence[Dict[str, Any]] = (
+    {"key": "ES_F", "name": "S&P500 선물", "symbol": "ES=F", "unit": "pt", "digits": 2, "kind": "equity"},
+    {"key": "NQ_F", "name": "나스닥100 선물", "symbol": "NQ=F", "unit": "pt", "digits": 2, "kind": "equity"},
+    {"key": "VIX", "name": "VIX(변동성)", "symbol": "^VIX", "unit": "pt", "digits": 2, "kind": "vol"},
+)
+
+# ④ 차트 레이더 검출 창(봉 수) — '최근 1~3봉'
+WINDOW_BARS = 3
+RADAR_SHOW = 12          # 그룹별 화면 노출 상한
+
+LEVEL_LABEL = {0: "안정", 1: "주의", 2: "경고"}
+
+
+# --------------------------------------------------------------------------------------
+# 수집
+# --------------------------------------------------------------------------------------
+
+def _http_json(url: str, retries: int = 2, timeout: int = 20) -> Optional[Any]:
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError,
+                json.JSONDecodeError) as e:  # noqa: PERF203
+            last = e
+            if isinstance(e, urllib.error.HTTPError) and e.code not in (429, 500, 502, 503, 504):
+                break
+        time.sleep(0.7 * (attempt + 1) + random.random() * 0.3)
+    return None
+
+
+def _yahoo_daily(symbol: str, rng: str = "1mo") -> Optional[Dict[str, Any]]:
+    """일봉 최근 흐름 + 최신 체결가. 실패 시 None."""
+    url = ("https://query1.finance.yahoo.com/v8/finance/chart/"
+           f"{urllib.parse.quote(symbol)}?range={rng}&interval=1d&includePrePost=false")
+    data = _http_json(url)
+    if not data:
+        return None
+    res = ((data.get("chart") or {}).get("result") or [])
+    if not res:
+        return None
+    r = res[0]
+    meta = r.get("meta") or {}
+    ts = r.get("timestamp") or []
+    q = ((r.get("indicators") or {}).get("quote") or [{}])[0]
+    closes = q.get("close") or []
+    highs = q.get("high") or []
+    lows = q.get("low") or []
+    rows: List[Dict[str, Any]] = []
+    for i, t in enumerate(ts):
+        c = closes[i] if i < len(closes) else None
+        if c is None:
+            continue
+        rows.append({"t": int(t), "c": float(c),
+                     "h": float(highs[i]) if i < len(highs) and highs[i] else float(c),
+                     "l": float(lows[i]) if i < len(lows) and lows[i] else float(c)})
+    if not rows:
+        return None
+    rows.sort(key=lambda x: x["t"])
+    price = meta.get("regularMarketPrice")
+    last = rows[-1]
+    if price and abs(float(price) - last["c"]) > 1e-9:
+        # 최신 체결가가 마지막 봉보다 더 최근이면 그 값을 '현재가'로 쓰고, 전일 종가는 직전 봉 종가로 둔다.
+        prev = last["c"]
+        cur = float(price)
+        bars = [x["c"] for x in rows]
+        cur_t = int(meta.get("regularMarketTime") or last["t"])
+        bar_day = dt.datetime.fromtimestamp(last["t"], KST).date()
+        cur_day = dt.datetime.fromtimestamp(cur_t, KST).date()
+        if cur_day == bar_day:
+            bars = bars[:-1] + [cur]
+        else:
+            bars = bars + [cur]
+        last_t = cur_t
+    else:
+        cur = last["c"]
+        prev = rows[-2]["c"] if len(rows) > 1 else None
+        bars = [x["c"] for x in rows]
+        last_t = last["t"]
+    asof_t = int(meta.get("regularMarketTime") or last_t)
+    return {
+        "price": cur, "prev": prev, "bars": bars[-12:], "asof": asof_t,
+        "name": meta.get("shortName") or symbol,
+    }
+
+
+def collect_overseas(warn=None) -> Dict[str, Any]:
+    items: List[Dict[str, Any]] = []
+    for spec in OVERSEAS:
+        got = _yahoo_daily(spec["symbol"])
+        it = {k: spec[k] for k in ("key", "name", "symbol", "unit", "digits", "kind")}
+        if not got:
+            it.update({"available": False, "value": None, "change": None, "change_pct": None,
+                       "spark": [], "asof": None,
+                       "note": "야후 파생 시세 수집 실패 — 이번 갱신에서는 이 신호를 등급에서 제외했습니다."})
+            if warn:
+                warn(f"추세 전환: {spec['name']} 시세를 받지 못했습니다")
+            items.append(it)
+            continue
+        bars = got["bars"]
+        prev = got["prev"] if got["prev"] is not None else (bars[-2] if len(bars) > 1 else None)
+        chg = (got["price"] - prev) if prev else None
+        chg_pct = (chg / prev * 100.0) if (prev and chg is not None) else None
+        it.update({
+            "available": True,
+            "value": round(got["price"], 2),
+            "change": round(chg, 2) if chg is not None else None,
+            "change_pct": round(chg_pct, 2) if chg_pct is not None else None,
+            "prev": round(prev, 2) if prev else None,
+            "spark": [round(x, 2) for x in bars],
+            "asof": dt.datetime.fromtimestamp(got["asof"], KST).isoformat(timespec="minutes"),
+            "chg5_pct": (round(((got["price"] / bars[-6]) - 1) * 100.0, 2)
+                         if len(bars) >= 6 and bars[-6] else None),
+            "note": "",
+        })
+        items.append(it)
+    return {"items": items}
+
+
+# --------------------------------------------------------------------------------------
+# 지표 계산 (일봉 종가·고가·저가·거래량)
+# --------------------------------------------------------------------------------------
+
+def _ema(values: Sequence[float], n: int) -> List[Optional[float]]:
+    k = 2.0 / (n + 1)
+    out: List[Optional[float]] = []
+    prev: Optional[float] = None
+    for v in values:
+        if v is None:
+            out.append(prev)
+            continue
+        prev = float(v) if prev is None else float(v) * k + prev * (1 - k)
+        out.append(prev)
+    return out
+
+
+def _rsi(closes: Sequence[float], n: int = 14) -> List[Optional[float]]:
+    out: List[Optional[float]] = [None] * len(closes)
+    ag = al = 0.0
+    for i in range(1, len(closes)):
+        ch = closes[i] - closes[i - 1]
+        g, l = max(ch, 0.0), max(-ch, 0.0)
+        if i <= n:
+            ag += g
+            al += l
+            if i == n:
+                ag, al = ag / n, al / n
+                out[i] = 100.0 if al == 0 else 100.0 - 100.0 / (1 + ag / al)
+            continue
+        ag = (ag * (n - 1) + g) / n
+        al = (al * (n - 1) + l) / n
+        out[i] = 100.0 if al == 0 else 100.0 - 100.0 / (1 + ag / al)
+    return out
+
+
+def _mfi(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+         vols: Sequence[float], n: int = 14) -> List[Optional[float]]:
+    out: List[Optional[float]] = [None] * len(closes)
+    pos: List[float] = []
+    neg: List[float] = []
+    for i in range(1, len(closes)):
+        tp = (highs[i] + lows[i] + closes[i]) / 3.0
+        tp_prev = (highs[i - 1] + lows[i - 1] + closes[i - 1]) / 3.0
+        flow = tp * (vols[i] or 0.0)
+        pos.append(flow if tp > tp_prev else 0.0)
+        neg.append(flow if tp < tp_prev else 0.0)
+        if i >= n:
+            p = sum(pos[-n:])
+            q = sum(neg[-n:])
+            out[i] = 100.0 if q == 0 else 100.0 - 100.0 / (1 + p / q)
+    return out
+
+
+def _macd(closes: Sequence[float]) -> Tuple[List[Optional[float]], List[Optional[float]], List[Optional[float]]]:
+    e12 = _ema(closes, 12)
+    e26 = _ema(closes, 26)
+    line = [(a - b) if (a is not None and b is not None) else None for a, b in zip(e12, e26)]
+    sig = _ema([x if x is not None else 0.0 for x in line], 9)
+    hist = [(a - b) if (a is not None and b is not None) else None for a, b in zip(line, sig)]
+    return line, sig, hist
+
+
+def _atr(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+         n: int = 10) -> List[Optional[float]]:
+    trs: List[float] = []
+    for i in range(1, len(closes)):
+        trs.append(max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])))
+    out: List[Optional[float]] = [None] * len(closes)
+    if len(trs) < n:
+        return out
+    first = sum(trs[:n]) / n
+    out[n] = first
+    prev = first
+    for i in range(n + 1, len(closes)):
+        prev = (prev * (n - 1) + trs[i - 1]) / n
+        out[i] = prev
+    return out
+
+
+def _supertrend(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+                n: int = 10, mult: float = 3.0) -> Tuple[List[Optional[int]], List[Optional[float]]]:
+    """표준 슈퍼트렌드(ATR n·배수 mult). 방향 1=상승, -1=하락, 선값=스톱선."""
+    atr = _atr(highs, lows, closes, n)
+    direction: List[Optional[int]] = [None] * len(closes)
+    line: List[Optional[float]] = [None] * len(closes)
+    f_up: Optional[float] = None
+    f_dn: Optional[float] = None
+    d: Optional[int] = None
+    for i in range(len(closes)):
+        a = atr[i]
+        if a is None:
+            continue
+        hl2 = (highs[i] + lows[i]) / 2.0
+        up = hl2 + mult * a
+        dn = hl2 - mult * a
+        if f_up is None or f_dn is None or d is None:
+            f_up, f_dn, d = up, dn, (1 if closes[i] >= hl2 else -1)
+        else:
+            f_up = up if (up < f_up or closes[i - 1] > f_up) else f_up
+            f_dn = dn if (dn > f_dn or closes[i - 1] < f_dn) else f_dn
+            if closes[i] > f_up:
+                d = 1
+            elif closes[i] < f_dn:
+                d = -1
+        direction[i] = d
+        line[i] = f_dn if d == 1 else f_up
+    return direction, line
+
+
+def _vwap20(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float],
+            vols: Sequence[float], n: int = 20) -> List[Optional[float]]:
+    """20봉 롤링 VWAP(거래량 가중 평균가) — 각 봉까지 최근 n봉의 누적 기준."""
+    out: List[Optional[float]] = [None] * len(closes)
+    for i in range(len(closes)):
+        lo = max(0, i - n + 1)
+        pv = 0.0
+        vv = 0.0
+        for j in range(lo, i + 1):
+            tp = (highs[j] + lows[j] + closes[j]) / 3.0
+            v = vols[j] or 0.0
+            pv += tp * v
+            vv += v
+        if vv > 0:
+            out[i] = pv / vv
+        elif i + 1 >= n:
+            # 거래량이 모두 0(휴장·데이터 결측)이면 단순 평균으로 대체
+            out[i] = sum((highs[j] + lows[j] + closes[j]) / 3.0 for j in range(lo, i + 1)) / (i + 1 - lo)
+    return out
+
+
+def _cross(fast: Sequence[Optional[float]], slow: Sequence[Optional[float]],
+           win: int = WINDOW_BARS) -> List[Tuple[int, int]]:
+    """최근 win봉 안의 교차 (봉 인덱스, 방향 1=상향/-1=하향)."""
+    ev: List[Tuple[int, int]] = []
+    for i in range(max(1, len(fast) - win), len(fast)):
+        a0, b0, a1, b1 = fast[i - 1], slow[i - 1], fast[i], slow[i]
+        if None in (a0, b0, a1, b1):
+            continue
+        if a0 <= b0 and a1 > b1:
+            ev.append((i, 1))
+        elif a0 >= b0 and a1 < b1:
+            ev.append((i, -1))
+    return ev
+
+
+# --------------------------------------------------------------------------------------
+# ④ 차트 전환 레이더
+# --------------------------------------------------------------------------------------
+
+def _stock_signals(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    c = s.get("candles") or {}
+    closes = c.get("close") or []
+    highs = c.get("high") or []
+    lows = c.get("low") or []
+    vols = c.get("volume") or []
+    times = c.get("time") or []
+    if len(closes) < 60 or len(highs) != len(closes) or len(vols) != len(closes):
+        return None
+    closes = [float(x) for x in closes]
+    highs = [float(x) for x in highs]
+    lows = [float(x) for x in lows]
+    vols = [float(x or 0) for x in vols]
+
+    def day(i: int) -> Optional[str]:
+        try:
+            return dt.datetime.fromtimestamp(int(times[i]), KST).date().isoformat()
+        except (IndexError, ValueError, TypeError):
+            return None
+
+    bear: List[Tuple[int, str, Optional[str]]] = []      # (가중치, 근거, 날짜)
+    bull: List[Tuple[int, str, Optional[str]]] = []
+
+    # 슈퍼트렌드(ATR10·3.0) 방향 전환
+    st_dir, st_line = _supertrend(highs, lows, closes, 10, 3.0)
+    for i in range(max(1, len(closes) - WINDOW_BARS), len(closes)):
+        a, b = st_dir[i - 1], st_dir[i]
+        if a is None or b is None or a == b:
+            continue
+        if b == -1 and a == 1:
+            bear.append((3, "슈퍼트렌드 매수→매도 전환", day(i)))
+        elif b == 1 and a == -1:
+            bull.append((3, "슈퍼트렌드 매도→매수 전환", day(i)))
+
+    # VWAP20 이탈/회복
+    vw = _vwap20(highs, lows, closes, vols, 20)
+    for i, dirn in _cross(closes, vw, WINDOW_BARS):
+        if dirn < 0:
+            bear.append((2, "VWAP20(거래량 가중 평균가) 하향 이탈", day(i)))
+        else:
+            bull.append((2, "VWAP20 상향 회복", day(i)))
+
+    # MACD 골든/데드크로스
+    m_line, m_sig, _hist = _macd(closes)
+    for i, dirn in _cross(m_line, m_sig, WINDOW_BARS):
+        if dirn < 0:
+            bear.append((2, "MACD 데드크로스", day(i)))
+        else:
+            bull.append((2, "MACD 골든크로스", day(i)))
+
+    # RSI 과매도 탈출 / 과열 이탈
+    rsi = _rsi(closes, 14)
+    for i in range(max(1, len(closes) - WINDOW_BARS), len(closes)):
+        a, b = rsi[i - 1], rsi[i]
+        if a is None or b is None:
+            continue
+        if a <= 30 < b:
+            bull.append((2, f"RSI 과매도 탈출({a:.1f}→{b:.1f})", day(i)))
+        elif a >= 70 > b:
+            bear.append((1, f"RSI 과열 이탈({a:.1f}→{b:.1f})", day(i)))
+
+    # MFI 다이버전스 · 과매도 탈출
+    mfi = _mfi(highs, lows, closes, vols, 14)
+    tail = [x for x in mfi[-6:] if x is not None]
+    prev_tail = [x for x in mfi[-16:-6] if x is not None]
+    if tail and prev_tail:
+        p_now = max(closes[-6:])
+        p_prev = max(closes[-16:-6])
+        m_now = max(tail)
+        m_prev = max(prev_tail)
+        if p_now > p_prev and m_now < m_prev - 2.0:
+            bear.append((2, "MFI 약세 다이버전스(가격 고점↑·자금 흐름↓)", day(len(closes) - 1)))
+        if p_now < p_prev and m_now > m_prev + 2.0:
+            bull.append((2, "MFI 강세 다이버전스(가격 저점↓·자금 흐름↑)", day(len(closes) - 1)))
+    for i in range(max(1, len(closes) - WINDOW_BARS), len(closes)):
+        a, b = mfi[i - 1], mfi[i]
+        if a is None or b is None:
+            continue
+        if a <= 20 < b:
+            bull.append((2, f"MFI 과매도 탈출({a:.1f}→{b:.1f})", day(i)))
+
+    # 당일 급락 + 거래량 동반(차트 전환 경고 보조)
+    chg = s.get("change_pct")
+    vr = s.get("volume_ratio")
+    if isinstance(chg, (int, float)) and chg <= -7.0 and isinstance(vr, (int, float)) and vr >= 1.5:
+        bear.append((2, f"당일 급락 {chg:.1f}% · 거래량 20일 평균의 {vr:.1f}배", day(len(closes) - 1)))
+
+    bw = sum(w for w, _t, _d in bear)
+    uw = sum(w for w, _t, _d in bull)
+    if not bear and not bull:
+        return None
+    return {"bear": bear, "bull": bull, "bw": bw, "uw": uw}
+
+
+def _uniq(seq: Sequence[str]) -> List[str]:
+    out: List[str] = []
+    for x in seq:
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def build_radar(stocks: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    warn: List[Dict[str, Any]] = []
+    catch: List[Dict[str, Any]] = []
+    scanned = 0
+    for s in stocks:
+        sig = _stock_signals(s)
+        if not sig:
+            continue
+        scanned += 1
+        net = sig["bw"] - sig["uw"]        # + = 하락 전환 신호 우위, - = 상승 전환 우위
+        if net == 0:
+            continue
+        chg = s.get("change_pct")
+        # 오늘 -7% 넘게 빠진 종목은 어제까지의 '상승 전환' 신호가 이미 무효화된 것으로 본다.
+        if net < 0 and isinstance(chg, (int, float)) and chg <= -7.0:
+            continue
+        row = {
+            "code": s.get("code"), "name": s.get("name"), "market": s.get("market"),
+            "asset_type": s.get("asset_type") or "STOCK",
+            "change_pct": s.get("change_pct"), "close": s.get("close"),
+            "score": ((s.get("chart10_opt") or {}).get("score") if s.get("chart10_opt")
+                      else (s.get("chart10") or {}).get("score")),
+            "reasons": [], "date": None, "net": net,
+        }
+        if net > 0:
+            row["reasons"] = _uniq([t for _w, t, _d in sorted(sig["bear"], key=lambda x: -x[0])])[:3]
+            row["date"] = next((d for _w, _t, d in sig["bear"] if d), None)
+            warn.append(row)
+        else:
+            row["reasons"] = _uniq([t for _w, t, _d in sorted(sig["bull"], key=lambda x: -x[0])])[:3]
+            row["date"] = next((d for _w, _t, d in sig["bull"] if d), None)
+            catch.append(row)
+
+    def order(r: Dict[str, Any]) -> Tuple[int, str]:
+        return (-abs(r["net"]), str(r.get("date") or ""))
+    warn.sort(key=order)
+    catch.sort(key=order)
+    return {
+        "scanned": scanned,
+        "window": WINDOW_BARS,
+        "warn_count": len(warn), "catch_count": len(catch),
+        "warn": warn[:RADAR_SHOW], "catch": catch[:RADAR_SHOW],
+        "warn_total": len(warn), "catch_total": len(catch),
+    }
+
+
+# --------------------------------------------------------------------------------------
+# ① 해외 선행 신호 등급
+# --------------------------------------------------------------------------------------
+
+def _grade_overseas(items: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    by = {i["key"]: i for i in items}
+    levels: Dict[str, int] = {}
+    notes: Dict[str, str] = {}
+
+    es = by.get("ES_F") or {}
+    if es.get("available") and es.get("change_pct") is not None:
+        p = es["change_pct"]
+        lv = 2 if p <= -1.0 else (1 if p <= -0.4 else 0)
+        if p >= 0.5:
+            lv = 0
+        levels["ES_F"] = lv
+        notes["ES_F"] = ("미국 대형주 선물이 1% 넘게 밀려 개장 전 위험 회피" if lv == 2
+                         else "선물이 소폭 약세" if lv == 1
+                         else "선물은 보합·강세로 국내 하락을 이끌지 않음")
+
+    nq = by.get("NQ_F") or {}
+    if nq.get("available") and nq.get("change_pct") is not None:
+        p = nq["change_pct"]
+        lv = 2 if p <= -1.5 else (1 if p <= -0.8 else 0)
+        if p >= 0.5:
+            lv = 0
+        levels["NQ_F"] = lv
+        notes["NQ_F"] = ("기술주 선물 낙폭이 커 성장주·반도체에 직접 부담" if lv == 2
+                         else "기술주 선물 완만한 약세" if lv == 1
+                         else "기술주 선물은 안정적")
+
+    vx = by.get("VIX") or {}
+    if vx.get("available") and vx.get("value") is not None:
+        v = vx["value"]
+        p = vx.get("change_pct") or 0.0
+        lv = 2 if v >= 28 else (1 if v >= 22 else 0)
+        if p >= 15 and lv < 2:
+            lv = max(lv, 1)
+        levels["VIX"] = lv
+        notes["VIX"] = ("공포 구간(28 이상)" if lv == 2 else
+                        "변동성 경계 구간(22 이상)" if lv == 1 else
+                        "변동성이 낮아 아직 패닉은 아님")
+
+    return {"levels": levels, "notes": notes}
+
+
+def _grade_fx(fx_item: Optional[Dict[str, Any]]) -> Tuple[int, str]:
+    if not fx_item or fx_item.get("change_pct") is None:
+        return 0, "원/달러 환율 변동을 확인하지 못했습니다"
+    p = fx_item["change_pct"]
+    if p >= 1.0:
+        return 2, f"원/달러 {p:+.2f}% 급등 — 외국인 자금 이탈 압력"
+    if p >= 0.4:
+        return 1, f"원/달러 {p:+.2f}% 상승 — 위험 회피 초기 신호"
+    if p <= -0.4:
+        return 0, f"원/달러 {p:+.2f}% 하락 — 원화 강세로 외국인 매수에 우호적"
+    return 0, f"원/달러 {p:+.2f}% 보합"
+
+
+# --------------------------------------------------------------------------------------
+# ② 수급 변곡
+# --------------------------------------------------------------------------------------
+
+def _eok(v: Optional[float]) -> str:
+    """억원 단위 값을 '1조 183억'처럼 읽기 쉽게."""
+    if v is None:
+        return "—"
+    s = "-" if v < 0 else "+"
+    a = abs(v)
+    if a >= 10000:
+        jo = int(a // 10000)
+        rest = a - jo * 10000
+        return f"{s}{jo}조" + (f" {rest:,.0f}억" if rest >= 1 else "")
+    return f"{s}{a:,.0f}억"
+
+
+def _contract(v: Optional[float]) -> str:
+    return "—" if v is None else f"{v:+,.0f}계약"
+
+
+def _mean(vals: Sequence[Optional[float]]) -> Optional[float]:
+    v = [x for x in vals if isinstance(x, (int, float))]
+    return sum(v) / len(v) if v else None
+
+
+def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
+    spot = supply.get("spot") or {}
+    fut = supply.get("futures") or {}
+    prog = supply.get("program") or {}
+    hist = supply.get("history") or []
+    today = supply.get("bizdate")
+    ks = spot.get("KOSPI") or {}
+    fk = ((fut.get("flow") or {})) or {}
+    pk = prog.get("KOSPI") or {}
+    pq = prog.get("KOSDAQ") or {}
+
+    # 직전 5거래일(오늘 제외) 평균 — history 마지막 행이 오늘이면 빼고 센다
+    prev_rows = [h for h in hist if str(h.get("date")) != str(today)]
+    prev5 = prev_rows[-5:]
+    f_spot_avg5 = _mean([(h.get("kospi") or {}).get("foreign") for h in prev5])
+    f_fut_avg5 = _mean([(h.get("futures") or {}).get("foreign") for h in prev5])
+    prog_avg5 = _mean([(((h.get("program_kospi") or {}).get("total") or 0) +
+                        ((h.get("program_kosdaq") or {}).get("total") or 0)) for h in prev5])
+    prev_f_spot = ((prev_rows[-1].get("kospi") or {}).get("foreign") if prev_rows else None)
+    prev_f_fut = ((prev_rows[-1].get("futures") or {}).get("foreign") if prev_rows else None)
+
+    f_spot = ks.get("foreign")
+    f_fut = fk.get("foreign")
+    inst_spot = ks.get("institution")
+    prog_today = ((pk.get("total") or 0) + (pq.get("total") or 0)) if (pk or pq) else None
+    prog_nonarb = ((pk.get("non_arbitrage") or 0) + (pq.get("non_arbitrage") or 0)) if (pk or pq) else None
+
+    items: List[Dict[str, Any]] = []
+
+    # 외국인 현물 — 매수→매도 전환 여부
+    lv = 0
+    note = "외국인 현물 수급을 확인하지 못했습니다"
+    if isinstance(f_spot, (int, float)):
+        flip = (prev_f_spot is not None and prev_f_spot > 0 > f_spot)
+        if f_spot <= -5000:
+            lv = 2
+        elif f_spot <= -1500:
+            lv = 1
+        if flip and lv == 0:
+            lv = 1
+        note = (f"외국인 코스피 현물 {f_spot:+,.0f}억" +
+                (f" · 직전일 {prev_f_spot:+,.0f}억에서 매도 전환" if flip else "") +
+                (f" · 5거래일 평균 {f_spot_avg5:+,.0f}억" if f_spot_avg5 is not None else ""))
+    items.append({"key": "foreign_spot", "name": "외국인 현물(코스피)",
+                  "value": f_spot, "unit": "억원", "avg5": f_spot_avg5, "prev": prev_f_spot,
+                  "flip": bool(isinstance(f_spot, (int, float)) and isinstance(prev_f_spot, (int, float))
+                               and prev_f_spot > 0 > f_spot),
+                  "level": lv, "label": LEVEL_LABEL[lv], "note": note})
+
+    # 외국인 선물
+    lv = 0
+    note = "외국인 선물 수급을 확인하지 못했습니다"
+    if isinstance(f_fut, (int, float)):
+        if f_fut <= -5000:
+            lv = 2
+        elif f_fut <= -1500:
+            lv = 1
+        note = (f"외국인 코스피200 선물 {f_fut:+,.0f}계약" +
+                (f" · 5거래일 평균 {f_fut_avg5:+,.0f}계약" if f_fut_avg5 is not None else ""))
+    items.append({"key": "foreign_futures", "name": "외국인 선물",
+                  "value": f_fut, "unit": "계약", "avg5": f_fut_avg5, "prev": prev_f_fut,
+                  "level": lv, "label": LEVEL_LABEL[lv], "note": note})
+
+    # 프로그램 매매 — 비차익 매도 압력
+    lv = 0
+    note = "프로그램 매매를 확인하지 못했습니다"
+    if prog_today is not None:
+        if prog_today <= -5000:
+            lv = 2
+        elif prog_today <= -2000:
+            lv = 1
+        note = (f"프로그램 순매수 {prog_today:+,.0f}억(비차익 {prog_nonarb:+,.0f}억)" +
+                (f" · 5거래일 평균 {prog_avg5:+,.0f}억" if prog_avg5 is not None else ""))
+    items.append({"key": "program", "name": "프로그램 매매(코스피+코스닥)",
+                  "value": prog_today, "unit": "억원", "avg5": prog_avg5,
+                  "non_arb": prog_nonarb,
+                  "level": lv, "label": LEVEL_LABEL[lv], "note": note})
+
+    # 기관 현물(보조)
+    inst_lv = 0
+    if isinstance(inst_spot, (int, float)):
+        inst_lv = 2 if inst_spot <= -5000 else (1 if inst_spot <= -1500 else 0)
+    items.append({"key": "institution_spot", "name": "기관 현물(코스피)",
+                  "value": inst_spot, "unit": "억원", "avg5": None, "prev": None,
+                  "level": inst_lv, "label": LEVEL_LABEL[inst_lv],
+                  "note": (f"기관 코스피 현물 {inst_spot:+,.0f}억" if isinstance(inst_spot, (int, float))
+                           else "기관 현물 수급을 확인하지 못했습니다")})
+
+    level = max(x["level"] for x in items)
+    # 선물은 헤지 매수(현물 매도 + 선물 매수)일 수 있어 완화 근거로 따로 적는다
+    hedge = (isinstance(f_spot, (int, float)) and isinstance(f_fut, (int, float))
+             and f_spot < 0 < f_fut)
+    return {
+        "level": level, "label": LEVEL_LABEL[level], "items": items,
+        "asof": today, "hedge": hedge,
+        "summary": ("현물 매도 + 선물 매수 = 헤지성 매도(전량 이탈은 아님)" if hedge
+                    else "현물·선물 방향이 같은 위험 회피" if level >= 1 else "수급은 중립 이상"),
+    }
+
+
+# --------------------------------------------------------------------------------------
+# ③ 시장 내부 체력(ADR)
+# --------------------------------------------------------------------------------------
+
+def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, Any]],
+                  supply: Dict[str, Any]) -> Dict[str, Any]:
+    kr = [s for s in stocks if s.get("market") == "KR" and (s.get("asset_type") or "STOCK") == "STOCK"]
+    chg = [s.get("change_pct") for s in kr if isinstance(s.get("change_pct"), (int, float))]
+    up = sum(1 for c in chg if c > 0)
+    dn = sum(1 for c in chg if c < 0)
+    flat = sum(1 for c in chg if c == 0)
+    total = len(chg)
+    adr = (up / dn) if dn else (99.0 if up else 1.0)
+    ks = next((i for i in indices if i.get("key") == "KOSPI"), None) or {}
+    kq = next((i for i in indices if i.get("key") == "KOSDAQ"), None) or {}
+    idx_pct = ks.get("change_pct")
+    med = sorted(chg)[len(chg) // 2] if chg else None
+
+    lv = 0
+    if adr <= 0.30:
+        lv = 2
+    elif adr <= 0.60:
+        lv = 1
+    elif adr >= 2.5:
+        lv = 0      # 상승 과열은 '급락 전환' 경고가 아니므로 등급을 올리지 않는다(해석으로만 안내)
+
+    limit_dn = sum(1 for c in chg if c <= -20)
+    limit_up = sum(1 for c in chg if c >= 20)
+    divergence = None
+    if isinstance(idx_pct, (int, float)) and med is not None:
+        divergence = round(idx_pct - med, 2)
+    summary = (f"상승 {up} · 하락 {dn} · 보합 {flat}(ADR {adr:.2f}) — "
+               + ("하락 우위가 뚜렷해 지수보다 체감이 나쁩니다" if adr < 0.6
+                  else "상승·하락이 균형에 가깝습니다" if adr <= 1.6
+                  else "상승 종목이 크게 우위입니다"))
+    return {
+        "level": lv, "label": LEVEL_LABEL[lv],
+        "up": up, "down": dn, "flat": flat, "total": total, "adr": round(adr, 3),
+        "up_pct": round(up / total * 100, 1) if total else None,
+        "limit_up": limit_up, "limit_down": limit_dn,
+        "index_pct": idx_pct, "kosdaq_pct": kq.get("change_pct"), "median_pct": med,
+        "divergence": divergence,
+        "asof": (supply or {}).get("bizdate"),
+        "universe": "국내 시총 상위 350종목(코스피 200·코스닥 150) 중 등락률이 있는 종목",
+        "summary": summary,
+        "note": ("KRX 코스피·코스닥 전체 상승/하락 종목 수는 공개 API로 한 번에 주지 않아, "
+                 "이 플랫폼이 수집하는 국내 유니버스 350종목으로 계산합니다(전 시장 대용)."),
+    }
+
+
+# --------------------------------------------------------------------------------------
+# 종합
+# --------------------------------------------------------------------------------------
+
+def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str, Any],
+             radar: Dict[str, Any]) -> Dict[str, Any]:
+    w = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
+    lv = {"leading": leading["level"], "supply": supply["level"],
+          "breadth": breadth["level"], "radar": radar["level"]}
+    score = round(sum(w[k] * lv[k] for k in w) / 2.0)      # 0~100
+    if score >= 67:
+        level = 2
+    elif score >= 34:
+        level = 1
+    else:
+        level = 0
+    if sum(1 for v in lv.values() if v == 2) >= 2:
+        level = max(level, 2 if score >= 50 else 1)
+
+    reasons: List[str] = []
+    # ① 선행
+    lead_bits = []
+    for it in leading.get("items") or []:
+        if not it.get("available") or it.get("change_pct") is None:
+            continue
+        lead_bits.append(f"{it['name']} {it['change_pct']:+.2f}%")
+    fx = leading.get("fx") or {}
+    if fx.get("change_pct") is not None:
+        lead_bits.append(f"원/달러 {fx['change_pct']:+.2f}%")
+    reasons.append(("① " + " · ".join(lead_bits) + f" — {leading.get('summary') or ''}").strip())
+    # ② 수급
+    reasons.append("② " + (supply.get("headline") or supply.get("summary") or ""))
+    # ③ 체력
+    reasons.append("③ " + (breadth.get("summary") or ""))
+    # ④ 레이더
+    reasons.append(f"④ 차트 레이더 — 하락 전환 {radar.get('warn_total', 0)}종목 vs "
+                   f"상승 전환 {radar.get('catch_total', 0)}종목(유니버스 {radar.get('scanned', 0)}종목 최근 "
+                   f"{WINDOW_BARS}봉)")
+    headline = {
+        2: "추세 전환·급락 위험 — 방어 우선",
+        1: "초기 경계 — 추세 전환 신호 일부 발생",
+        0: "안정(정상) — 추세 전환 신호 없음",
+    }[level]
+    return {
+        "level": level, "label": LEVEL_LABEL[level], "headline": headline,
+        "score": score, "reasons": reasons, "levels": lv, "weights": w,
+        "signals": [
+            {"key": "leading", "name": "① 해외 선행", "level": leading["level"],
+             "label": leading["label"], "summary": leading.get("summary") or ""},
+            {"key": "supply", "name": "② 수급 변곡", "level": supply["level"],
+             "label": supply["label"], "summary": supply.get("summary") or ""},
+            {"key": "breadth", "name": "③ 시장 체력", "level": breadth["level"],
+             "label": breadth["label"], "summary": breadth.get("summary") or ""},
+            {"key": "radar", "name": "④ 차트 레이더", "level": radar["level"],
+             "label": radar["label"],
+             "summary": f"하락 전환 {radar.get('warn_total', 0)} · 상승 전환 {radar.get('catch_total', 0)}"},
+        ],
+    }
+
+
+def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] = None,
+          stocks: Optional[Sequence[Dict[str, Any]]] = None,
+          indices: Optional[Sequence[Dict[str, Any]]] = None,
+          warn=None) -> Dict[str, Any]:
+    fx = fx or {}
+    supply = supply or {}
+    stocks = stocks or []
+    indices = indices or []
+
+    overseas = collect_overseas(warn=warn)
+    fx_item = next((x for x in (fx.get("items") or []) if x.get("key") == "USDKRW"), None)
+    fx_view = None
+    if fx_item:
+        fx_view = {"key": "USDKRW", "name": "원/달러 환율", "symbol": fx_item.get("symbol"),
+                   "value": fx_item.get("value"), "change": fx_item.get("change"),
+                   "change_pct": fx_item.get("change_pct"), "unit": "원", "digits": 2,
+                   "spark": (fx_item.get("spark") or [])[-12:], "asof": fx_item.get("asof"),
+                   "available": fx_item.get("value") is not None}
+
+    g = _grade_overseas(overseas["items"])
+    levels = g["levels"]
+    notes = g["notes"]
+    for it in overseas["items"]:
+        it["level"] = levels.get(it["key"], 0)
+        it["label"] = LEVEL_LABEL[it["level"]]
+        if it.get("available"):
+            it["note"] = notes.get(it["key"], "")
+    fx_level, fx_note = _grade_fx(fx_view)
+    if fx_view:
+        fx_view["level"] = fx_level
+        fx_view["label"] = LEVEL_LABEL[fx_level]
+        fx_view["note"] = fx_note
+    lead_level = max([levels.get(k, 0) for k in ("ES_F", "NQ_F", "VIX")] + [fx_level])
+    avail_n = sum(1 for i in overseas["items"] if i.get("available")) + (1 if fx_view else 0)
+    lead_summary = " · ".join([notes[k] for k in ("ES_F", "NQ_F", "VIX") if k in notes] + [fx_note]) \
+        if avail_n else "해외 선행 지표를 모두 받지 못했습니다"
+    if avail_n and avail_n < 4:
+        lead_summary += f" ({avail_n}/4개 지표만 확인)"
+    leading = {
+        "level": lead_level, "label": LEVEL_LABEL[lead_level],
+        "items": overseas["items"], "fx": fx_view,
+        "available": avail_n, "summary": lead_summary,
+        "source": "Yahoo Finance 선물·변동성 최신 체결가 + fx(원/달러)",
+    }
+
+    sup = build_supply(supply)
+    # 헤드라인(② 근거 한 줄)
+    f_spot = next((x for x in sup["items"] if x["key"] == "foreign_spot"), {})
+    prog = next((x for x in sup["items"] if x["key"] == "program"), {})
+    bits = []
+    if f_spot.get("value") is not None:
+        bits.append(f"외국인 현물 {f_spot['value']:+,.0f}억"
+                    + ("(매도 전환)" if f_spot.get("flip") else ""))
+    f_fut = next((x for x in sup["items"] if x["key"] == "foreign_futures"), {})
+    if f_fut.get("value") is not None:
+        bits.append(f"선물 {f_fut['value']:+,.0f}계약")
+    if prog.get("value") is not None:
+        bits.append(f"프로그램 {prog['value']:+,.0f}억")
+    sup["headline"] = " · ".join(bits) + (f" — {sup['summary']}" if bits else "")
+
+    breadth = build_breadth(stocks, indices, supply)
+    radar = build_radar(stocks)
+    ratio = (radar["warn_total"] / radar["scanned"]) if radar["scanned"] else 0.0
+    if radar["warn_total"] == 0 and radar["catch_total"] == 0:
+        radar["level"] = 0
+    elif ratio >= 0.30 and radar["warn_total"] >= radar["catch_total"] * 0.7:
+        radar["level"] = 2
+    elif ratio >= 0.15:
+        radar["level"] = 1
+    else:
+        radar["level"] = 0
+    radar["warn_ratio"] = round(ratio * 100, 1)
+    radar["label"] = LEVEL_LABEL[radar["level"]]
+
+    overall = _overall(leading, sup, breadth, radar)
+
+    # 경보 카드에 넣을 3줄 핵심 근거 — 가중치가 큰 신호(수급 30 → 선행·레이더 25 → 체력 20) 순으로,
+    #   경고·주의인 신호를 먼저 고른다. 네 번째 신호는 배지와 상세 카드에서 확인한다.
+    def _p(v, d=2):
+        return "—" if v is None else f"{v:+.{d}f}%"
+
+    def _f(v, d=2):
+        return "—" if v is None else f"{v:,.{d}f}"
+
+    es = next((x for x in leading["items"] if x["key"] == "ES_F"), {})
+    nq = next((x for x in leading["items"] if x["key"] == "NQ_F"), {})
+    vx = next((x for x in leading["items"] if x["key"] == "VIX"), {})
+    fxv = leading.get("fx") or {}
+    concise = {
+        "leading": (f"① 해외 선행 — S&P500 선물 {_p(es.get('change_pct'))} · "
+                    f"나스닥100 선물 {_p(nq.get('change_pct'))} · "
+                    f"VIX {_f(vx.get('value')) if vx.get('available') else '—'} · "
+                    f"원/달러 {_p(fxv.get('change_pct'))}"),
+        "supply": ("② 수급 변곡 — 외국인 현물 " + _eok(f_spot.get("value"))
+                   + ("(매도 전환)" if f_spot.get("flip") else "")
+                   + f" · 선물 {_contract(f_fut.get('value'))} · 프로그램 {_eok(prog.get('value'))}"),
+        "breadth": (f"③ 시장 체력 — 상승 {breadth['up']} vs 하락 {breadth['down']}종목(ADR {breadth['adr']:.2f}), "
+                    f"코스피 {_p(breadth.get('index_pct'))}"),
+        "radar": (f"④ 차트 레이더 — 하락 전환 {radar['warn_total']}종목 vs "
+                  f"상승 전환 {radar['catch_total']}종목"),
+    }
+    order = sorted(concise, key=lambda k: -overall["weights"][k])
+    pick = [k for k in order if overall["levels"][k] >= 1][:3]
+    for k in order:
+        if len(pick) >= 3:
+            break
+        if k not in pick:
+            pick.append(k)
+    pick.sort(key=lambda k: order.index(k))
+    overall["key3"] = [concise[k] for k in pick]
+    overall["concise"] = concise
+    now = dt.datetime.now(KST)
+    return {
+        "asof": supply.get("bizdate"),
+        "generated_at": now.isoformat(timespec="seconds"),
+        "interval_note": ("1시간 단위 갱신입니다. ①은 야후 최신 체결가, ②③은 최신 확정 거래일, "
+                          "④는 일봉 최근 3봉(장중이면 오늘 장중 봉 포함) 기준 — 초 단위 실시간 호가가 아닙니다."),
+        "grade": overall,
+        "leading": leading,
+        "supply": sup,
+        "breadth": breadth,
+        "radar": radar,
+        "guide": [
+            {"n": 1, "title": "해외 선행 신호", "desc": "미국 선물·VIX·원/달러가 먼저 움직입니다. "
+             "선물 -1%대·VIX 22 이상·원화 급락이 겹치면 국내 개장 전부터 경계합니다."},
+            {"n": 2, "title": "수급 변곡", "desc": "외국인이 현물을 팔면서 선물까지 팔면 위험 회피, "
+             "현물만 팔고 선물을 사면 헤지입니다. 프로그램 비차익 매도는 기관·연기금의 바스켓 이탈 신호입니다."},
+            {"n": 3, "title": "시장 내부 체력(ADR)", "desc": "지수가 올라도 하락 종목이 더 많으면(ADR<1) "
+             "체력이 약한 것입니다. ADR 0.3 이하는 투매성 하락입니다."},
+            {"n": 4, "title": "차트 기술적 전환", "desc": "슈퍼트렌드 전환·VWAP20 이탈·MACD 교차·"
+             "MFI 다이버전스가 최근 1~3봉에 겹치면 추세 전환 확률이 높아집니다."},
+        ],
+    }
+
+
+# --------------------------------------------------------------------------------------
+# CLI — market_data.json 의 trend_reversal 블록만 다시 만든다
+# --------------------------------------------------------------------------------------
+
+def _rebuild(path: str) -> int:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    blk = build(fx=data.get("fx"), supply=data.get("supply"), stocks=data.get("stocks"),
+                indices=data.get("indices"), warn=lambda m: print("  ! " + m, file=sys.stderr))
+    data["trend_reversal"] = blk
+    counts = data.setdefault("meta", {}).setdefault("counts", {})
+    counts["trend_grade"] = blk["grade"]["label"]
+    counts["trend_score"] = blk["grade"]["score"]
+    counts["trend_warn_stocks"] = blk["radar"]["warn_total"]
+    counts["trend_catch_stocks"] = blk["radar"]["catch_total"]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+    g = blk["grade"]
+    print(f"[trend] {blk['asof']} 종합 {g['label']}({g['score']}점) · 레이더 하락전환 "
+          f"{blk['radar']['warn_total']} / 상승전환 {blk['radar']['catch_total']} · → {path}")
+    for r in g["reasons"]:
+        print("   " + r)
+    return 0
+
+
+def _check(path: str) -> int:
+    """계산 점검 — 기존 chart10 지표와 방향이 얼마나 맞는지, 검출 종목 수가 얼마인지."""
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    stocks = data.get("stocks") or []
+    agree = {"supertrend": [0, 0], "vwap": [0, 0], "mfi": [0, 0]}
+    for s in stocks:
+        c = s.get("candles") or {}
+        closes = [float(x) for x in (c.get("close") or [])]
+        highs = [float(x) for x in (c.get("high") or [])]
+        lows = [float(x) for x in (c.get("low") or [])]
+        vols = [float(x or 0) for x in (c.get("volume") or [])]
+        if len(closes) < 60:
+            continue
+        items = {i.get("key"): i for i in ((s.get("chart10") or {}).get("items") or [])}
+        st_dir, _line = _supertrend(highs, lows, closes, 10, 3.0)
+        if "supertrend" in items and st_dir[-1] is not None:
+            want = "sell" if items["supertrend"].get("bias") == "sell" else "buy"
+            got = "sell" if st_dir[-1] == -1 else "buy"
+            agree["supertrend"][0] += 1
+            agree["supertrend"][1] += int(want == got)
+        vw = _vwap20(highs, lows, closes, vols, 20)
+        import re as _re
+        m_vw = _re.search(r"VWAP20 ([\d,.]+)", str((items.get("vwap") or {}).get("value", "")))
+        if m_vw and vw[-1]:
+            ref = float(m_vw.group(1).replace(",", ""))
+            agree["vwap"][0] += 1
+            agree["vwap"][1] += int(abs(vw[-1] - ref) / ref * 100 < 0.5)
+        mfi = _mfi(highs, lows, closes, vols, 14)
+        naive = [x for x in mfi[-14:] if x is not None]
+        if "mfi" in items and naive:
+            try:
+                ref = float(str(items["mfi"].get("value", "")).split("MFI")[1].split("·")[0].strip())
+            except (IndexError, ValueError):
+                ref = None
+            if ref is not None:
+                agree["mfi"][0] += 1
+                agree["mfi"][1] += int(abs(naive[-1] - ref) <= 3.0)
+    for k, (n, ok) in agree.items():
+        print(f"  {k}: {ok}/{n} 일치 ({ok / n * 100 if n else 0:.1f}%)")
+    blk = build(fx=data.get("fx"), supply=data.get("supply"), stocks=stocks,
+                indices=data.get("indices"), warn=lambda m: None)
+    print(f"  검출: 하락 전환 {blk['radar']['warn_total']} / 상승 전환 {blk['radar']['catch_total']} "
+          f"(스캔 {blk['radar']['scanned']})")
+    print(f"  등급: {blk['grade']['label']} {blk['grade']['score']}점 · "
+          f"선행 {blk['leading']['level']} 수급 {blk['supply']['level']} "
+          f"체력 {blk['breadth']['level']} 레이더 {blk['radar']['level']}")
+    for r in blk["grade"]["reasons"]:
+        print("   " + r)
+    return 0
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    here = os.path.dirname(os.path.abspath(__file__))
+    default = os.path.join(os.path.dirname(here), "data", "market_data.json")
+    ap = argparse.ArgumentParser(description="추세 전환 감지 블록 생성")
+    ap.add_argument("--path", default=default)
+    ap.add_argument("--check", action="store_true", help="지표 일치율·검출 수만 점검")
+    args = ap.parse_args(argv)
+    return _check(args.path) if args.check else _rebuild(args.path)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

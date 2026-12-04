@@ -62,7 +62,7 @@ function elFor(sel) {
 }
 
 // 탭 버튼 9개
-['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper'].forEach(function(t){
+['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper','reversal'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -143,6 +143,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-hmstk]') attr = 'data-hmstk';
   else if (sel === '[data-hmsort]') attr = 'data-hmsort';
   else if (sel === '[data-hmmore]') attr = 'data-hmmore';
+  else if (sel === '[data-tr-tab]') attr = 'data-tr-tab';
   else if (sel === '[data-screenmore]') attr = 'data-screenmore';
   else if (sel === '[data-skx]') attr = 'data-skx';
   else if (sel === '[data-asset]') attr = 'data-asset';
@@ -270,7 +271,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -302,6 +303,50 @@ out.afterTabs = {
   screener: __els['#screenBody'] ? __els['#screenBody']._html : '',
   rising: __els['#risingBody'] ? __els['#risingBody']._html : ''
 };
+
+// ---- ⚡ 추세전환감지 탭(마지막 탭 클릭 뒤) ----
+out.reversal = {};
+try {
+  var __rb = (__els['#reversalBody'] || {})._html || '';
+  var __ab = (__els['#trAlert'] || {})._html || '';
+  var __tr = DATA.trend_reversal || {};
+  var __g = __tr.grade || {};
+  var __rd = __tr.radar || {};
+  out.reversal = {
+    has: !!__g.label,
+    alert: __ab.indexOf('tr-alert') >= 0,
+    grade: __g.label || '',
+    score: __g.score,
+    key3: (__g.key3 || []).length,
+    key3Lines: (__ab.match(/<li>/g) || []).length,
+    chips: (__ab.match(/class="tr-chip /g) || []).length,
+    leadItems: (__rb.match(/class="tr-lead-item /g) || []).length,
+    supplyRows: (__rb.match(/class="tr-sup-row"/g) || []).length,
+    adrBar: __rb.indexOf('tr-adr-bar') >= 0,
+    radarRows: (__rb.match(/class="tr-name-row"/g) || []).length,
+    radarTabs: (__rb.match(/data-tr-tab="/g) || []).length,
+    guideItems: (__rb.match(/class="tr-guide-item"/g) || []).length,
+    warnTotal: __rd.warn_total || 0,
+    catchTotal: __rd.catch_total || 0,
+    hasHeadline: __ab.indexOf(__g.headline || '###') >= 0,
+    bad: /undefined|NaN/.test(__rb) || /undefined|NaN/.test(__ab)
+  };
+  var __box = __els['#reversalBody'];
+  var __rtabs = __box ? __box.querySelectorAll('[data-tr-tab]') : [];
+  var __ct = __rtabs.filter(function (t) { return t.getAttribute('data-tr-tab') === 'catch'; })[0];
+  if (__ct && __ct._h && __ct._h.click) __ct._h.click();
+  var __rb2 = (__els['#reversalBody'] || {})._html || '';
+  out.reversal.afterCatch = __rb2.indexOf('상승 전환 포착') >= 0
+    && (__rb2.match(/data-tr-tab="catch"/g) || []).length === 1;
+  out.reversal.afterCatchRows = (__rb2.match(/class="tr-name-row"/g) || []).length;
+  // 첫 종목을 눌러 차트 탭으로 이동하는지
+  var __rows = __box ? __box.querySelectorAll('[data-target]') : [];
+  var __r0 = __rows.filter(function (r) { return String(r.getAttribute('data-target')).indexOf('stock:') === 0; })[0];
+  out.reversal.rowTarget = __r0 ? __r0.getAttribute('data-target') : '';
+  if (__r0 && __r0._h && __r0._h.click) __r0._h.click();
+  out.reversal.chartOpened = !!(__els['#panel-chart'] && __els['#panel-chart'].hidden === false);
+  out.reversal.chartName = ((__els['#chartBody'] || {})._html || '').slice(0, 200);
+} catch (e) { out.errors.push('reversal: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 주요 지수 투자의견 요약(지수 탭) ----
 out.indexOpinion = {};
@@ -2177,7 +2222,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         navScrollW: svg, navClientW: cv,
         docScrollW: document.documentElement.scrollWidth,
         clipped, wrapped,
-        label: tabs[9].innerText.trim()
+        label: tabs[10].innerText.trim()
       };
     }
     """
@@ -2386,9 +2431,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 t = pg.evaluate(TAB_JS)
                 hd = pg.evaluate(HEADER_JS)
                 out += [
-                    (f"{w}px 메인 메뉴 10개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
-                     t["count"] == 10 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
-                    (f"{w}px 메인 메뉴 5열 × 2줄 그리드", t["rows"] == 2 and t["perRow"] == [5, 5]),
+                    (f"{w}px 메인 메뉴 11개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
+                     t["count"] == 11 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
+                    (f"{w}px 메인 메뉴 5열 × 3줄 그리드(마지막 ⚡ 한 줄)", t["rows"] == 3 and t["perRow"] == [5, 5, 1]),
                     (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
                      t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
                     (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
@@ -2533,7 +2578,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
             pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
             t = pg.evaluate(TAB_JS)
-            out.append(("1280px 데스크톱 메뉴 10개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [10]))
+            out.append(("1280px 데스크톱 메뉴 11개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [11]))
             hm = pg.evaluate(HEAT_JS)
             out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
                         hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
@@ -2548,6 +2593,76 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 (f"1280px 소속 종목 가로 넘침 없음(문서 {st['docScrollW']}px)", st["over"] == 0
                  and st["listW"] <= st["boxW"] + 0.6),
             ]
+
+            # (4-z) ⚡ 추세전환감지 — 1920·390 레이아웃, 경보 카드, 실시간 위젯, 종목 클릭 연동
+            REV_JS = r"""() => {
+              const panel = document.querySelector('#panel-reversal');
+              const alert = document.querySelector('#trAlert .tr-alert');
+              const cards = [...panel.querySelectorAll('.tr-card')];
+              const rows = [...panel.querySelectorAll('.tr-name-row')];
+              const tv = document.querySelector('#trTvBoard');
+              const host = document.querySelector('#trTvHost');
+              const fb = document.querySelector('#trTvFallback');
+              const r = tv ? tv.getBoundingClientRect() : null;
+              const hs = host ? host.getBoundingClientRect() : null;
+              const tab = document.querySelector('#tab-reversal');
+              const shortEl = tab ? tab.querySelector('.t-short') : null;
+              const fullEl = tab ? tab.querySelector('.t-full') : null;
+              return {
+                alert: !!alert,
+                alertText: alert ? alert.innerText.replace(/\s+/g, ' ').trim().slice(0, 160) : '',
+                title: (panel.querySelector('h2') || {}).textContent || '',
+                lamp: (panel.querySelector('.tr-lamp b') || {}).textContent || '',
+                chips: panel.querySelectorAll('.tr-chip').length,
+                cards: cards.length,
+                leadItems: panel.querySelectorAll('.tr-lead-item').length,
+                supplyRows: panel.querySelectorAll('.tr-sup-row').length,
+                guide: panel.querySelectorAll('.tr-guide-item').length,
+                rows: rows.length,
+                tabLabel: tab ? tab.innerText.trim() : '',
+                shortVisible: shortEl ? getComputedStyle(shortEl).display !== 'none' : null,
+                fullVisible: fullEl ? getComputedStyle(fullEl).display !== 'none' : null,
+                tvH: r ? r.height : 0, hostH: hs ? hs.height : 0,
+                iframe: !!(host && host.querySelector('iframe')),
+                fallback: fb ? !fb.hidden : null,
+                docW: document.documentElement.scrollWidth, vw: innerWidth,
+                over: !!r && (r.right > innerWidth + 1 || r.left < -1),
+                bad: /undefined|NaN/.test(panel.innerText || '')
+              };
+            }"""
+            for w, h, mob in ((1920, 1080, False), (390, 844, True)):
+                ctx2 = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mob,
+                                          has_touch=mob, device_scale_factor=1 if w > 1000 else 2)
+                pg2 = ctx2.new_page()
+                _err2 = []
+                pg2.on("pageerror", lambda e: _err2.append(str(e)))
+                pg2.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                pg2.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
+                pg2.click("#tab-reversal")
+                pg2.wait_for_selector("#panel-reversal .tr-alert", timeout=30000)
+                pg2.wait_for_timeout(500)
+                rv = pg2.evaluate(REV_JS)
+                out += [
+                    (f"{w}px ⚡ 탭 라벨 '{rv['tabLabel']}' (모바일 축약 표시 {rv['shortVisible']} · 전체 표시 {rv['fullVisible']})",
+                     "추세전환감지" in (_rlab := rv["tabLabel"]) and (rv["shortVisible"] or rv["fullVisible"])),
+                    (f"{w}px 추세전환감지 제목·경보 카드(등급 '{rv['lamp']}' · 배지 {rv['chips']}개)",
+                     bool(rv["title"]) and "추세전환감지" in rv["title"] and rv["alert"] and rv["chips"] == 4),
+                    (f"{w}px ① 선행 4지표 · ② 수급 4행 · 가이드 4개 · 카드 {rv['cards']}장",
+                     rv["leadItems"] == 4 and rv["supplyRows"] == 4 and rv["guide"] == 4 and rv["cards"] >= 3),
+                    (f"{w}px ④ 레이더 목록 {rv['rows']}줄 · 가로 넘침 없음(문서 {rv['docW']} ≤ {rv['vw']})",
+                     rv["rows"] > 0 and not rv["over"] and rv["docW"] <= rv["vw"] + 1),
+                    (f"{w}px 실시간 시세 보드(위젯 {'로드' if rv['iframe'] else '미로드'} · 높이 {rv['tvH']:.0f}px)",
+                     rv["tvH"] > 0 and rv["tvH"] <= 200 and (rv["iframe"] or rv["fallback"] is True)),
+                    (f"{w}px 추세전환감지 undefined/NaN 없음", not rv["bad"]),
+                ]
+                if rv["rows"]:
+                    pg2.locator("#panel-reversal .tr-name-row").first.click()
+                    pg2.wait_for_timeout(600)
+                    _act = pg2.evaluate("() => (document.querySelector('.tab.is-active') || {}).getAttribute ? document.querySelector('.tab.is-active').getAttribute('data-tab') : ''")
+                    _has = pg2.evaluate("() => !!document.querySelector('#panel-chart .chart-stack, #panel-chart #priceChart')")
+                    out.append((f"{w}px 레이더 종목 클릭 → 차트 탭 이동(활성 '{_act}')", _act == "chart" and _has))
+                out.append((f"{w}px 추세전환감지 점검 중 JS 오류 없음", not _err2))
+                ctx2.close()
 
             # (4-b-0) 💡 유동성·차트·시그널 해석 박스(모바일 390) — 주기/종목을 바꾸면 문구도 바뀐다
             _js_e = []
@@ -4075,6 +4190,24 @@ fetch = function(){ return {
     ]
     checks += color_checks
 
+    # ---- ⚡ 추세전환감지 ----
+    _rv = res.get("reversal") or {}
+    checks += [
+        ("⚡ 추세전환감지 데이터(trend_reversal) 존재", bool(_rv.get("has"))),
+        (f"종합 경보 카드(등급 '{_rv.get('grade')}' {_rv.get('score')}점)", bool(_rv.get("alert")) and bool(_rv.get("grade"))),
+        ("경보 카드 핵심 근거 3줄", _rv.get("key3Lines") == 3 and _rv.get("key3") == 3),
+        ("4개 신호 상태 배지", _rv.get("chips") == 4),
+        ("① 해외 선행 4개 지표(선물 2·VIX·환율)", _rv.get("leadItems") == 4),
+        ("② 수급 변곡 4행", _rv.get("supplyRows") == 4),
+        ("③ 시장 체력 ADR 게이지", bool(_rv.get("adrBar"))),
+        (f"④ 차트 레이더 하락 {_rv.get('warnTotal')}·상승 {_rv.get('catchTotal')}종목",
+         (_rv.get("warnTotal") or 0) > 0 and (_rv.get("catchTotal") or 0) > 0),
+        ("④ 하락/상승 전환 탭 2개·전환 동작", _rv.get("radarTabs") == 2 and bool(_rv.get("afterCatch"))),
+        ("추세 전환 감지 가이드 4개", _rv.get("guideItems") == 4),
+        (f"레이더 종목 클릭 → 차트 탭('{_rv.get('rowTarget')}')", bool(_rv.get("chartOpened"))),
+        ("추세전환감지 undefined/NaN 없음", not _rv.get("bad")),
+    ]
+
     print("\n== 콘텐츠 확인 ==")
     for name, passed in checks:
         print(f"  {'OK ' if passed else 'FAIL'} {name}")
@@ -4143,6 +4276,11 @@ fetch = function(){ return {
     _ss.pop("html", None)
     print("\n== 업종·테마 소속 종목(큐브 클릭) ==\n  " + json.dumps(_ss, ensure_ascii=False))
     print("\n== 공유 ==\n  " + json.dumps(res.get("share") or {}, ensure_ascii=False))
+
+    print("\n== ⚡ 추세전환감지 ==")
+    _rvp = dict(res.get("reversal") or {})
+    _rvp.pop("chartName", None)
+    print("  " + json.dumps(_rvp, ensure_ascii=False))
 
     print("\n== 🔥 매집 세력 포착 ==")
     rv = dict(res.get("rise") or {})

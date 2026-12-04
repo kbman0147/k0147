@@ -6434,11 +6434,38 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="DART OpenAPI 인증키(선택). 없으면 DART API 수집을 건너뜁니다.")
     ap.add_argument("--only-sectors", action="store_true",
                     help="업종별·테마별 등락률만 다시 받아 기존 market_data.json 에 덮어쓴다(빠른 갱신)")
+    ap.add_argument("--only-reversal", action="store_true",
+                    help="⚡ 추세 전환 감지 블록(trend_reversal)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
 
     started = dt.datetime.now(dt.timezone.utc)
+
+    if args.only_reversal:                      # 추세 전환 블록만 갱신(전체 수집 없이 수 초)
+        prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 추세 전환만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        try:
+            import trend_reversal as _tr
+            _blk = _tr.build(fx=prev_data.get("fx"), supply=prev_data.get("supply"),
+                             stocks=prev_data.get("stocks"), indices=prev_data.get("indices"), warn=warn)
+        except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
+            warn(f"추세 전환 감지 생성 실패 — {_e}")
+            return 1
+        prev_data["trend_reversal"] = _blk
+        _c = prev_data.setdefault("meta", {}).setdefault("counts", {})
+        _c["trend_grade"] = _blk["grade"]["label"]
+        _c["trend_score"] = _blk["grade"]["score"]
+        _c["trend_warn_stocks"] = _blk["radar"]["warn_total"]
+        _c["trend_catch_stocks"] = _blk["radar"]["catch_total"]
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        _g = _blk["grade"]
+        print(f"[fetch] ⚡ 추세 전환 {_blk.get('asof')} {_g['label']}({_g['score']}점) · "
+              f"하락 전환 {_blk['radar']['warn_total']} / 상승 전환 {_blk['radar']['catch_total']} → {args.out}")
+        return 0
 
     if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)
         prev_data = load_previous(args.out)
@@ -6515,6 +6542,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     companies = collect_companies(stocks, report_codes)
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
 
+    # ⚡ 추세 전환 감지 — 해외 선물·VIX·환율, 수급 변곡, 시장 체력(ADR), 차트 전환 레이더를 한 블록으로.
+    #   실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다(수집 전체를 막지 않는다).
+    try:
+        import trend_reversal as _tr
+        reversal = _tr.build(fx=fx, supply=supply, stocks=stocks, indices=indices, warn=warn)
+        print(f"[fetch] ⚡ 추세 전환 {reversal.get('asof')} {reversal['grade']['label']}"
+              f"({reversal['grade']['score']}점) · 하락 전환 {reversal['radar']['warn_total']} / "
+              f"상승 전환 {reversal['radar']['catch_total']}")
+    except Exception as e:                     # noqa: BLE001
+        warn(f"추세 전환 감지 생성 실패 — {e}")
+        reversal = prev.get("trend_reversal") or {}
+
     now_local = dt.datetime.now().astimezone()
     today = now_local.date().isoformat()
     # 13대 기법별 실제 수익 연관성 분석 → 데이터 기반 추천(최적) 가중치.
@@ -6588,6 +6627,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "NAVER 일봉(siseJson)", "use": "코스피·코스닥 일봉 OHLCV 보완"},
                 {"name": "한국은행 ECOS OpenAPI", "use": "M2 통화량(평잔, 원계열) 월별"},
                 {"name": "금융감독원 DART OpenAPI(선택)", "use": "기업개황·최근 공시(사용자 인증키 입력 시)"},
+                {"name": "Yahoo Finance 선물·변동성(ES=F·NQ=F·^VIX)",
+                 "use": "⚡ 추세 전환 감지 — 해외 선행 신호(선물·VIX 최신 체결가)"},
+                {"name": "TradingView 공식 임베드 위젯",
+                 "use": "⚡ 추세 전환 감지 — 실시간 시세 보드(나스닥100·S&P500 선물, VIX, 원/달러)"},
             ],
             "regions": _region_order(indices),
             "techniques": [{"key": k, "name": n, "sub": sub, "weight": w}
@@ -6666,10 +6709,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "market_events": events,
         "paper_trading": paper,
         "macro_regime": macro,
+        "trend_reversal": reversal,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
     }
+
+    # ⚡ 추세 전환 감지 요약을 meta.counts 에도 남긴다(헤더·점검 스크립트가 읽는다).
+    if reversal:
+        data["meta"]["counts"]["trend_grade"] = (reversal.get("grade") or {}).get("label")
+        data["meta"]["counts"]["trend_score"] = (reversal.get("grade") or {}).get("score")
+        data["meta"]["counts"]["trend_warn_stocks"] = (reversal.get("radar") or {}).get("warn_total")
+        data["meta"]["counts"]["trend_catch_stocks"] = (reversal.get("radar") or {}).get("catch_total")
 
     # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
     for _s in (macro or {}).get("sources") or []:

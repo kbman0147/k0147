@@ -6449,6 +6449,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="⚡ 추세 전환 감지 블록(trend_reversal)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
     ap.add_argument("--only-daytrading", action="store_true",
                     help="🎯 오늘의 단타 블록(daytrading)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
+    ap.add_argument("--only-discovery", action="store_true",
+                    help="🔍 종목 발굴 기간 3단(단타·중기·장기) 점수만 다시 계산해 덮어쓴다(수집 없이 수 초)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
@@ -6509,8 +6511,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _env.get("adr"), len(_blk.get("picks") or []), args.out))
         return 0
 
-    if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)
+    if args.only_discovery:                     # 기간 3단 점수만 재계산(수집 없이 수 초)
         prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 기간 점수만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        try:
+            import discovery_periods as _dp
+            _blk2 = _dp.build(stocks=prev_data.get("stocks") or [],
+                              daytrading=prev_data.get("daytrading"), warn=warn)
+        except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
+            warn(f"종목 발굴 기간 점수 생성 실패 — {_e}")
+            return 1
+        prev_data["discovery"] = _blk2
+        _c2 = prev_data.setdefault("meta", {}).setdefault("counts", {})
+        for _p in (_blk2.get("periods") or []):
+            _c2["discovery_best_" + str(_p.get("id"))] = _p.get("best")
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        print("[fetch] 🔍 기간 3단 점수 " +
+              " · ".join("{} {}: 추천 {} / 적합 {}".format(_p.get("emoji"), _p.get("label"),
+                                                      _p.get("best"), _p.get("fit"))
+                        for _p in (_blk2.get("periods") or [])) + f" → {args.out}")
+        return 0
+
+    if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)        prev_data = load_previous(args.out)
         sectors, themes = collect_kr_sectors()
         if not (sectors or themes):
             print("[fetch] 업종·테마 데이터를 받지 못했습니다", file=sys.stderr)
@@ -6612,6 +6637,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception as e:                     # noqa: BLE001
         warn(f"오늘의 단타 생성 실패 — {e}")
         daytrading = prev.get("daytrading") or {}
+
+    # 🔍 종목 발굴 — 투자 기간 3단(1일단타·중기·장기) 점수. 종목마다 period_scores 로 실어
+    #   화면이 기간별 세그먼트·추천 기간 배지를 그린다. 실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다.
+    try:
+        import discovery_periods as _dp
+        discovery = _dp.build(stocks=stocks, daytrading=daytrading, warn=warn)
+    except Exception as e:                     # noqa: BLE001
+        warn(f"종목 발굴 기간 점수 생성 실패 — {e}")
+        discovery = prev.get("discovery") or {}
 
     now_local = dt.datetime.now().astimezone()
     today = now_local.date().isoformat()
@@ -6770,6 +6804,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "macro_regime": macro,
         "trend_reversal": reversal,
         "daytrading": daytrading,
+        "discovery": discovery,
         "disclaimer": ("본 화면의 수치와 시그널은 공개 시장 데이터를 기술적으로 계산한 참고 자료이며, "
                        "투자 자문·권유가 아닙니다. 데이터는 지연·오류·결측이 있을 수 있고, 투자 판단과 "
                        "그 결과의 책임은 투자자 본인에게 있습니다."),
@@ -6787,6 +6822,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if daytrading:
         data["meta"]["counts"]["daytrading_env"] = (daytrading.get("env") or {}).get("label")
         data["meta"]["counts"]["daytrading_picks"] = len(daytrading.get("picks") or [])
+
+    # 🔍 기간 3단 구분 요약
+    if discovery:
+        for _p in (discovery.get("periods") or []):
+            data["meta"]["counts"]["discovery_best_" + str(_p.get("id"))] = _p.get("best")
 
     # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
     for _s in (macro or {}).get("sources") or []:

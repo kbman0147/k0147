@@ -68,6 +68,7 @@
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
     screenShow: 50,            // 종목 발굴 — 표에 보여 줄 행 수(더 보기로 늘린다)
+    periodSel: 'ALL',          // 종목 발굴 — 투자 기간 세그먼트(ALL/d/m/l)
     hmSort: 'cap',             // 업종·테마 소속 종목 정렬(cap 시총순 / chg 등락률순)
     hmAll: false,              // 소속 종목 전체 펼침
     sectorPick: null           // 히트맵에서 고른 업종·테마 이름(아래 상세에 표시)
@@ -1435,7 +1436,7 @@
       '<span class="macro-badge">' + (on ? '🌐 매크로 국면 반영 중' : '🌐 매크로 국면 꺼짐') + '</span>' +
       '<span class="macro-state ' + tone + '">' + (m.regime_label || '') +
         (m.score === null ? '' : ' <b>' + fmt(m.score, 0) + '점</b>') + '</span>' +
-      '<span class="hint">투자 우선순위에 ' + how + ' (최대 ±4점)</span>' +
+      '<span class="hint">투자 우선순위 ±4점</span>' +
       '<button class="chip' + (on ? ' on' : '') + '" data-macro="' + (on ? 'off' : 'on') + '">' +
         (on ? '반영 끄기' : '반영 켜기') + '</button></div>';
   }
@@ -4891,6 +4892,130 @@
     return false;
   }
 
+  /* ---------------------------------------------------------------- 투자 기간 3단 (⚡ 1일단타 · 📈 중기 · 🏦 장기)
+     수집기(scripts/discovery_periods.py)가 종목마다 계산한 period_scores 를 그대로 쓴다.
+     {scores:{d,m,l}, best:'d|m|l', why:{d,m,l}, fit:{...}} — 데이터에 없으면 화면에서 간단히 추정한다. */
+  var PERIOD_DEFS = [
+    { id: 'd', emoji: '⚡', label: '1일단타', keep: '당일', desc: '거래대금·거래량 배수·VWAP 지지·단기 모멘텀' },
+    { id: 'm', emoji: '📈', label: '중기보유', keep: '2주~3개월', desc: '외인·기관 수급·추세·중기 모멘텀' },
+    { id: 'l', emoji: '🏦', label: '장기보유', keep: '6개월~1년+', desc: 'PER·PBR·ROE·배당·200일선' }
+  ];
+  var PERIOD_ORDER = ['d', 'm', 'l'];
+  function periodDef(id) {
+    for (var i = 0; i < PERIOD_DEFS.length; i++) if (PERIOD_DEFS[i].id === id) return PERIOD_DEFS[i];
+    return PERIOD_DEFS[1];
+  }
+  function periodMinFit() {
+    var d = (STATE.data || {}).discovery || {};
+    return typeof d.min_fit === 'number' ? d.min_fit : 60;
+  }
+
+  // 데이터에 period_scores 가 없을 때만 쓰는 간단 추정 — 기준은 수집기와 같다(가중치만 단순화).
+  function estPeriodScores(s) {
+    var c = s.candles || {};
+    var closes = c.close || [], highs = c.high || [], lows = c.low || [], vols = c.volume || [];
+    var n = closes.length;
+    var close = numOrNull(s.close) || (n ? closes[n - 1] : null);
+    function ret(k) {
+      return (n > k && closes[n - k - 1]) ? (closes[n - 1] / closes[n - k - 1] - 1) * 100 : null;
+    }
+    function vwap(k) {
+      if (n < k) return null;
+      var pv = 0, vv = 0;
+      for (var i = n - k; i < n; i++) {
+        var tp = ((highs[i] || 0) + (lows[i] || 0) + (closes[i] || 0)) / 3;
+        pv += tp * (vols[i] || 0); vv += (vols[i] || 0);
+      }
+      return vv ? pv / vv : null;
+    }
+    var us = s.market === 'US';
+    var day = null, mid = null, lng = null, why = { d: '', m: '', l: '' };
+
+    // ⚡ 단타 — 거래량 배수·VWAP 지지·RSI·거래대금
+    var vr = numOrNull(s.volume_ratio);
+    var vw = vwap(20);
+    var dist = (vw && close) ? (close / vw - 1) * 100 : null;
+    var rsi = numOrNull(s.rsi14);
+    if (vr !== null || dist !== null) {
+      var vs = vr === null ? 50 : clampNum(20 + vr * 26, 0, 100);
+      var ps2 = dist === null ? 55 : clampNum(88 + dist * 4, 15, 100);
+      var rs = rsi === null ? 55 : clampNum(40 + (rsi - 45) * 3, 20, 100);
+      var val = (close && vols.length) ? close * vols[vols.length - 1] : null;
+      var ls = val === null ? 50 : clampNum(25 + Math.log(val / (us ? 5e6 : 5e8) + 1) * 12, 10, 100);
+      day = Math.round(clampNum(0.30 * vs + 0.35 * ps2 + 0.20 * rs + 0.15 * ls, 0, 100) * 10) / 10;
+      if (vr !== null && vr < 1) day = Math.min(day, 58);
+      why.d = (vr !== null ? '거래량 ' + fmt(vr, 1) + '배' : '') +
+        (dist !== null ? (vr !== null ? ' · ' : '') + 'VWAP ' + (dist > 0 ? '+' : '') + fmt(dist, 1) + '%' : '');
+    }
+
+    // 📈 중기 — 수급·이평 배열·20일 모멘텀·OBV
+    var net = supplyNet(s);
+    var align = String(s.ma_alignment || '');
+    var m20 = ret(20);
+    var obv = ((((s.precision || {}).indicators) || {}).obv || {}).state || '';
+    var ss = net === null ? null : (net > 0 ? 80 : 35);
+    var ts = align.indexOf('정배열') >= 0 ? 88 : (align.indexOf('역배열') >= 0 ? 25 : 55);
+    var ms = m20 === null ? null : clampNum(60 + m20 * 1.6, 10, 100);
+    var fs = obv.indexOf('상승') >= 0 ? 80 : (obv.indexOf('하락') >= 0 ? 25 : 50);
+    var parts = [[ss, 0.3], [ts, 0.35], [ms, 0.2], [fs, 0.15]].filter(function (x) { return x[0] !== null; });
+    if (parts.length) {
+      var tw = parts.reduce(function (a, b) { return a + b[1]; }, 0);
+      mid = Math.round(parts.reduce(function (a, b) { return a + b[0] * b[1]; }, 0) / tw * 10) / 10;
+      if (align.indexOf('역배열') >= 0) mid = Math.min(mid, 62);
+      why.m = (net !== null && net > 0 ? '외인·기관 순매수' : '') +
+        (align.indexOf('정배열') >= 0 ? (why.m ? ' · ' : '') + '이평 정배열' : '') +
+        (m20 !== null ? (why.m ? ' · ' : '') + '20일 ' + (m20 > 0 ? '+' : '') + fmt(m20, 1) + '%' : '');
+    }
+
+    // 🏦 장기 — PER·PBR·ROE·배당·200일선
+    var per = numOrNull(s.per), pbr = numOrNull(s.pbr), div = numOrNull(s.div_yield);
+    var vq = s.strategies && s.strategies.value_quality || {};
+    var roe = numOrNull(vq.roe);
+    var ma200p = ma200Pos(s);
+    var vals = [];
+    if (per !== null && per > 0) vals.push([perScore(per), 0.14]);
+    if (pbr !== null && pbr > 0) vals.push([pbrScore(pbr), 0.11]);
+    if (roe !== null) vals.push([clampNum(30 + roe * 3.2, 0, 100), 0.25]);
+    if (div !== null) vals.push([clampNum(18 + div * 22, 0, 100), 0.15]);
+    if (ma200p !== null) vals.push([clampNum(74 + ma200p * 1.6, 8, 100), 0.20]);
+    var dual = numOrNull(((s.strategies || {}).dual_momentum || {}).mom_12_1_pct);
+    if (dual !== null) vals.push([clampNum(60 + dual * 0.5, 10, 100), 0.15]);
+    if (vals.length) {
+      var lw = vals.reduce(function (a, b) { return a + b[1]; }, 0);
+      lng = Math.round(vals.reduce(function (a, b) { return a + b[0] * b[1]; }, 0) / lw * 10) / 10;
+      why.l = (per !== null && per > 0 ? 'PER ' + fmt(per, 1) + '배' : '') +
+        (roe !== null ? (why.l ? ' · ' : '') + 'ROE ' + fmt(roe, 1) + '%' : '') +
+        (div !== null && div > 0 ? (why.l ? ' · ' : '') + '배당 ' + fmt(div, 1) + '%' : '');
+    }
+
+    var scores = { d: day, m: mid, l: lng };
+    var best = null, bv = -1;
+    PERIOD_ORDER.forEach(function (k) { if (scores[k] !== null && scores[k] > bv) { bv = scores[k]; best = k; } });
+    var fit = {};
+    PERIOD_ORDER.forEach(function (k) { fit[k] = scores[k] !== null && scores[k] >= periodMinFit(); });
+    return { scores: scores, best: best, why: why, fit: fit, est: true };
+  }
+
+  function periodScoresOf(s) {
+    if (!s) return null;
+    var ps = s.period_scores;
+    if (ps && ps.scores) return ps;
+    if (!STATE.psEst) STATE.psEst = {};
+    var k = String(s.code);
+    if (!STATE.psEst[k]) STATE.psEst[k] = estPeriodScores(s);
+    return STATE.psEst[k];
+  }
+
+  // 추천 기간 배지 — 점수에 따라 진하기를 달리해 낮은 점수를 과장하지 않는다.
+  function periodBadge(id, score, opts) {
+    opts = opts || {};
+    var d = periodDef(id);
+    if (!d || score === null || score === undefined) return '<span class="per-badge none">기간 —</span>';
+    var tone = score >= 70 ? ' hi' : (score >= periodMinFit() ? ' fit' : ' low');
+    return '<span class="per-badge ' + d.id + tone + '" title="' + escHtml(d.label + ' ' + d.keep + ' · 적합도 ' + fmt(score, 1) + '/100') + '">' +
+      d.emoji + ' ' + d.label + (opts.noScore ? '' : ' <b>' + fmt(score, 0) + '</b>') + '</span>';
+  }
+
   // 투자 스타일 프리셋
   var PRESETS = [
     { id: 'value-bounce', label: '💎 저평가 + 바닥 탈출', hint: 'PER 20배·PBR 1.2배 이하이면서 매수 신호 또는 과매도',
@@ -4994,6 +5119,7 @@
   ];
   var SORTS = [
     { key: 'priority', label: '투자 우선순위 순', dir: -1 },
+    { key: 'period', label: '기간 적합도 높은 순', dir: -1 },
     { key: 'score', label: '매수 점수 높은 순', dir: -1 },
     { key: 'upside', label: '목표가 여력 큰 순', dir: -1 },
     { key: 'rsi14', label: 'RSI 낮은 순', dir: 1 },
@@ -5005,7 +5131,7 @@
   var SCREEN_COLUMNS = [
     { key: 'name', label: '종목', type: 'text' },
     { key: 'signal', label: '신호', type: 'sig' },
-    { key: 'reason', label: '한 줄 이유', type: 'text' },
+    { key: 'period', label: '추천 기간', type: 'text' },
     { key: 'close', label: '현재가', type: 'num' },
     { key: 'change_pct', label: '등락률', type: 'pct' },
     { key: 'upside', label: '목표여력', type: 'pct' },
@@ -5046,6 +5172,13 @@
     if (key === 'priority') {
       var b = (STATE.pmap || {})[String(s.code)];
       return b ? b.value : 0;
+    }
+    if (key === 'period') {
+      var pr2 = (STATE.pmap || {})[String(s.code)];
+      var ps2 = pr2 && pr2.ps;
+      if (!ps2) return null;
+      var id2 = STATE.periodSel && STATE.periodSel !== 'ALL' ? STATE.periodSel : ps2.best;
+      return (ps2.scores || {})[id2];
     }
     if (key === 'upside') return targetUpside(s);
     if (key === 'supply_net') return supplyNet(s);
@@ -5339,8 +5472,8 @@
       '<span class="wmode-top">' + top.map(function (t) {
         return t.name + ' <b>' + (w[t.key] || 0) + '%</b>';
       }).join(' · ') + '</span>' +
-      '<span class="hint">' + (fa.samples ? '향후 10일 수익 연관성 ' + fmt(fa.samples, 0) + '구간에서 뽑은 가중치 · ' : '') +
-        '모의투자 우승 가중치가 확정되기 전까지 데이터 갱신마다 함께 고도화됩니다.</span>' +
+      '<span class="hint">' + (fa.samples ? '10일 수익 연관성 ' + fmt(fa.samples, 0) + '구간' : '') +
+        '</span>' +
       '<button class="chip' + (on ? ' on' : '') + '" data-wmode="' + (on ? 'std' : 'opt') + '">' +
         (on ? '표준 가중치로 보기' : '🎯 최적 가중치로 보기') + '</button></div>';
   }
@@ -5393,12 +5526,19 @@
     var top = ranked.slice(0, 3);
     if (!top.length) return '';
     var medals = ['🥇 1위', '🥈 2위', '🥉 3위'];
+    var perOn = opts.period && opts.period !== 'ALL';
     var cards = top.map(function (s, i) {
       var pr = (STATE.pmap || {})[String(s.code)] || priorityOf(s);
+      var ps = pr.ps || periodScoresOf(s);
+      var pid = perOn ? opts.period : (ps && ps.best);
+      var pval = (ps && ps.scores) ? ps.scores[pid] : null;
+      var scoreVal = (perOn && pval !== null && pval !== undefined) ? pval : pr.value;
+      var why = (perOn && ps && ps.why && ps.why[pid]) ? ps.why[pid] : priorityReason(s, pr);
       return '<article class="pt-card r' + (i + 1) + '">' +
         '<div class="pt-top"><span class="pt-badge">' + medals[i] + '</span>' +
-        '<span class="pt-score" title="차트·목표가·수급·실적·검증 전략을 종합한 참고 점수(100점 만점)">' +
-        fmt(pr.value, 1) + '<i>점</i></span></div>' +
+        '<span class="pt-score" title="' + (perOn ? escHtml(periodDef(pid).label + ' 적합도(100점 만점)') :
+          '차트·목표가·수급·실적·검증 전략을 종합한 참고 점수(100점 만점)') + '">' +
+        fmt(scoreVal, 1) + '<i>점</i></span></div>' +
         '<div class="pt-name" data-target="stock:' + s.code + '" role="button" tabindex="0">' + s.name +
         (isEtfAsset(s) ? ' ' + etfBadge() : '') + '</div>' +
         '<div class="pt-meta">' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
@@ -5407,7 +5547,8 @@
         (s.market === 'US' ? '' : '원') + '</b>' +
         '<span class="' + cls(s.change_pct) + '">' + arrow(s.change_pct) + ' ' + fmt(Math.abs(s.change_pct || 0), 2) + '%</span>' +
         '<span class="pt-sig">' + triPill(pr.kind, null, 'sm') + '</span></div>' +
-        '<p class="pt-why">' + priorityReason(s, pr) + '</p>' +
+        (pid ? '<div class="pt-per">' + periodBadge(pid, pval) + '</div>' : '') +
+        '<p class="pt-why">' + escHtml(why) + '</p>' +
         '<div class="pt-acts"><button class="mini-btn" data-target="stock:' + s.code + '">차트</button>' +
         '<button class="mini-btn" data-company-link="' + s.code + '">기업분석</button></div>' +
         '</article>';
@@ -5426,17 +5567,22 @@
       '</section>';
   }
 
-  /* 시장 분리 TOP 3 — '전체'에서는 한국·미국을 각각 한 블록씩, 시장 탭에서는 그 시장만. */
-  function marketTopHtml(groups) {
+  /* 시장 분리 TOP 3 — '전체'에서는 한국·미국을 각각 한 블록씩, 시장 탭에서는 그 시장만.
+     opts.period 가 있으면 그 기간 점수·근거로 순위를 대신 매긴 것이다(renderScreener 가 그렇게 정렬해 넘김). */
+  function marketTopHtml(groups, opts) {
+    opts = opts || {};
     var seg = assetFilter(STATE.asset);
-    var hint = '차트·목표가·수급·실적 + 검증 전략 종합 참고 순위';
+    var perOn = opts.period && opts.period !== 'ALL';
+    var hint = perOn
+      ? periodDef(opts.period).emoji + ' ' + periodDef(opts.period).label + ' 적합도 순 (' + periodDef(opts.period).keep + ')'
+      : '종합 참고 순위';
     if (seg.id === 'ALL') {
       var blocks = '';
       if ((groups.KR || []).length) {
-        blocks += priorityTopHtml(groups.KR, { mkt: 'KR', title: '🇰🇷 한국 주식 TOP 3', hint: hint });
+        blocks += priorityTopHtml(groups.KR, { mkt: 'KR', title: '🇰🇷 한국 주식 TOP 3', hint: hint, period: opts.period });
       }
       if ((groups.US || []).length) {
-        blocks += priorityTopHtml(groups.US, { mkt: 'US', title: '🇺🇸 미국 주식 TOP 3', hint: hint });
+        blocks += priorityTopHtml(groups.US, { mkt: 'US', title: '🇺🇸 미국 주식 TOP 3', hint: hint, period: opts.period });
       }
       if (!blocks) {
         return '<section class="priority-top" data-mkt="ALL">' +
@@ -5448,7 +5594,8 @@
     return priorityTopHtml(groups[seg.id] || [], {
       mkt: seg.id,
       title: seg.emoji + ' ' + seg.label + ' · 오늘의 투자 우선순위 TOP 3',
-      hint: hint
+      hint: hint,
+      period: opts.period
     });
   }
 
@@ -5474,9 +5621,9 @@
     var c = info.counts || {};
     return '<div class="rise-link">' +
       '<span class="rl-emoji">🔥</span>' +
-      '<span class="rl-text"><b>매집 세력 포착</b> 최근 30영업일 <b>평균</b> 거래량이 직전 3개월 평균의 3배 이상인데 주가가 +3% 이하인 종목 ' +
+      '<span class="rl-text"><b>매집 세력 포착</b> 30일 평균 거래량 3배↑ · 주가 +3% 이하 ' +
       '<b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
-      '<small>30일 평균 3배 이상 전체 ' + (c.cond1 || 0) + '개</small></span>' +
+      '<small>3배↑ 전체 ' + (c.cond1 || 0) + '개</small></span>' +
       '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
   }
 
@@ -5491,16 +5638,15 @@
       return '<span class="st-item ' + (x.above ? 'up' : 'down') + '">' + x.label + ' MA200 ' +
         (x.above ? '위' : '아래') + ' <b>' + pct(x.position_pct, 1) + '</b></span>';
     };
-    return '<div class="strat-trend"><b>시장 추세 필터</b>' + one(kr) + one(us) + '<small>' +
-      (STATE.preset === 'dual'
-        ? '듀얼 모멘텀은 지수가 MA200 위일 때만 매수하고, 아래면 현금·방어 자산 비중을 높이는 것이 원칙입니다.'
-        : '지수 MA200 대비 시장 위치입니다. 검증 전략과 함께 참고하세요.') +
-      '</small></div>';
+    return '<div class="strat-trend"><b>시장 추세 필터</b>' + one(kr) + one(us) +
+      (STATE.preset === 'dual' ? '<small>지수가 MA200 위일 때만 매수, 아래면 현금 비중 ↑</small>' : '') +
+      '</div>';
   }
 
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
+    if (!STATE.periodSel) STATE.periodSel = 'ALL';
     if (!STATE.sort) STATE.sort = { key: 'priority', dir: -1 };
     var all = STATE.data.stocks || [];
     var counts = allTags();
@@ -5546,6 +5692,27 @@
 
     var favCount = all.filter(function (s) { return isFav(s.code); }).length;
 
+    // 4-1) 투자 기간 3단 — ⚡ 1일단타 / 📈 중기보유 / 🏦 장기보유 / 전체
+    var per = STATE.periodSel;
+    var minFit = periodMinFit();
+    var universe = all.filter(asset.test);
+    var perCount = function (id) {
+      return universe.filter(function (s) {
+        var ps = periodScoresOf(s), v = ps && ps.scores ? ps.scores[id] : null;
+        return v !== null && v !== undefined && v >= minFit;
+      }).length;
+    };
+    var periodHtml = '<div class="per-seg" role="tablist" aria-label="투자 기간">' +
+      '<span class="per-seg-label">투자 기간</span>' +
+      '<button type="button" role="tab" class="per-chip all' + (per === 'ALL' ? ' on' : '') + '"' +
+        ' aria-selected="' + (per === 'ALL') + '" data-period="ALL" title="종목마다 가장 잘 맞는 기간을 배지로 보여 줍니다">' +
+        '전체<span class="cnt">' + universe.length + '</span></button>' +
+      PERIOD_DEFS.map(function (d) {
+        return '<button type="button" role="tab" class="per-chip ' + d.id + (per === d.id ? ' on' : '') + '"' +
+          ' aria-selected="' + (per === d.id) + '" data-period="' + d.id + '" title="' + escHtml(d.desc + ' · ' + d.keep) + '">' +
+          d.emoji + ' ' + d.label + '<span class="cnt">' + perCount(d.id) + '</span></button>';
+      }).join('') + '</div>';
+
     // 5) 거르기
     var q = String(STATE.screenQuery || '').trim();
     var stocks = all.filter(function (s) {
@@ -5554,6 +5721,11 @@
       if (STATE.screenKrx !== 'ALL' && (s.market !== 'KR' || (s.krx || '') !== STATE.screenKrx)) return false;
       if (q && !assetMatch(q, s.name, s.code, s.keywords)) return false;
       if (!timing.test(s)) return false;
+      if (per !== 'ALL') {
+        var ps0 = periodScoresOf(s);
+        var pv0 = ps0 && ps0.scores ? ps0.scores[per] : null;
+        if (pv0 === null || pv0 === undefined || pv0 < minFit) return false;
+      }
       if (preset && !preset.test(s)) return false;
       for (var i = 0; i < conds.length; i++) if (!conds[i].test(s)) return false;
       return true;
@@ -5563,11 +5735,26 @@
     //    검증 전략 프리셋을 고르면 그 기법 점수(모멘텀·가치+퀄리티·고점 근접도 등) 높은 순서로 정렬한다.
     var presetScore = (preset && typeof preset.score === 'function') ? preset.score : null;
     STATE.pmap = {};
-    stocks.forEach(function (s) { STATE.pmap[String(s.code)] = priorityOf(s); });
+    stocks.forEach(function (s) {
+      var pr0 = priorityOf(s);
+      pr0.ps = periodScoresOf(s);
+      STATE.pmap[String(s.code)] = pr0;
+    });
+    var periodVal = function (s) {
+      var ps = (STATE.pmap[String(s.code)] || {}).ps;
+      if (!ps || !ps.scores) return -1;
+      var id = per !== 'ALL' ? per : ps.best;
+      var v = ps.scores[id];
+      return (v === null || v === undefined) ? -1 : v;
+    };
     var ranked = stocks.slice().sort(function (a, b) {
       if (presetScore) {
         var ps = presetScore(b) - presetScore(a);
         if (isFinite(ps) && ps !== 0) return ps;
+      }
+      if (per !== 'ALL') {
+        var dp = periodVal(b) - periodVal(a);
+        if (dp !== 0) return dp;
       }
       var d = STATE.pmap[String(b.code)].value - STATE.pmap[String(a.code)].value;
       if (d !== 0) return d;
@@ -5605,15 +5792,11 @@
       ? stocks.reduce(function (t, s) { return t + (s.change_pct || 0); }, 0) / stocks.length : null;
     var netBuyN = stocks.filter(function (s) { var n = supplyNet(s); return n !== null && n > 0; }).length;
     var above200 = stocks.filter(function (s) { var p = ma200Pos(s); return p !== null && p > 0; }).length;
-    var sent = stocks.length
-      ? (buyN > sellN ? '지금 조건에서는 <b>매수 신호가 더 많은 종목</b>이 잡혔어요 — 사는 쪽에 힘이 있는 구간이에요.'
-        : sellN > buyN ? '조건에 맞아도 <b>매도 신호가 더 많은 종목</b>이 섞여 있어요 — 차트를 꼭 확인하고 들어가세요.'
-          : '<b>매수와 매도 신호가 비슷</b>하게 섞였어요 — 종목별 차트를 보고 고르세요.')
-      : '<b>조건에 맞는 종목이 없어요.</b> 조건을 하나씩 풀거나 프리셋을 바꿔 보세요.';
 
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
-      '<span class="ss-scope">' + asset.emoji + ' ' + asset.label + '</span>' +
+      '<span class="ss-scope">' + asset.emoji + ' ' + asset.label +
+        (per === 'ALL' ? '' : ' · ' + periodDef(per).emoji + ' ' + periodDef(per).label + ' ' + minFit + '점↑') + '</span>' +
       (STATE.asset === 'ALL' ? '' : '<span class="ss-of">/ 전체 ' + all.length + '종목</span>') +
       '<span class="ss-stats">' +
       triPill('buy', '매수 ' + buyN, 'sm') + triPill('neutral', '중립 ' + neuN, 'sm') + triPill('sell', '매도 ' + sellN, 'sm') +
@@ -5621,14 +5804,13 @@
       (netBuyN ? '<span class="ss-stat">외인·기관 순매수 <b>' + netBuyN + '</b></span>' : '') +
       (above200 ? '<span class="ss-stat">200일선 위 <b>' + above200 + '</b></span>' : '') +
       '</span></div>' +
-      '<p class="ss-sent">' + sent + '</p>' +
       '</div>';
 
     var head = '<th class="fav-col">★</th>' +
       '<th class="rank-col" data-sort="priority" title="투자 우선순위 순으로 정렬">순위' +
       (STATE.sort.key === 'priority' ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '') + '</th>' +
       SCREEN_COLUMNS.map(function (c) {
-      var sortable = c.key !== 'reason' && c.key !== '__act';
+      var sortable = c.key !== '__act';
       var ind = STATE.sort.key === c.key ? '<span class="sort-ind">' + (STATE.sort.dir > 0 ? '▲' : '▼') + '</span>' : '';
       return '<th' + (sortable ? ' data-sort="' + c.key + '"' : '') + '>' + c.label + ind + '</th>';
     }).join('');
@@ -5642,6 +5824,11 @@
       if (isFav(s.code)) rcls.push('is-fav');
       if (pr.rank && pr.rank <= 3) rcls.push('is-top');
       var pbadge = (preset && typeof preset.badge === 'function') ? (preset.badge(s) || '') : '';
+      // 추천 기간 칸 — 기간을 고르면 그 기간 점수·근거, '전체'면 가장 잘 맞는 기간을 보여 준다.
+      var ps = pr.ps;
+      var showId = per !== 'ALL' ? per : (ps && ps.best ? ps.best : 'm');
+      var pv = ps && ps.scores ? ps.scores[showId] : null;
+      var pwhy = (ps && ps.why) ? (ps.why[showId] || '') : '';
       return '<tr data-mkt="' + marketGroup(s) + '"' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
@@ -5650,7 +5837,8 @@
         (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm') + '</td>' +
-        '<td class="scr-reason">' + screenReason(s) +
+        '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
+        (pwhy ? '<small class="per-why">' + escHtml(pwhy) + '</small>' : '') +
         (pbadge ? '<span class="strat-badge">' + pbadge + '</span>' : '') + '</td>' +
         '<td class="num">' + fmtPrice(s.close, s.market === 'US' ? 'USD' : 'KRW') + '</td>' +
         '<td class="num ' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</td>' +
@@ -5677,6 +5865,7 @@
     $('#screenBody').innerHTML =
       riseLinkHtml() +
       assetHtml +
+      periodHtml +
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button>' +
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
@@ -5693,7 +5882,7 @@
       '<div class="chip-group"><span class="cg-label">기술적·가치 조건</span>' + chipHtml + '</div>' +
       '</div></details>' +
       sumHtml +
-      marketTopHtml(groups) +
+      marketTopHtml(groups, { period: per }) +
       '<div class="scr-toolbar">' +
       '<input id="screenQuery" class="scr-search" type="search" autocomplete="off"' +
       ' placeholder="종목명·코드 검색 (예: 삼성, 005930)" value="' + escHtml(STATE.screenQuery) + '"' +
@@ -5706,7 +5895,7 @@
         : '') +
       '<span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
-      '<span class="hint">☆ 관심종목 · 종목명/[차트]를 누르면 차트로 이동</span></div>' +
+      '<span class="hint">☆ 관심 · 종목을 누르면 차트</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
       '</tbody></table></div>' +
@@ -5715,14 +5904,23 @@
           '더 보기 (' + fmt(shown.length, 0) + ' / ' + fmt(stocks.length, 0) + '종목)</button>'
         : '') +
       foldNote('기준',
-        '순위 = 차트·타이밍 30% + 목표가 여력 20% + 수급·거래량 15% + 실적·밸류 15% + 검증 전략 20% (100점 만점, 없는 지표는 빼고 환산). ' +
-        '검증 전략 = 12-1 모멘텀·가치+퀄리티(마법공식)·신고가/VCP·쌍끌이 정배열 4기법의 충족 비율 75% + 충족 기법 강도 25%. ' +
-        (STATE.asset === 'ALL' ? '표의 순위는 전체 종목 기준이고, 위 TOP 3는 한국·미국을 따로 매긴 순위입니다. ' : '') +
-        'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance. 거래량배는 당일 ÷ 직전 20거래일 평균.');
+        '기간 점수 = ' + PERIOD_DEFS.map(function (d) { return d.emoji + ' ' + d.label + ' ' + d.desc; }).join(' / ') +
+        ' (각 0~100점, 값이 없는 지표는 빼고 환산 · ' + minFit + '점 이상이면 그 기간에 적합). ' +
+        '순위 = 차트·타이밍 30% + 목표가 여력 20% + 수급·거래량 15% + 실적·밸류 15% + 검증 전략 20%. ' +
+        'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.');
 
     var box = $('#screenBody');
     var fbox = $('.scr-filter-box', box);
     if (fbox) fbox.addEventListener('toggle', function () { STATE.scrFilterOpen = fbox.open; });
+
+    $$('[data-period]', box).forEach(function ( b ) {
+      b.addEventListener('click', function () {
+        STATE.periodSel = b.getAttribute('data-period') || 'ALL';
+        STATE.screenShow = 50;
+        STATE.sort = { key: 'priority', dir: -1 };   // 기간을 고르면 그 기간 점수 순으로
+        renderScreener();
+      });
+    });
 
     $$('[data-macro]', box).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -5773,7 +5971,7 @@
     $$('[data-reset]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
-        STATE.asset = 'ALL'; STATE.timing = 'ALL';
+        STATE.asset = 'ALL'; STATE.timing = 'ALL'; STATE.periodSel = 'ALL';
         STATE.screenQuery = ''; STATE.screenKrx = 'ALL'; STATE.screenShow = 50;
         STATE.sort = { key: 'priority', dir: -1 };
         renderScreener();
@@ -6027,10 +6225,9 @@
       RISE_TABS.map(function (t) {
         var n = t.id === 'cond1' ? c1 : c2;
         return '<button class="rise-sub' + (STATE.rising === t.id ? ' on' : '') + '" role="tab" aria-selected="' +
-          (STATE.rising === t.id ? 'true' : 'false') + '" data-rise-tab="' + t.id + '">' +
+          (STATE.rising === t.id ? 'true' : 'false') + '" data-rise-tab="' + t.id + '" title="' + escHtml(t.desc) + '">' +
           t.label + '<span class="cnt">' + n + '</span></button>';
-      }).join('') + '</div>' +
-      '<p class="rise-desc">' + tab.desc + '</p>';
+      }).join('') + '</div>';
 
     // 5) 조건 충족 표 — 주 기준은 30일 '평균' 거래량 배수, 일별 최대 배수는 보조
     var head = '<th>종목</th><th>현재가</th><th>최근 30영업일 주가</th>' +
@@ -6064,17 +6261,14 @@
           '<th>종목</th><th>30일 평균 거래량</th><th>최근 30영업일 주가</th><th>폭증일</th></tr></thead><tbody>' +
           nearRows + '</tbody></table></div>'
         : '<p class="hint">오늘은 비교할 종목이 없습니다.</p>') +
-      '<p class="hint">3배 미만은 조건 충족이 아닙니다. 위 조건 결과와 섞지 않고, 다음 갱신 때 30일 평균이 3배를 넘으면 조건 1로 올라갑니다. ' +
-      '(현재 3배 미만 ' + nearN + '종목 중 30일 평균 상위 ' + near.length + '종목만 표시)</p></div>';
+      '<p class="hint">3배 미만은 조건 충족이 아닙니다 · 3배 미만 ' + nearN + '종목 중 상위 ' + near.length + '종목만 표시</p></div>';
 
     box.innerHTML = sumHtml + formulaHtml + segHtml + subHtml + tableHtml + nearHtml +
       foldNote('산출 기준·한계',
+        '<p>' + tab.desc + '</p>' +
         '30일 평균 거래량 배수 = 최근 30영업일 <b>평균</b> 거래량 ÷ 직전 3개월(최근 30영업일을 뺀 60영업일) <b>평균</b> 거래량. ' +
-        '비교 구간은 최근 30영업일과 겹치지 않습니다(candles[-90:-30] vs candles[-30:]). ' +
-        '일별 최대 거래량 배수는 같은 기간 하루 최고 거래량 ÷ 직전 3개월 평균으로, 보조 참고치입니다. ' +
-        '조건 2의 주가 등락률은 30영업일 전 종가 대비 최신 확정 종가이며 +3.0% 이하가 해당합니다. ' +
-        '거래량은 확정 일봉(국내 종목은 NAVER 종가·거래량 보정 반영) 기준이며, 장중 실시간이 아닙니다. ' +
-        '매집은 거래량과 가격만으로 추정한 신호로 세력의 실제 매수 여부를 확인한 값이 아닙니다.');
+        '비교 구간은 최근 30영업일과 겹치지 않습니다. 일별 최대 배수는 보조 참고치입니다. ' +
+        '거래량은 확정 일봉 기준(장중 실시간 아님)이고, 매집은 거래량·가격만으로 추정한 신호입니다.');
 
     $$('[data-rise-tab]', box).forEach(function (b) {
       b.addEventListener('click', function () {
@@ -6359,7 +6553,7 @@
         '<span class="b0">안정 0~33</span><span class="b1">주의 34~66</span><span class="b2">경고 67~100</span>' +
         '<em>점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요</em>' +
       '</div>' +
-      '<p class="tr-foot">' + (M.note || '') + '</p>' +
+      foldNote('점수 복원 기준', M.note || '') +
       '</article>';
   }
 
@@ -6745,8 +6939,8 @@
       ' · 상승 유지·전환 ' + cnt.up + ' · 하락 흐름 ' + cnt.soft +
       (cnt.na ? ' · 차트 신호 없음 ' + cnt.na : '');
     var emptyNote = downN
-      ? '하락 전환 종목은 최근 3봉 안에 차트가 꺾인 종목입니다. 종목을 누르면 차트·시그널 탭에서 그 종목 차트를 엽니다.'
-      : '등록된 보유종목 중 하락 전환 경고 종목이 없습니다. 아래 흐름표로 각 종목의 상태를 계속 확인하세요.';
+      ? '하락 전환 = 최근 3봉 안에 차트가 꺾인 종목 · ④와 같은 기준'
+      : '5일 등락률은 최근 5거래일 종가 기준';
     return '<article class="card tr-card tr-pf-card">' +
       '<div class="tr-card-head pf-head"><h3>🛡️ 내 보유종목 위험 체크 <small class="hint" style="margin:0">' +
         holds.length + '종목 전부 점검</small></h3>' + badge + '</div>' +
@@ -6754,8 +6948,7 @@
         '<section class="tr-pf-list">' +
           '<p class="tr-pf-line">' + line + '</p>' +
           '<div class="tr-pf-rows">' + rows.join('') + '</div>' +
-          '<p class="tr-foot">' + emptyNote + ' 상태는 ④ 차트 레이더와 같은 기준(슈퍼트렌드·VWAP20·MACD·RSI·MFI)이며, ' +
-            '5일 등락률은 최근 5거래일 종가 기준입니다. ‘차트 신호 없음’은 이 유니버스에 일봉이 없는 종목입니다.</p>' +
+      '<p class="tr-foot">' + (emptyNote || '5일 등락률은 최근 5거래일 종가 기준') + '</p>' +
         '</section>' + guideHtml +
       '</div></article>';
   }
@@ -6792,10 +6985,8 @@
       '<div class="tr-card-head"><h3>① 해외 선행 신호</h3>' + trBadge(L.level) + '</div>' +
       trDirLine(L.direction, '방향') +
       '<div class="tr-lead-grid">' + leadItems + '</div>' +
-      '<p class="tr-foot"><b>VIX = 공포지수</b>(투자자 불안을 수치로 — 20 아래 평온, 28 위 공포) · ' +
-        '<b>미국 선물</b>은 한국장보다 먼저 열려 오늘 밤 방향을 미리 보여 줍니다. ' +
-        '환율은 서울외환시장 종가 기준입니다. ' +
-      (L.available !== undefined ? '이번 갱신에서 ' + L.available + '/4개 지표를 확인했습니다.' : '') +
+      '<p class="tr-foot"><b>VIX = 공포지수</b> (20 아래 평온 · 28 위 공포)' +
+        (L.available !== undefined ? ' · 이번 갱신 ' + L.available + '/4개 확인' : '') +
       '</p></article>';
 
     // ② 수급 변곡 — 외국인 현물 × 선물 4조합 + 프로그램 차익/비차익
@@ -6818,7 +7009,7 @@
         '<div class="cc-top"><span class="cc-pair">' + o.spot_label + ' · ' + o.fut_label + '</span>' +
           (on ? '<span class="cc-now">지금 여기</span>' : '') + '</div>' +
         '<b class="cc-title">' + o.icon + ' ' + o.title + '</b>' +
-        '<p class="cc-desc">' + o.desc + '</p>' +
+        (on ? '<p class="cc-desc">' + o.desc + '</p>' : '') +
         '</div>';
     }).join('') + '</div>';
 
@@ -6829,12 +7020,12 @@
           '<div class="tr-prog-cell">' +
             '<span class="k">차익거래</span>' +
             '<b class="v ' + cls(ps.arb) + '">' + trEok(ps.arb) + '</b>' +
-            '<p>선물·현물 가격 차이를 노린 기계적 단타 — 만기·괴리가 풀리면 빠져나갑니다</p>' +
+            '<p>기계적 단타(만기·괴리)</p>' +
           '</div>' +
           '<div class="tr-prog-cell core">' +
             '<span class="k">비차익거래 <em>핵심</em></span>' +
             '<b class="v ' + cls(ps.non_arb) + '">' + trEok(ps.non_arb) + '</b>' +
-            '<p>외국인·연기금 등 큰손이 실제 주식 바스켓을 사고파는 진짜 방향성 수급</p>' +
+            '<p>큰손의 실제 주식 수급</p>' +
           '</div>' +
         '</div>' +
         (ps.line ? '<p class="tr-prog-line ' + trDirCls(ps.tag) + '">→ ' + ps.line + '</p>' : '') +
@@ -6857,7 +7048,7 @@
       '</div>' +
       progHtml +
       (combo.insight ? '<p class="tr-combo-why"><b>왜 이런 해석?</b> ' + combo.insight + '</p>' : '') +
-      (S.headline ? '<p class="tr-foot">' + S.headline + '</p>' : '') +
+      foldNote('수급 숫자 기준', S.headline || '') +
       '</article>';
 
     // ③ 시장 체력(ADR)
@@ -6894,8 +7085,9 @@
           '<br>지수와 종목 중앙값의 괴리 ' + (B.divergence > 0 ? '+' : '') + fmt(B.divergence, 2) + '%p' +
           (B.divergence > 1 ? ' — 지수보다 체감이 나쁩니다.' : B.divergence < -1 ? ' — 지수보다 체감이 낫습니다.' : ' — 지수와 종목 흐름이 비슷합니다.')) +
       '</p>' +
-      '<p class="tr-foot"><b>ADR = 오른 종목 수 ÷ 내린 종목 수</b>(1.0이면 반반, 0.5면 오른 종목이 내린 종목의 절반). ' +
-        (B.note || '') + '</p>' +
+      '<p class="tr-foot"><b>ADR = 오른 종목 수 ÷ 내린 종목 수</b> (1.0 = 반반) · 유니버스 ' +
+        (B.total || 0) + '종목 · 중앙값 ' + pct(B.median_pct) + '</p>' +
+      foldNote('집계 기준', B.note || '') +
       '</article>';
 
     // ④ 차트 전환 레이더
@@ -6924,24 +7116,25 @@
           '<span class="cnt">' + (R.catch_total || 0) + '</span></button>' +
       '</div>' +
       '<div class="tr-names">' + listHtml + '</div>' +
-      '<p class="tr-foot"><b>슈퍼트렌드</b> = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표 · ' +
-        '<b>VWAP</b> = 거래량까지 반영한 그날의 평균 매입 단가 · ' +
-        '<b>MFI 다이버전스</b> = 가격과 자금흐름이 반대로 움직이며 힘이 빠지는 신호. ' +
-        '최근 ' + (R.window || 3) + '봉(오늘 포함) 기준 · 유니버스 ' + (R.scanned || 0) + '종목 중 ' +
-        '하락 전환 ' + (R.warn_total || 0) + ' · 상승 전환 ' + (R.catch_total || 0) + '종목. ' +
-        '종목을 누르면 차트·시그널 탭에서 그 종목 차트를 엽니다.' +
+      '<p class="tr-foot">최근 ' + (R.window || 3) + '봉 · 유니버스 ' + (R.scanned || 0) + '종목 중 ' +
+        '하락 전환 ' + (R.warn_total || 0) + ' · 상승 전환 ' + (R.catch_total || 0) + '종목' +
         (rows.length < (STATE.reversalTab === 'catch' ? (R.catch_total || 0) : (R.warn_total || 0))
-          ? ' 상위 ' + rows.length + '종목만 표시합니다.' : '') + '</p>' +
+          ? ' · 상위 ' + rows.length + '종목만 표시' : '') +
+        ' · 종목을 누르면 차트로 이동</p>' +
       '</article>';
 
-    // ⑤ 가이드
+    // ⑤ 가이드 — 길게 풀어 쓴 설명은 'ⓘ 신호 읽는 법'으로 접어 둔다.
     var guide = (blk.guide || []).map(function (g) {
       return '<div class="tr-guide-item"><b>' + g.n + '. ' + g.title + '</b><p>' + g.desc + '</p></div>';
     }).join('');
-    var guideHtml = guide
-      ? '<article class="card tr-card"><div class="tr-card-head"><h3>💡 이 신호들을 어떻게 읽나요?</h3></div>' +
-        '<div class="tr-guide-list">' + guide + '</div></article>'
-      : '';
+    var guideHtml = guide ? foldNote('신호 읽는 법', '<div class="tr-guide-list">' + guide + '</div>') : '';
+    // 용어는 한 곳에만 모아 둔다(카드마다 반복하지 않는다).
+    var glossaryHtml = foldNote('용어 풀이',
+      '<b>슈퍼트렌드</b> = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표 · ' +
+      '<b>VWAP</b> = 거래량까지 반영한 그날의 평균 매입 단가 · ' +
+      '<b>MFI</b> = 자금흐름지수(가격과 자금이 반대로 움직이면 힘이 빠지는 신호) · ' +
+      '<b>프로그램 차익</b> = 선물·현물 가격차를 노린 기계적 매매 · ' +
+      '<b>비차익</b> = 큰손의 실제 주식 바스켓 매매 · 환율은 서울외환시장 종가 기준.');
 
     // ⑤ 일자별 추이 → 경보 바로 아래, ⑧ 오늘 장중 타임라인, ⑥ 업종 자금 이동, ⑦ 보유종목 체크,
     //   ⑨ 과거 경고 검증(백테스트), 가이드
@@ -6954,7 +7147,7 @@
     STATE.trNarrow = (window.innerWidth || 1280) < 700;
 
     box.innerHTML = histHtml + intradayHtml + trapHtml + leadHtml + supHtml + breadthHtml + radarHtml +
-      sectorHtml + pfHtml + btHtml + guideHtml;
+      sectorHtml + pfHtml + btHtml + glossaryHtml + guideHtml;
 
     bindTrHistory(box, blk.history || []);
     $$('[data-goto-pf]', box).forEach(function (b) {
@@ -7004,10 +7197,9 @@
         '</div>' +
       '</div>' +
       '<p class="dt-env-comment">' + escHtml(e.comment || '') + '</p>' +
-      (checks ? '<ul class="dt-env-checks">' + checks + '</ul>' : '') +
       (ev ? '<div class="dt-env-ev">' + ev + '</div>' : '') +
-      '<p class="dt-env-foot">기준 ' + fmtBizDate(blk.asof) + ' · ' +
-        escHtml(blk.basis || '') + '</p>' +
+      (checks ? foldNote('오늘 행동 지침', '<ul class="dt-env-checks">' + checks + '</ul>') : '') +
+      foldNote('기준·한계', '기준 ' + fmtBizDate(blk.asof) + ' · ' + escHtml(blk.basis || '')) +
     '</article>';
   }
 
@@ -7043,7 +7235,6 @@
             (p.target_high && p.target_high !== p.target_low ? '~' + fmt(p.target_high, 0) + '원' : '') + '</b></span>' +
         '</div>' +
         '<p class="dt-why">' + escHtml(p.reason || '') + '</p>' +
-        (p.caution ? '<p class="dt-care">⚠ ' + escHtml(p.caution) + '</p>' : '') +
       '</div>' +
       '<div class="dt-score"><b>' + fmt(p.score, 1) + '</b><small>점</small></div>' +
     '</div>';
@@ -7064,45 +7255,46 @@
       : '<p class="dt-empty">이 유형에 맞는 후보가 오늘은 없습니다. 다른 유형을 눌러 보세요.</p>';
     return '<article class="card dt-card">' +
       '<div class="dt-card-head"><h3>② 오늘의 종목 TOP 후보</h3>' +
-        '<small>점수 높은 순 · 카드를 누르면 차트가 열립니다' +
+        '<small>점수 높은 순 · 누르면 차트' +
         (rtOn() ? ' · 현재가·등락률·거래대금은 KIS 실시간' : '') +
         (blk.universe && blk.universe.kr_total
-          ? ' · 국내 ' + blk.universe.kr_total + '종목에서 ' + (blk.universe.candidates || 0) + '종목 통과'
+          ? ' · 국내 ' + blk.universe.kr_total + '종목 중 ' + (blk.universe.candidates || 0) + '통과'
           : '') + '</small></div>' +
       '<div class="dt-filters">' + chips + '</div>' +
       '<div class="dt-list">' + list + '</div>' +
-      '<p class="dt-foot">' + (blk.score_rule ? '<b>점수 기준</b> — ' + escHtml(blk.score_rule.note || '') : '') + '</p>' +
-      (blk.type_note ? foldNote('공략 유형 3가지 설명',
-        ['breakout', 'vwap', 'rebound'].map(function (k) {
+      foldNote('점수 기준·공략 유형',
+        (blk.score_rule ? '<p><b>점수</b> — ' + escHtml(blk.score_rule.note || '') + '</p>' : '') +
+        (blk.type_note ? ['breakout', 'vwap', 'rebound'].map(function (k) {
           var lbl = null;
           (blk.types || []).forEach(function (t) { if (t.key === k) lbl = t.label; });
           return '<p><b>' + escHtml(lbl || k) + '</b> — ' + escHtml((blk.type_note || {})[k] || '') + '</p>';
-        }).join('') +
-        '<p>목표 구간은 현재가(눌림목은 VWAP) 기준 +3~5%, 손절은 -2% 또는 VWAP 이탈로 잡았습니다. ' +
-        '가격은 참고값이고 호가단위·체결 가능성은 진입 전에 꼭 다시 확인하세요.</p>') : '') +
+        }).join('') : '') +
+        '<p>목표 = 현재가(눌림목은 VWAP) +3~5%, 손절 = -2% 또는 VWAP 이탈. 단타는 확률 게임이라 이 목록은 관찰 후보일 뿐입니다.</p>') +
     '</article>';
   }
 
   function dtGuideCard(blk) {
     var sessions = (blk.sessions || []).map(function (s) {
-      return '<div class="dt-session ' + escHtml(s.tone || 'rest') + '">' +
+      return '<div class="dt-session ' + escHtml(s.tone || 'rest') + '" title="' + escHtml(s.care || '') + '">' +
         '<span class="dt-time">' + escHtml(s.time) + '</span>' +
         '<b>' + escHtml(s.title) + '</b>' +
         '<p class="act">' + escHtml(s.act) + '</p>' +
         (s.watch ? '<p class="watch">👀 ' + escHtml(s.watch) + '</p>' : '') +
-        (s.care ? '<p class="care">⚠ ' + escHtml(s.care) + '</p>' : '') +
       '</div>';
     }).join('');
     var rules = (blk.rules || []).map(function (r) {
       return '<li><b>' + escHtml(r.n) + '. ' + escHtml(r.title) + '</b><p>' + escHtml(r.desc) + '</p></li>';
     }).join('');
+    var careLines = (blk.sessions || []).filter(function (s) { return s.care; }).map(function (s) {
+      return '<li><b>' + escHtml(s.time) + '</b> — ' + escHtml(s.care) + '</li>';
+    }).join('');
     return '<article class="card dt-card">' +
-      '<div class="dt-card-head"><h3>③ 장 시간대별 단타 전략 &amp; 5대 철칙</h3>' +
+      '<div class="dt-card-head"><h3>③ 장 시간대별 단타 전략</h3>' +
         '<small>시간대를 지키는 것만으로 손실의 절반을 줄입니다</small></div>' +
       '<div class="dt-sessions">' + sessions + '</div>' +
-      '<h4 class="dt-rules-head">🔒 지켜야 할 5대 철칙</h4>' +
-      '<ol class="dt-rules">' + rules + '</ol>' +
-      (blk.note ? '<p class="dt-foot">' + escHtml(blk.note) + '</p>' : '') +
+      (rules || careLines ? foldNote('5대 철칙·시간대 주의',
+        (rules ? '<ol class="dt-rules">' + rules + '</ol>' : '') +
+        (careLines ? '<ul class="dt-cares">' + careLines + '</ul>' : '')) : '') +
     '</article>';
   }
 

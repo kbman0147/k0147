@@ -155,6 +155,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
   else if (sel === '[data-preset]') attr = 'data-preset';
+  else if (sel === '[data-period]') attr = 'data-period';
   else if (sel === '.hm-tile') attr = 'data-sector';
   if (attr) {
     re = new RegExp(attr + '="([^"]+)"', 'g');
@@ -1022,6 +1023,59 @@ try {
   });
 } catch (e) { out.errors.push('strat presets: ' + (e && e.stack ? e.stack : e)); }
 
+// ---- 투자 기간 3단: ⚡ 1일단타 · 📈 중기보유 · 🏦 장기보유 ----
+out.period = {};
+try {
+  var sTab4 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTab4 && sTab4._h && sTab4._h.click) sTab4._h.click();
+  var sh4 = function(){ return (__els['#screenBody'] || {})._html || ''; };
+  var chipsP = function(){ return __parsed['[data-period]'] || []; };
+  var rowsP = function(h){ return (h.match(/<tr data-mkt=/g) || []).length; };
+  var badges4 = function(h){ return {
+    d: (h.match(/class="per-badge d/g) || []).length,
+    m: (h.match(/class="per-badge m/g) || []).length,
+    l: (h.match(/class="per-badge l/g) || []).length,
+    none: (h.match(/class="per-badge none/g) || []).length
+  }; };
+  var scoresOf = function(h, id){ return (h.match(new RegExp('class="per-badge ' + id + '(?: hi| fit| low)?">[^<]*<b>(\\d+)<\\/b>', 'g')) || []).map(function(x){ return Number(x.replace(/[^0-9]/g, '')); }); };
+  out.period.chips = chipsP().map(function(b){ return b.getAttribute('data-period'); });
+  var h0 = sh4();
+  out.period.head = (h0.match(/추천 기간/g) || []).length;
+  out.period.all = { rows: rowsP(h0), badges: badges4(h0), why: (h0.match(/class="per-why"/g) || []).length,
+                     top: (h0.match(/class="pt-per"/g) || []).length,
+                     bad: h0.indexOf('undefined') >= 0 || h0.indexOf('NaN') >= 0 };
+  ['d', 'm', 'l'].forEach(function(pid){
+    var chip = chipsP().filter(function(b){ return b.getAttribute('data-period') === pid; })[0];
+    if (chip && chip._h && chip._h.click) chip._h.click();
+    var h = sh4();
+    var sc = scoresOf(h, pid);
+    var sorted = true;
+    for (var i = 1; i < sc.length; i++) { if (sc[i] > sc[i-1]) { sorted = false; break; } }
+    var other = 0;
+    ['d','m','l'].forEach(function(k){ if (k !== pid) other += badges4(h)[k]; });
+    out.period[pid] = {
+      rows: rowsP(h), own: badges4(h)[pid], other: other, why: (h.match(/class="per-why"/g) || []).length,
+      on: h.indexOf('per-chip ' + pid + ' on') >= 0, sorted: sorted, first: sc.slice(0, 3),
+      scope: h.indexOf('60점↑') >= 0, top: (h.match(/class="pt-per"/g) || []).length,
+      minOk: sc.length ? sc[sc.length-1] >= 60 : false,
+      bad: h.indexOf('undefined') >= 0 || h.indexOf('NaN') >= 0
+    };
+    var chip2 = chipsP().filter(function(b){ return b.getAttribute('data-period') === pid; })[0];
+    if (chip2 && chip2._h && chip2._h.click) chip2._h.click();
+  });
+  var allChip = chipsP().filter(function(b){ return b.getAttribute('data-period') === 'ALL'; })[0];
+  if (allChip && allChip._h && allChip._h.click) allChip._h.click();
+  out.period.back = rowsP(sh4());
+  // 데이터에 period_scores 가 없을 때(예전 JSON) 화면이 스스로 추정해 배지를 그리는지
+  var bakPS = DATA.stocks.map(function(s){ var v = s.period_scores; delete s.period_scores; return v; });
+  if (sTab4 && sTab4._h && sTab4._h.click) sTab4._h.click();
+  var he = sh4();
+  out.period.fallback = { badges: badges4(he), why: (he.match(/class="per-why"/g) || []).length,
+                          bad: he.indexOf('undefined') >= 0 || he.indexOf('NaN') >= 0 };
+  DATA.stocks.forEach(function(s, i){ if (bakPS[i]) s.period_scores = bakPS[i]; });
+  if (sTab4 && sTab4._h && sTab4._h.click) sTab4._h.click();
+} catch (e) { out.errors.push('period: ' + (e && e.stack ? e.stack : e)); }
+
 // ---- 보유종목·실적: 예시 포트폴리오 → 평가·타이밍·실적 렌더 ----
 out.pf = {};
 try {
@@ -1575,7 +1629,7 @@ try {
     badges: r0.slice(0, 4).map(function (x) { return x.badge; }),
     ranks: r0.map(function (x) { return x.rank; }),
     sellRanks: r0.filter(function (x) { return x.kind === 'sell'; }).map(function (x) { return Number(x.rank); }),
-    style: h0.indexOf('차트·목표가·수급·실적 + 검증 전략 종합 참고 순위') >= 0,
+    style: h0.indexOf('종합 참고 순위') >= 0,
     note: h0.indexOf('차트·타이밍 30%') >= 0 && h0.indexOf('검증 전략 20%') >= 0,
     all: r0.map(function (x) { return x.rank + '.' + x.name + ':' + x.kind + ':' + x.score; }),
     top: screenTop(h0),
@@ -3663,6 +3717,26 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             else:
                 out.append(("버튼: 종목 발굴 표 머리글 정렬", True))
 
+            # 투자 기간 3단 — 칩을 누르면 그 기간 60점 이상만 그 기간 점수 순으로
+            click_sel('[data-period="ALL"]')
+            per_all = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+            per_badges = jss("() => document.querySelectorAll('#screenBody .per-badge').length")
+            for pid in ("d", "m", "l"):
+                click_sel('[data-period="' + pid + '"]')
+                p_rows = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+                p_own = jss("() => document.querySelectorAll('#screenBody .per-badge." + pid + "').length")
+                p_other = jss("() => document.querySelectorAll('#screenBody .per-badge.d, #screenBody .per-badge.m, #screenBody .per-badge.l').length") - p_own
+                p_min = jss("() => [...document.querySelectorAll('#screenBody .per-badge b')].map(b => Number(b.textContent))")
+                on = jss("(id) => { const b = document.querySelector('[data-period=\"' + id + '\"]');"
+                         " return b && b.classList.contains('on'); }", pid)
+                ok = bool(on) and p_rows > 0 and p_own > 0 and p_other == 0 and (not p_min or min(p_min) >= 60)
+                out.append(("버튼: 기간 " + pid + " → " + str(p_rows) + "행 · 배지 " + str(p_own) + "개 · 최저 " +
+                            (str(min(p_min)) if p_min else "-") + "점", ok))
+            click_sel('[data-period="ALL"]')
+            per_back = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+            out.append(("버튼: 기간 전체 복귀(" + str(per_back) + "행 · 배지 " + str(per_badges) + "개)",
+                        per_back == per_all and per_badges > 0))
+
             # 6) 매집 포착 — 조건·시장 필터·종목 이동
             click_sel("#tab-rising")
             click_sel('[data-rise-tab="cond2"]')
@@ -3901,6 +3975,13 @@ fetch = function(){ return {
         ("스크리너 요약 카드", "screen-summary" in res["html"]["#screenBody"]),
         ("스크리너 한 줄 이유·바로가기", "scr-reason" in res["html"]["#screenBody"]
             and "기업분석" in res["html"]["#screenBody"]),
+        ("스크리너 투자 기간 3단 칩(⚡·📈·🏦 + 전체)",
+            all(f'data-period="{i}"' in res["html"]["#screenBody"] for i in ("ALL", "d", "m", "l"))
+            and "1일단타" in res["html"]["#screenBody"] and "중기보유" in res["html"]["#screenBody"]
+            and "장기보유" in res["html"]["#screenBody"]),
+        ("스크리너 행마다 추천 기간 배지·근거 한 줄", "per-badge" in res["html"]["#screenBody"]
+            and "per-why" in res["html"]["#screenBody"] and "추천 기간" in res["html"]["#screenBody"]),
+        ("스크리너 TOP 3에도 기간 배지", "pt-per" in res["html"]["#screenBody"]),
         ("스크리너 정렬 셀렉트", "sortSelect" in res["html"]["#screenBody"]),
         ("차트 탭 시그널", "13대 기법 가중치 종합" in res["afterTabs"]["chart"]),
         ("차트 탭 지지/저항", "지지 S1" in res["afterTabs"]["chart"]),

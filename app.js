@@ -6203,7 +6203,7 @@
           (S.headline ? '<p class="tr-foot">' + S.headline + '</p>' : '') +
         '</section>' +
         '<section class="tr-breadth"><div class="tr-subhead"><h4>시장 내부 체력</h4>' +
-          '<small class="hint" style="margin:0">ADR ' + trNum(B.adr, 2) + '</small></div>' +
+          '<small class="hint" style="margin:0">ADR ' + trNum(B.adr, 2) + (B.scope ? ' · ' + B.scope : '') + '</small></div>' +
           '<div class="tr-adr-nums">' +
             '<div class="n up">' + (B.up || 0) + '<small>상승</small></div>' +
             '<div class="n flat">' + (B.flat || 0) + '<small>보합</small></div>' +
@@ -6217,7 +6217,12 @@
           '<div class="tr-adr-legend"><span><b class="up">상승</b> ' + uw.toFixed(1) + '%</span>' +
             '<span><b class="down">하락</b> ' + dw.toFixed(1) + '%</span>' +
             '<span>코스피 ' + pct(B.index_pct) + '</span>' +
-            '<span>중앙값 ' + pct(B.median_pct) + '</span></div>' +
+            '<span>중앙값 ' + pct(B.median_pct) + '</span>' +
+            (B.markets ? Object.keys(B.markets).map(function (k) {
+              var mk = B.markets[k] || {};
+              return '<span>' + (k === 'KOSPI' ? '코스피' : '코스닥') + ' ' +
+                (mk.rise + mk.upper) + '↑/' + (mk.fall + mk.lower) + '↓</span>';
+            }).join('') : '') + '</div>' +
           '<p class="tr-adr-line">' + (B.summary || '') +
             (B.divergence === null || B.divergence === undefined ? '' :
               '<br>지수와 종목 중앙값의 괴리 ' + (B.divergence > 0 ? '+' : '') + fmt(B.divergence, 2) + '%p' +

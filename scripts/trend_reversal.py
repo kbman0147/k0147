@@ -653,14 +653,48 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
 # ③ 시장 내부 체력(ADR)
 # --------------------------------------------------------------------------------------
 
+def collect_market_breadth() -> Optional[Dict[str, Any]]:
+    """네이버 증권 지수 통합 API 의 upDownStockInfo — 코스피·코스닥 **전 종목** 등락 수.
+
+    (상한가 rise/upper, 하한가 fall/lower, 보합 steady). 실패하면 None → 유니버스로 대체한다.
+    """
+    out: Dict[str, Any] = {}
+    for mkt in ("KOSPI", "KOSDAQ"):
+        d = _http_json(f"https://m.stock.naver.com/api/index/{mkt}/integration", retries=1, timeout=15)
+        info = ((d or {}).get("upDownStockInfo") or {})
+        def _n(v: Any) -> int:
+            return int(float(str(v if v is not None else 0).replace(",", "").strip() or 0))
+        try:
+            out[mkt] = {
+                "upper": _n(info.get("upperCount")),
+                "rise": _n(info.get("riseCount")),
+                "lower": _n(info.get("lowerCount")),
+                "fall": _n(info.get("fallCount")),
+                "steady": _n(info.get("steadyCount")),
+            }
+        except (TypeError, ValueError):
+            return None
+        if not info:
+            return None
+    return out
+
+
 def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, Any]],
-                  supply: Dict[str, Any]) -> Dict[str, Any]:
+                  supply: Dict[str, Any], market: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     kr = [s for s in stocks if s.get("market") == "KR" and (s.get("asset_type") or "STOCK") == "STOCK"]
     chg = [s.get("change_pct") for s in kr if isinstance(s.get("change_pct"), (int, float))]
-    up = sum(1 for c in chg if c > 0)
-    dn = sum(1 for c in chg if c < 0)
-    flat = sum(1 for c in chg if c == 0)
-    total = len(chg)
+    u_up = sum(1 for c in chg if c > 0)
+    u_dn = sum(1 for c in chg if c < 0)
+    u_flat = sum(1 for c in chg if c == 0)
+    if market:
+        up = sum(m["rise"] + m["upper"] for m in market.values())
+        dn = sum(m["fall"] + m["lower"] for m in market.values())
+        flat = sum(m["steady"] for m in market.values())
+        scope = "코스피+코스닥 전 종목"
+    else:
+        up, dn, flat = u_up, u_dn, u_flat
+        scope = "국내 시총 상위 350종목(코스피 200·코스닥 150)"
+    total = up + dn + flat
     adr = (up / dn) if dn else (99.0 if up else 1.0)
     ks = next((i for i in indices if i.get("key") == "KOSPI"), None) or {}
     kq = next((i for i in indices if i.get("key") == "KOSDAQ"), None) or {}
@@ -684,18 +718,24 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
                + ("하락 우위가 뚜렷해 지수보다 체감이 나쁩니다" if adr < 0.6
                   else "상승·하락이 균형에 가깝습니다" if adr <= 1.6
                   else "상승 종목이 크게 우위입니다"))
+    note = ("네이버 증권 지수 통합 API 의 등락 종목 수(상한가·하한가 포함)를 코스피·코스닥 합산한 값이며, "
+            "지수 등락률은 이번 수집 시점(1시간 단위) 값이라 두 시각이 조금 다를 수 있습니다."
+            if market else
+            "전 시장 등락 종목 수를 받지 못해 이 플랫폼의 국내 유니버스 350종목으로 대신 계산했습니다.")
+    note += (f" 유니버스 350종목만 보면 상승 {u_up} · 하락 {u_dn} · 보합 {u_flat}이고, "
+             "중앙값·괴리는 유니버스 기준입니다.")
     return {
         "level": lv, "label": LEVEL_LABEL[lv],
+        "scope": scope, "markets": market,
         "up": up, "down": dn, "flat": flat, "total": total, "adr": round(adr, 3),
         "up_pct": round(up / total * 100, 1) if total else None,
         "limit_up": limit_up, "limit_down": limit_dn,
         "index_pct": idx_pct, "kosdaq_pct": kq.get("change_pct"), "median_pct": med,
         "divergence": divergence,
+        "universe": {"up": u_up, "down": u_dn, "flat": u_flat, "total": len(chg)},
         "asof": (supply or {}).get("bizdate"),
-        "universe": "국내 시총 상위 350종목(코스피 200·코스닥 150) 중 등락률이 있는 종목",
         "summary": summary,
-        "note": ("KRX 코스피·코스닥 전체 상승/하락 종목 수는 공개 API로 한 번에 주지 않아, "
-                 "이 플랫폼이 수집하는 국내 유니버스 350종목으로 계산합니다(전 시장 대용)."),
+        "note": note,
     }
 
 
@@ -819,7 +859,10 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         bits.append(f"프로그램 {prog['value']:+,.0f}억")
     sup["headline"] = " · ".join(bits) + (f" — {sup['summary']}" if bits else "")
 
-    breadth = build_breadth(stocks, indices, supply)
+    mkt_breadth = collect_market_breadth()
+    if mkt_breadth is None and warn:
+        warn("추세 전환: 전 시장 등락 종목 수를 받지 못해 국내 유니버스로 대체합니다")
+    breadth = build_breadth(stocks, indices, supply, mkt_breadth)
     radar = build_radar(stocks)
     ratio = (radar["warn_total"] / radar["scanned"]) if radar["scanned"] else 0.0
     if radar["warn_total"] == 0 and radar["catch_total"] == 0:
@@ -855,7 +898,8 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "supply": ("② 수급 변곡 — 외국인 현물 " + _eok(f_spot.get("value"))
                    + ("(매도 전환)" if f_spot.get("flip") else "")
                    + f" · 선물 {_contract(f_fut.get('value'))} · 프로그램 {_eok(prog.get('value'))}"),
-        "breadth": (f"③ 시장 체력 — 상승 {breadth['up']} vs 하락 {breadth['down']}종목(ADR {breadth['adr']:.2f}), "
+        "breadth": (f"③ 시장 체력 — 상승 {breadth['up']} vs 하락 {breadth['down']}종목"
+                    f"({breadth.get('scope') or ''} ADR {breadth['adr']:.2f}), "
                     f"코스피 {_p(breadth.get('index_pct'))}"),
         "radar": (f"④ 차트 레이더 — 하락 전환 {radar['warn_total']}종목 vs "
                   f"상승 전환 {radar['catch_total']}종목"),

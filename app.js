@@ -1430,8 +1430,6 @@
     if (!m) return '';
     var on = macroEnabled();
     var tone = m.tone || 'neutral';
-    var how = m.regime === 'defense' ? '방어주·인버스 +, 성장주 −'
-      : (m.regime === 'offense' ? '성장·수출 +, 방어주 −' : 'D램·유동성에 따라 성장주 ±1');
     return '<div class="macro-bar' + (on ? ' on' : '') + '">' +
       '<span class="macro-badge">' + (on ? '🌐 매크로 국면 반영 중' : '🌐 매크로 국면 꺼짐') + '</span>' +
       '<span class="macro-state ' + tone + '">' + (m.regime_label || '') +
@@ -5854,7 +5852,12 @@
     }).join('');
 
     var sortOpts = SORTS.map(function (o) {
-      return '<option value="' + o.key + '"' + (STATE.sort.key === o.key ? ' selected' : '') + '>' + o.label + '</option>';
+      var lab = o.label;
+      // 기간을 고르면 1순위 기준이 그 기간 적합도다 — 셀렉트에도 그렇게 보이게 한다.
+      if (o.key === 'priority' && per !== 'ALL') {
+        lab = periodDef(per).emoji + ' ' + periodDef(per).label + ' 적합도 순';
+      }
+      return '<option value="' + o.key + '"' + (STATE.sort.key === o.key ? ' selected' : '') + '>' + lab + '</option>';
     }).join('');
 
     // 모바일에서는 조건 묶음을 접어 두어 결과 표가 첫 화면에 보이게 한다.

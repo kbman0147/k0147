@@ -29,7 +29,8 @@
     python3 scripts/trend_reversal.py                 # data/market_data.json 의 trend_reversal 만 다시 만든다
     python3 scripts/trend_reversal.py --check         # 계산 점검(지표 일치율·검출 종목 수)만 출력
 
-과거 확정 점수는 `data/reversal_history.json` 에 날짜별로 누적된다(fetch_data.py 실행 때 자동 기록).
+과거 확정 점수는 `data/reversal_history.json` 에 날짜별로 누적되고(fetch_data.py 실행 때 자동 기록),
+그 파일을 커밋하지 못하는 실행 환경에서는 직전 market_data.json 의 trend_reversal.history 를 이어받는다.
 """
 
 from __future__ import annotations
@@ -888,6 +889,21 @@ def load_recorded_history(path: Optional[str] = None) -> Dict[str, Dict[str, Any
     return out
 
 
+def recorded_from_block(block: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """직전 market_data.json 의 trend_reversal.history 에서 그날의 실제 점수를 가져온다.
+
+    GitHub Actions 처럼 data/reversal_history.json 을 커밋하지 못하는 환경에서도
+    앞서 계산한 확정 점수가 market_data.json 을 타고 다음 실행으로 이어진다.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    for h in ((block or {}).get("history") or []):
+        d = str(h.get("date") or "")
+        if d and isinstance(h.get("score"), (int, float)):
+            out[d] = {"date": d, "score": h["score"], "level": h.get("level"),
+                      "label": h.get("label"), "parts": h.get("parts")}
+    return out
+
+
 def record_history(blk: Dict[str, Any], path: Optional[str] = None) -> Optional[str]:
     """오늘의 실제 점수를 data/reversal_history.json 에 누적한다(같은 날짜는 최신 값으로 덮어씀).
 
@@ -1619,6 +1635,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
           indices: Optional[Sequence[Dict[str, Any]]] = None,
           sectors: Optional[Dict[str, Any]] = None,
           history_path: Optional[str] = None,
+          prev_reversal: Optional[Dict[str, Any]] = None,
           warn=None) -> Dict[str, Any]:
     fx = fx or {}
     supply = supply or {}
@@ -1735,7 +1752,8 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     overall["concise"] = concise
 
     # ⑤ 일자별 추이 — 확정 일봉으로 과거 날짜의 점수를 같은 규칙으로 다시 계산한 복원값
-    recorded = load_recorded_history(history_path)
+    recorded = recorded_from_block(prev_reversal)
+    recorded.update(load_recorded_history(history_path))   # 파일에 더 최근 기록이 있으면 그것을 우선
     history = build_history(stocks, overall, supply, recorded)
     history_meta = _history_summary(history)
     history_meta["recorded_days"] = sum(1 for h in history if h.get("source") == "recorded")
@@ -1791,7 +1809,7 @@ def _rebuild(path: str, history_path: Optional[str] = None) -> int:
         data = json.load(f)
     blk = build(fx=data.get("fx"), supply=data.get("supply"), stocks=data.get("stocks"),
                 indices=data.get("indices"), sectors=data.get("sectors_kr"),
-                history_path=history_path,
+                history_path=history_path, prev_reversal=data.get("trend_reversal"),
                 warn=lambda m: print("  ! " + m, file=sys.stderr))
     data["trend_reversal"] = blk
     counts = data.setdefault("meta", {}).setdefault("counts", {})

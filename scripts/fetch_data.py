@@ -6462,7 +6462,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             import trend_reversal as _tr
             _blk = _tr.build(fx=prev_data.get("fx"), supply=prev_data.get("supply"),
                              stocks=prev_data.get("stocks"), indices=prev_data.get("indices"),
-                             sectors=prev_data.get("sectors_kr"), warn=warn)
+                             sectors=prev_data.get("sectors_kr"),
+                             prev_reversal=prev_data.get("trend_reversal"), warn=warn)
             _tr.record_history(_blk)
         except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
             warn(f"추세 전환 감지 생성 실패 — {_e}")
@@ -6561,7 +6562,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         import trend_reversal as _tr
         reversal = _tr.build(fx=fx, supply=supply, stocks=stocks, indices=indices,
-                             sectors=kr_sectors, warn=warn)
+                             sectors=kr_sectors,
+                             prev_reversal=(prev.get("trend_reversal") or {}), warn=warn)
         _tr.record_history(reversal)
         print(f"[fetch] ⚡ 추세 전환 {reversal.get('asof')} {reversal['grade']['label']}"
               f"({reversal['grade']['score']}점) · 하락 전환 {reversal['radar']['warn_total']} / "

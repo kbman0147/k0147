@@ -6513,6 +6513,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _blk = _tr.build(fx=prev_data.get("fx"), supply=prev_data.get("supply"),
                              stocks=prev_data.get("stocks"), indices=prev_data.get("indices"),
                              sectors=prev_data.get("sectors_kr"),
+                             news=prev_data.get("market_news"),
                              prev_reversal=prev_data.get("trend_reversal"), warn=warn)
             _tr.record_history(_blk)
         except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
@@ -6529,7 +6530,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
         _g = _blk["grade"]
         print(f"[fetch] ⚡ 추세 전환 {_blk.get('asof')} {_g['label']}({_g['score']}점) · "
-              f"하락 전환 {_blk['radar']['warn_total']} / 상승 전환 {_blk['radar']['catch_total']} → {args.out}")
+              f"하락 전환 {_blk['radar']['warn_total']} / 상승 전환 {_blk['radar']['catch_total']} · "
+              f"⑤ 뉴스 {(_blk.get('news') or {}).get('label')} {(_blk.get('news') or {}).get('score')}점 → {args.out}")
         return 0
 
     if args.only_daytrading:                    # 오늘의 단타 블록만 갱신(수집 없이 1초 이내)
@@ -6655,18 +6657,34 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     companies = collect_companies(stocks, report_codes)
     krx = collect_krx_list(os.path.join(data_dir, "krx_list.json"), refresh=args.refresh_list)
 
-    # ⚡ 추세 전환 감지 — 해외 선물·VIX·환율, 수급 변곡, 시장 체력(ADR), 차트 전환 레이더를 한 블록으로.
-    #   실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다(수집 전체를 막지 않는다).
+    now_local = dt.datetime.now().astimezone()
+    today = now_local.date().isoformat()
+
+    # 📰 오늘의 주요 뉴스 — ⑤ 뉴스·이슈 감성 신호가 같은 수집분을 읽도록 추세 전환보다 앞에서 만든다.
+    #   실패하면 직전 market_news 를 그대로 쓰고 수집 전체를 막지 않는다.
+    market_news_block = None
+    try:
+        import market_news as _mnews           # scripts/ 디렉터리(이 파일과 같은 위치)
+        market_news_block = _mnews.attach(data_dir, prev, today=today, warn=warn)
+    except Exception as _e:                    # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"오늘의 주요 뉴스 생성 실패 — {_e}")
+    if not market_news_block:
+        market_news_block = prev.get("market_news") or {}
+        warn("오늘의 주요 뉴스를 만들지 못했습니다(직전 값 유지)")
+
+    # ⚡ 추세 전환 감지 — 해외 선물·VIX·환율, 수급 변곡, 시장 체력(ADR), 차트 전환 레이더,
+    #   뉴스·이슈 감성을 한 블록으로. 실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다(수집 전체를 막지 않는다).
     try:
         import trend_reversal as _tr
         reversal = _tr.build(fx=fx, supply=supply, stocks=stocks, indices=indices,
-                             sectors=kr_sectors,
+                             sectors=kr_sectors, news=market_news_block,
                              prev_reversal=(prev.get("trend_reversal") or {}), warn=warn)
         _tr.record_history(reversal)
         print(f"[fetch] ⚡ 추세 전환 {reversal.get('asof')} {reversal['grade']['label']}"
               f"({reversal['grade']['score']}점) · 하락 전환 {reversal['radar']['warn_total']} / "
               f"상승 전환 {reversal['radar']['catch_total']} · 업종 "
-              f"{(reversal.get('sector_flow') or {}).get('mode')}")
+              f"{(reversal.get('sector_flow') or {}).get('mode')} · 뉴스 "
+              f"{(reversal.get('news') or {}).get('label')} {(reversal.get('news') or {}).get('score')}점")
     except Exception as e:                     # noqa: BLE001
         warn(f"추세 전환 감지 생성 실패 — {e}")
         reversal = prev.get("trend_reversal") or {}
@@ -6693,8 +6711,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         warn(f"종목 발굴 기간 점수 생성 실패 — {e}")
         discovery = prev.get("discovery") or {}
 
-    now_local = dt.datetime.now().astimezone()
-    today = now_local.date().isoformat()
     # 13대 기법별 실제 수익 연관성 분석 → 데이터 기반 추천(최적) 가중치.
     #   실패해도 화면이 비지 않게 표준 가중치로 대신한다(수집 전체를 막지 않는다).
     try:
@@ -6929,28 +6945,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # FRED T10Y2Y 일별 + Yahoo ^GSPC·^KS11 일별에서 받는다(월별은 일별에서 접는다).
     attach_us_spread(data, data_dir)
 
-    # 📰 오늘의 주요 뉴스 — 원문을 확인해 정리한 큐레이션(data/market_news.json)을 그대로 싣고,
-    # 공개 RSS(연합뉴스 경제·산업·증권)에서 시장 관련 헤드라인만 골라 auto 에 덧붙인다.
-    # RSS 가 실패하면 직전 market_news 를 그대로 유지해 화면이 비지 않게 한다.
-    try:
-        import market_news as _mnews          # scripts/ 디렉터리(이 파일과 같은 위치)
-        _news = _mnews.attach(data_dir, prev, today=today, warn=warn)
-        if _news:
-            data["market_news"] = _news
-            data["meta"]["counts"]["market_news"] = sum(
-                len(c.get("items") or []) for c in _news.get("categories") or [])
-            data["meta"]["counts"]["market_news_auto"] = len(
-                (_news.get("auto") or {}).get("items") or [])
-            _src = "연합뉴스 공개 RSS(경제·산업·증권)"
-            if not any((x or {}).get("name") == _src for x in data["meta"]["sources"]):
-                data["meta"]["sources"].append(
-                    {"name": _src, "use": "오늘의 주요 뉴스 자동 수집 헤드라인(제목·링크)"})
-        else:
-            warn("오늘의 주요 뉴스를 만들지 못했습니다(기존 값 유지)")
-    except Exception as _e:                   # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
-        warn(f"오늘의 주요 뉴스 생성 실패 — {_e}")
-    if not data.get("market_news") and (prev.get("market_news") or {}).get("categories"):
-        data["market_news"] = prev["market_news"]
+    # 📰 오늘의 주요 뉴스 — 위에서 ⑤ 신호가 읽은 수집분을 그대로 싣는다(여기서 RSS 를 다시 받지 않는다).
+    if market_news_block:
+        data["market_news"] = market_news_block
+        data["meta"]["counts"]["market_news"] = sum(
+            len(c.get("items") or []) for c in market_news_block.get("categories") or [])
+        data["meta"]["counts"]["market_news_auto"] = len(
+            (market_news_block.get("auto") or {}).get("items") or [])
+        _src = "연합뉴스 공개 RSS(경제·산업·증권)"
+        if not any((x or {}).get("name") == _src for x in data["meta"]["sources"]):
+            data["meta"]["sources"].append(
+                {"name": _src, "use": "오늘의 주요 뉴스 자동 수집 헤드라인(제목·링크) · ⑤ 뉴스·이슈 감성"})
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

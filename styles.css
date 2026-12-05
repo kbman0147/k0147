@@ -3277,6 +3277,56 @@ html[data-theme="light"] .tr-badge.lv0 { color: #1a7f3c; }
 .tr-name-row .rs { grid-column: 1 / -1; font-size: 11px; color: var(--text-dim); line-height: 1.45; }
 .tr-empty { padding: 14px; text-align: center; font-size: 12px; color: var(--text-faint); border: 1px dashed var(--line); border-radius: 10px; }
 
+/* ⑤ 뉴스·이슈 감성 */
+.tr-nw-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 2px 0 7px; }
+.tr-nw-score { font-size: 24px; font-weight: 800; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tr-nw-score small { margin-left: 4px; font-size: 10.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0; }
+.tr-nw-score.lv2 { color: #ff7b7b; }
+.tr-nw-score.lv1 { color: var(--warn); }
+.tr-nw-score.lv0 { color: #35c46a; }
+html[data-theme="light"] .tr-nw-score.lv2 { color: #c81e1e; }
+html[data-theme="light"] .tr-nw-score.lv1 { color: #8a5a00; }
+html[data-theme="light"] .tr-nw-score.lv0 { color: #1a7f3c; }
+.tr-nw-counts { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 11.5px; color: var(--text-faint); }
+.tr-nw-counts b { font-weight: 800; color: var(--text-dim); }
+.tr-nw-counts .pos b { color: #35c46a; }
+.tr-nw-counts .neg b { color: #ff7b7b; }
+html[data-theme="light"] .tr-nw-counts .pos b { color: #1a7f3c; }
+html[data-theme="light"] .tr-nw-counts .neg b { color: #c81e1e; }
+.tr-nw-bar { display: flex; height: 12px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--bg-soft); }
+.tr-nw-bar i { display: block; height: 100%; }
+.tr-nw-bar .pos { background: var(--up); }
+.tr-nw-bar .neg { background: var(--down); }
+.tr-nw-bar .neu { background: var(--text-faint); opacity: .45; }
+.tr-nw-list { display: grid; gap: 6px; margin-top: 10px; }
+.tr-nw-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line-soft); border-left-width: 3px; border-radius: 10px; background: var(--bg-soft); }
+.tr-nw-row.pos { border-left-color: var(--up); }
+.tr-nw-row.neg { border-left-color: var(--down); }
+.tr-nw-row.neu { border-left-color: var(--line); }
+.tr-nw-row .tag { font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-dim); white-space: nowrap; }
+.tr-nw-row.pos .tag { border-color: rgba(34, 197, 94, .45); color: #35c46a; background: rgba(34, 197, 94, .09); }
+.tr-nw-row.neg .tag { border-color: rgba(255, 82, 82, .5); color: #ff7b7b; background: rgba(255, 82, 82, .1); }
+html[data-theme="light"] .tr-nw-row.pos .tag { color: #1a7f3c; }
+html[data-theme="light"] .tr-nw-row.neg .tag { color: #c81e1e; }
+.tr-nw-row .t { font-size: 12.5px; line-height: 1.45; color: var(--text); min-width: 0; }
+.tr-nw-row .t a { color: inherit; text-decoration: none; }
+.tr-nw-row .t a:hover, .tr-nw-row .t a:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.tr-nw-row .m { grid-column: 2; font-size: 10.5px; color: var(--text-faint); font-family: var(--mono); }
+.tr-nw-briefbox { margin-top: 9px; padding: 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); font-size: 12px; }
+.tr-nw-briefbox > b { display: block; margin-bottom: 3px; }
+.tr-nw-briefbox p { margin: 2px 0 0; color: var(--text-dim); line-height: 1.5; }
+.tr-nw-briefs { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.tr-nw-brief { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; font-size: 11.5px; line-height: 1.45; }
+.tr-nw-brief .tag { font-size: 10.5px; font-weight: 800; }
+.tr-nw-brief.neg .tag { color: #ff7b7b; }
+.tr-nw-brief.pos .tag { color: #35c46a; }
+.tr-nw-brief.neu .tag { color: var(--text-faint); }
+html[data-theme="light"] .tr-nw-brief.neg .tag { color: #c81e1e; }
+html[data-theme="light"] .tr-nw-brief.pos .tag { color: #1a7f3c; }
+.tr-nw-brief a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.tr-nw-brief em { font-style: normal; font-size: 10px; color: var(--text-faint); font-family: var(--mono); }
+.tr-nw-limit { margin-top: 6px !important; font-size: 11px !important; color: var(--text-faint) !important; }
+
 /* 가이드 */
 .tr-guide-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tr-guide-item { display: grid; gap: 3px; padding: 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); background: var(--bg-soft); }

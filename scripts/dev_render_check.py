@@ -341,7 +341,27 @@ try {
     guideItems: (__rb.match(/class="tr-guide-item"/g) || []).length,
     dirBlock: __ab.indexOf('지금 시장의 방향성') >= 0 && __ab.indexOf('tr-dir-scale') >= 0,
     dirWatch: __ab.indexOf('방향이 바뀌는지 보려면') >= 0,
-    dirChips: (__ab.match(/해외 선행 <b>/g) || []).length + (__ab.match(/수급 변곡 <b>/g) || []).length,
+    dirChips: (__ab.match(/해외 선행 <b>/g) || []).length + (__ab.match(/수급 변곡 <b>/g) || []).length
+      + (__ab.match(/시장 체력 <b>/g) || []).length + (__ab.match(/차트 레이더 <b>/g) || []).length
+      + (__ab.match(/뉴스·이슈 <b>/g) || []).length,
+    // ⑤ 뉴스·이슈 감성 — 카드(점수·비중 막대·대표 헤드라인 3건)와 상세 근거 속 브리핑
+    newsCard: __rb.indexOf('tr-news-card') >= 0,
+    newsScore: (__rb.match(/class="tr-nw-score lv[012]"/g) || []).length,
+    newsRows: (__rb.match(/class="tr-nw-row (pos|neg|neu)"/g) || []).length,
+    newsTags: (__rb.match(/class="tag">(호재|악재|중립)</g) || []).length,
+    newsBar: (__rb.match(/class="tr-nw-bar"/g) || []).length,
+    newsCounts: __rb.indexOf('헤드라인 ') >= 0,
+    newsFold: __ab.indexOf('⑤ 뉴스·이슈 감성') >= 0,
+    newsFoldHeads: (__ab.match(/class="tr-nw-brief (pos|neg|neu)"/g) || []).length,
+    newsLimit: __ab.indexOf('문맥·반어법 오차') >= 0,
+    newsLevel: (__tr.news || {}).level,
+    newsDataScore: (__tr.news || {}).score,
+    newsWeight: (__g.weights || {}).news,
+    weightSum: ((__g.weights || {}).leading || 0) + ((__g.weights || {}).supply || 0)
+      + ((__g.weights || {}).breadth || 0) + ((__g.weights || {}).radar || 0)
+      + ((__g.weights || {}).news || 0),
+    signalKeys: (__g.signals || []).map(function (x) { return x.key; }).join(','),
+    levels: (__g.levels || {}),
     comboChips: (__rb.match(/class="tr-combo-chip /g) || []).length,
     comboOn: __rb.indexOf('지금 여기') >= 0,
     progCells: (__rb.match(/class="tr-prog-cell/g) || []).length,
@@ -3165,6 +3185,24 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     afterTimeline: idx > 0 && cards[idx - 1].className.indexOf('tr-it-card') >= 0
                   };
                 })(),
+                news: (() => {
+                  const c = panel.querySelector('.tr-news-card');
+                  if (!c) return { has: false };
+                  const rows = [...c.querySelectorAll('.tr-nw-row')];
+                  return {
+                    has: true,
+                    score: ((c.querySelector('.tr-nw-score') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+                    rows: rows.length,
+                    tags: rows.map(r => ((r.querySelector('.tag') || {}).textContent || '').trim()),
+                    links: rows.filter(r => r.querySelector('a[href^="https://"]')).length,
+                    bar: c.querySelectorAll('.tr-nw-bar i').length,
+                    counts: ((c.querySelector('.tr-nw-counts') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+                    foot: ((c.querySelector('.tr-foot') || {}).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+                    w: Math.round(c.getBoundingClientRect().width),
+                    over: c.scrollWidth > c.clientWidth + 1,
+                    bad: /undefined|NaN/.test(c.innerText || '')
+                  };
+                })(),
                 docW: document.documentElement.scrollWidth, vw: innerWidth,
                 over: document.documentElement.scrollWidth > innerWidth + 1,
                 bad: /undefined|NaN/.test(panel.innerText || '')
@@ -3179,6 +3217,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             _ft = _trm.get("foreign_trap") or {}
             _ft_n = int(_ft.get("count") or 0)
             _ft_head = _ft.get("headline") or ""
+            _nw_items = len((_trm.get("news") or {}).get("items") or [])
+            _nw_lv = (_trm.get("news") or {}).get("level")
+            _nw_score = (_trm.get("news") or {}).get("score")
             for w, h, mob in ((1920, 1080, False), (390, 844, True)):
                 ctx2 = browser.new_context(viewport={"width": w, "height": h}, is_mobile=mob,
                                           has_touch=mob, device_scale_factor=1 if w > 1000 else 2)
@@ -3195,18 +3236,28 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px ⚡ 탭 라벨 '{rv['tabLabel']}' (모바일 축약 표시 {rv['shortVisible']} · 전체 표시 {rv['fullVisible']})",
                      "추세전환감지" in (_rlab := rv["tabLabel"]) and (rv["shortVisible"] or rv["fullVisible"])),
                     (f"{w}px 추세전환감지 제목·경보 카드(등급 '{rv['lamp']}' · 배지 {rv['chips']}개)",
-                     bool(rv["title"]) and "추세전환감지" in rv["title"] and rv["alert"] and rv["chips"] == 4),
-                    (f"{w}px ① 선행 4지표 · ② 수급 4행 · 가이드 4개 · 카드 {rv['cards']}장",
-                     rv["leadItems"] == 4 and rv["supplyRows"] == 4 and rv["guide"] == 4 and rv["cards"] >= 3),
-                    (f"{w}px 방향성 요약 '{rv['dirLabel']}' · 눈금 · 신호 4칸 · 보조 2줄",
+                     bool(rv["title"]) and "추세전환감지" in rv["title"] and rv["alert"] and rv["chips"] == 5),
+                    (f"{w}px ① 선행 4지표 · ② 수급 4행 · 가이드 5개 · 카드 {rv['cards']}장",
+                     rv["leadItems"] == 4 and rv["supplyRows"] == 4 and rv["guide"] == 5 and rv["cards"] >= 3),
+                    (f"{w}px 방향성 요약 '{rv['dirLabel']}' · 눈금 · 신호 5칸 · 보조 2줄",
                      rv["dirBlock"] and bool(rv["dirLabel"]) and rv["dirScale"]
-                     and rv["chips"] == 4 and rv["dirSub"] == 2),
+                     and rv["chips"] == 5 and rv["dirSub"] == 2),
                     (f"{w}px ② 외국인 4조합 카드 4칸 중 1칸 강조('{rv['comboNow']}' · {rv['comboTitle'].strip()})",
                      rv["comboChips"] == 4 and rv["comboOn"] == 1 and "지금" in rv["comboNow"]),
                     (f"{w}px ② 프로그램 차익·비차익 분리 2칸 · 해석 '{rv['progLine'][:16]}'",
                      rv["progCells"] == 2 and len(rv["progLine"]) > 5),
-                    (f"{w}px ①~④ 카드마다 방향 한 줄 {rv['dirLines']}개",
-                     rv["dirLines"] == 4),
+                    (f"{w}px ①~⑤ 카드마다 방향 한 줄 {rv['dirLines']}개",
+                     rv["dirLines"] == 5),
+                    (f"{w}px ⑤ 뉴스 카드 — '{rv['news']['score']}' · 헤드라인 {rv['news']['rows']}건"
+                     f"(태그 {','.join(rv['news']['tags'])}) · 링크 {rv['news']['links']} · 막대 {rv['news']['bar']}칸"
+                     f" · 넘침 {rv['news']['over']}",
+                     bool(rv["news"].get("has")) and 2 <= rv["news"]["rows"] <= 3
+                     and rv["news"]["bad"] is False and rv["news"]["bar"] == 3
+                     and rv["news"]["links"] == rv["news"]["rows"] and not rv["news"]["over"]
+                     and str(_nw_score) in rv["news"]["score"]),
+                    (f"{w}px ⑤ 뉴스 카드 하단 안내 '{rv['news']['foot'][:44]}'",
+                     "0점 = 악재 우위" in rv["news"]["foot"] and "반어법" in rv["news"]["foot"]
+                     and "헤드라인" in rv["news"]["counts"]),
                     (f"{w}px ④ 레이더 목록 {rv['rows']}줄 · 가로 넘침 없음(문서 {rv['docW']} ≤ {rv['vw']})",
                      rv["rows"] > 0 and not rv["over"] and rv["docW"] <= rv["vw"] + 1),
                     (f"{w}px 실시간 시세 보드 제거 · 첫 카드 '{rv['firstCard']}'",
@@ -4131,6 +4182,41 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 act: !!act, actText: act ? act.innerText.replace(/\s+/g, ' ').trim().slice(0, 96) : '',
                 actOver: act ? act.scrollWidth > act.clientWidth + 1 : true,
                 cardOver: card.scrollWidth > card.clientWidth + 1,
+                chips: (() => {
+                  const ch = [...panel.querySelectorAll('.tr-chip')];
+                  let pairs2 = 0;
+                  for (let i = 0; i < ch.length; i++) for (let j = i + 1; j < ch.length; j++) {
+                    if (ov(bx(ch[i]), bx(ch[j]))) pairs2++;
+                  }
+                  const wrap = panel.querySelector('.tr-chips');
+                  const wb = wrap ? bx(wrap) : null;
+                  return {
+                    count: ch.length,
+                    rows: new Set(ch.map(e => Math.round(bx(e).top))).size,
+                    pairs: pairs2,
+                    clipped: ch.filter(e => { const b = bx(e);
+                      return b.left < -1 || b.right > innerWidth + 1; }).length,
+                    overflow: wrap ? ch.some(e => { const b = bx(e);
+                      return b.right > wb.right + 1 || b.left < wb.left - 1; }) : true,
+                    texts: ch.map(e => e.innerText.replace(/\s+/g, ' ').trim()).join(' | ')
+                  };
+                })(),
+                news: (() => {
+                  const c = panel.querySelector('.tr-news-card');
+                  if (!c) return { has: false };
+                  const rows = [...c.querySelectorAll('.tr-nw-row')];
+                  const b = c.getBoundingClientRect();
+                  return {
+                    has: true,
+                    rows: rows.length,
+                    tags: rows.map(r => ((r.querySelector('.tag') || {}).textContent || '').trim()),
+                    w: Math.round(b.width),
+                    over: c.scrollWidth > c.clientWidth + 1,
+                    rowOver: rows.filter(r => r.scrollWidth > r.clientWidth + 1).length,
+                    score: ((c.querySelector('.tr-nw-score') || {}).innerText || '').replace(/\s+/g, ' ').trim(),
+                    bad: /undefined|NaN/.test(c.innerText || '')
+                  };
+                })(),
                 xOver,
                 docW: document.documentElement.scrollWidth, vw: innerWidth,
                 bad: /undefined|NaN/.test(card.innerText || '')
@@ -4165,6 +4251,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      mk["phase"] == 3 and mk["phaseOn"] == 1 and mk["phaseOver"] == 0),
                     (f"{w3}px ③ 카드·문서 가로 넘침 없음(카드 {mk['cardOver']} · 문서 {mk['docW']} ≤ {mk['vw']})",
                      not mk["cardOver"] and mk["docW"] <= mk["vw"] + 1),
+                    (f"{w3}px ⑤ 신호 칩 {mk['chips']['count']}개(줄 {mk['chips']['rows']}) · 겹침 {mk['chips']['pairs']}건"
+                     f" · 칩 넘침 {mk['chips']['overflow']} · 화면 밖 {mk['chips']['clipped']}",
+                     mk["chips"]["count"] == 5 and mk["chips"]["pairs"] == 0
+                     and not mk["chips"]["overflow"] and mk["chips"]["clipped"] == 0),
+                    (f"{w3}px ⑤ 뉴스 카드 폭 {mk['news']['w']} · 헤드라인 {mk['news']['rows']}건"
+                     f"(태그 {','.join(mk['news']['tags'])}) · 넘침 {mk['news']['over']}/{mk['news']['rowOver']}",
+                     bool(mk["news"].get("has")) and mk["news"]["rows"] == min(3, _nw_items)
+                     and not mk["news"]["bad"]
+                     and not mk["news"]["over"] and mk["news"]["rowOver"] == 0),
                     (f"{w3}px 날짜 라밸 겹침 {mk['xOver']} · undefined/NaN {mk['bad']} · JS 오류 {len(_e3)}",
                      mk["xOver"] == 0 and not mk["bad"] and not _e3),
                 ]
@@ -5231,20 +5326,33 @@ fetch = function(){ return {
         ("⚡ 추세전환감지 데이터(trend_reversal) 존재", bool(_rv.get("has"))),
         (f"종합 경보 카드(등급 '{_rv.get('grade')}' {_rv.get('score')}점)", bool(_rv.get("alert")) and bool(_rv.get("grade"))),
         ("경보 카드 핵심 근거 3줄", _rv.get("key3Lines") == 3 and _rv.get("key3") == 3),
-        ("4개 신호 상태 배지", _rv.get("chips") == 4),
+        ("5개 신호 상태 배지(①~⑤)", _rv.get("chips") == 5),
         ("① 해외 선행 4개 지표(선물 2·VIX·환율)", _rv.get("leadItems") == 4),
         ("② 수급 변곡 4행", _rv.get("supplyRows") == 4),
         ("③ 시장 체력 ADR 게이지", bool(_rv.get("adrBar"))),
         (f"④ 차트 레이더 하락 {_rv.get('warnTotal')}·상승 {_rv.get('catchTotal')}종목",
          (_rv.get("warnTotal") or 0) > 0 and (_rv.get("catchTotal") or 0) > 0),
         ("④ 하락/상승 전환 탭 2개·전환 동작", _rv.get("radarTabs") == 2 and bool(_rv.get("afterCatch"))),
-        ("추세 전환 감지 가이드 4개", _rv.get("guideItems") == 4),
+        ("추세 전환 감지 가이드 5개(⑤ 뉴스·이슈 포함)", _rv.get("guideItems") == 5),
         ("경보 카드 '지금 시장의 방향성' 결론·눈금·확인 조건", bool(_rv.get("dirBlock")) and bool(_rv.get("dirWatch"))),
-        ("신호 4칸이 방향(하락/전환/상승)으로 표시", (_rv.get("dirChips") or 0) == 2),
+        ("신호 5칸이 방향(하락/전환/상승)으로 표시", (_rv.get("dirChips") or 0) == 5),
         ("② 외국인 4조합 카드 4칸 + '지금 여기' 1칸", (_rv.get("comboChips") or 0) == 4
          and bool(_rv.get("comboOn"))),
         ("② 프로그램 차익·비차익 분리", (_rv.get("progCells") or 0) == 2 and bool(_rv.get("progArb"))),
-        ("①~④ 카드별 '방향' 한 줄 4개", (_rv.get("dirLines") or 0) == 4),
+        ("①~⑤ 카드별 '방향' 한 줄 5개", (_rv.get("dirLines") or 0) == 5),
+        (f"⑤ 뉴스·이슈 카드 — 점수 칸 {_rv.get('newsScore')} · 헤드라인 {_rv.get('newsRows')}건"
+         f"(태그 {_rv.get('newsTags')}) · 비중 막대 {_rv.get('newsBar')} · 건수 표기 {_rv.get('newsCounts')}",
+         bool(_rv.get("newsCard")) and (_rv.get("newsScore") or 0) == 1
+         and 2 <= (_rv.get("newsRows") or 0) <= 3 and (_rv.get("newsTags") or 0) == (_rv.get("newsRows") or 0)
+         and (_rv.get("newsBar") or 0) == 1 and bool(_rv.get("newsCounts"))),
+        (f"ⓘ 상세 근거 안 ⑤ 뉴스·이슈 감성 — 대표 헤드라인 {_rv.get('newsFoldHeads')}건 + 키워드 한계 1줄",
+         bool(_rv.get("newsFold")) and 2 <= (_rv.get("newsFoldHeads") or 0) <= 3
+         and bool(_rv.get("newsLimit"))),
+        (f"⑤ 뉴스·이슈가 종합 15%로 반영 — 신호 {_rv.get('signalKeys')} · 가중치 합 {_rv.get('weightSum')}%"
+         f" · 등급 '{_rv.get('newsLevel')}' {_rv.get('newsDataScore')}점",
+         _rv.get("signalKeys") == 'leading,supply,breadth,radar,news'
+         and _rv.get("weightSum") == 100 and _rv.get("newsWeight") == 15
+         and _rv.get("newsLevel") in (0, 1, 2) and (_rv.get("newsDataScore") or 0) >= 0),
         ("VIX·ADR·슈퍼트렌드 쉬운 풀이 병기", bool(_rv.get("glossary"))),
         (f"레이더 종목 클릭 → 차트 탭('{_rv.get('rowTarget')}')", bool(_rv.get("chartOpened"))),
         (f"⑤ 추세전환 점수 추이 SVG(구간띠 {_rv.get('histBands')}·점 {_rv.get('histDots')}·히트 {_rv.get('histHits')})",

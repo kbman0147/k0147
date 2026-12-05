@@ -4,19 +4,22 @@
 ⚡ 추세 전환 감지 — 장중·단기 추세 전환 신호 블록(trend_reversal) 생성기
 ========================================================================
 
-`data/market_data.json` 최상위 `trend_reversal` 블록을 만든다. 네 가지 기준을 한 번에 본다.
+`data/market_data.json` 최상위 `trend_reversal` 블록을 만든다. 다섯 가지 기준을 한 번에 본다.
 
   ① 해외 선행 신호   : S&P500 선물(ES=F)·나스닥100 선물(NQ=F)·VIX(^VIX)·원/달러 환율
   ② 수급 변곡        : 외국인 현물 매수→매도 전환, 선물 방향, 프로그램(차익/비차익) 압력
   ③ 시장 내부 체력   : 국내 유니버스 상승/하락 종목 수, ADR(등락비율), 지수 대비 괴리
   ④ 차트 전환 레이더 : 일봉 250개에서 최근 1~3봉에 발생한 추세 전환(슈퍼트렌드·VWAP20·
                        MACD·MFI 다이버전스·RSI 과매도 탈출/과열 이탈 등)
-  ⑤ 일자별 점수 추이 : 위 네 신호를 과거 20거래일로 되감아 같은 규칙으로 다시 계산한 점수(100=안정·좋음 ~ 0=경고·나쁨)
-  ⑥ 업종 자금 이동   : 업종별 등락·시총 비중으로 '전면 투매'인지 '업종 순환매'인지 판정
-  ⑧ 장중 타임라인   : 평일 장중 갱신마다 그 시각의 점수·외국인 현물·비차익·ADR 을 한 칸씩 누적
-  ⑨ 과거 경고 검증   : 과거 '경고(33점 이하)' 사례 뒤 코스피 +5·+10거래일 수익률과 최대 낙폭 집계
+  ⑤ 뉴스·이슈 감성   : 오늘의 주요 뉴스 헤드라인의 호재/악재 키워드 순감성(0=악재 우위 ~ 100=호재 우위)
 
-이 네 신호를 0(안정)·1(주의)·2(경고)로 등급화하고 가중 합산해 종합 등급(안정/주의/경고)과
+보조 블록(점수에는 ⑤만 들어가고 나머지는 해석용)
+  · 일자별 점수 추이 : 위 신호를 과거 20거래일로 되감아 같은 규칙으로 다시 계산한 점수(100=안정·좋음 ~ 0=경고·나쁨)
+  · 업종 자금 이동   : 업종별 등락·시총 비중으로 '전면 투매'인지 '업종 순환매'인지 판정
+  · 장중 타임라인   : 평일 장중 갱신마다 그 시각의 점수·외국인 현물·비차익·ADR 을 한 칸씩 누적
+  · 과거 경고 검증   : 과거 '경고(33점 이하)' 사례 뒤 코스피 +5·+10거래일 수익률과 최대 낙폭 집계
+
+이 다섯 신호를 0(안정)·1(주의)·2(경고)로 등급화하고 가중 합산해 종합 등급(안정/주의/경고)과
 핵심 근거 3줄을 만든다. 화면에 내보내는 점수는 **100점 = 가장 좋은 상황(안정·분할 매집)**, **0점 = 가장
 나쁜 상황(경고·매도·비중 축소)** 이다(내부 위험도는 그대로 계산하고 마지막에 100 - 위험점수로 뒤집는다).
 ④의 종목별 신호는 `stock_signals` 로 전 종목을 함께 실어
@@ -65,9 +68,43 @@ OVERSEAS: Sequence[Dict[str, Any]] = (
 WINDOW_BARS = 3
 RADAR_SHOW = 12          # 그룹별 화면 노출 상한
 
-# ⑤ 일자별 추세전환 점수 추이 — 최근 거래일 수와 종합 점수 가중치(_overall 과 같은 값)
+# 일자별 추세전환 점수 추이 — 최근 거래일 수와 과거 복원 가중치.
+#   과거 20거래일은 그날의 뉴스 RSS 가 남아 있지 않으므로 ④까지 네 신호만으로 100% 환산한다
+#   (오늘 이후 새로 쌓이는 장중·일별 점수에만 ⑤ 뉴스·이슈 감성이 들어간다).
 HIST_DAYS = 20
 HIST_WEIGHTS = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
+
+# 종합 점수 가중치(합 100) — ①~④ 비중은 예전 그대로 두고 ⑤ 뉴스·이슈 15% 를 덜어 낸 값이라
+#   뉴스가 중립(50점=등급 1)인 날에는 예전 점수와 같은 값이 나온다.
+OVERALL_WEIGHTS = {"leading": 21, "supply": 26, "breadth": 17, "radar": 21, "news": 15}
+
+# ⑤ 뉴스·이슈 감성 — 헤드라인 키워드 사전(한국어+영어). 제목에 실제로 붙은 말만 세고 문맥은 읽지 않는다.
+#   긴 표현을 먼저 지워 '하락 전환'이 '하락'으로 두 번 세지 않게 하고, 금리 인상/인하처럼
+#   주식에 반대로 작용하는 말은 표현째로 잡는다. 값이 클수록 그 말의 무게가 크다.
+NEWS_POS_TERMS: Dict[str, float] = {
+    "사상 최고": 2.0, "사상최고": 2.0, "record high": 2.0, "급등": 2.0, "폭등": 2.0, "surge": 1.5, "rally": 1.5,
+    "최고치": 1.5, "신고가": 1.5, "순매수": 1.5, "상승 마감": 1.5, "강세": 1.5, "호실적": 1.5,
+    "최대 실적": 1.5, "목표주가 상향": 1.5, "금리 인하": 1.5, "rate cut": 1.5, "반등": 1.2,
+    "탈환": 1.2, "흑자": 1.2, "매수 우위": 1.2, "rebound": 1.2, "beats": 1.2, "upgrade": 1.2,
+    "돌파": 1.0, "회복": 1.0, "호조": 1.0, "훈풍": 1.0, "수주": 1.0, "상승 전환": 1.0,
+    "상승세": 1.0, "청신호": 1.0, "gains": 1.0, "↑": 0.8, "상향": 0.8, "개선": 0.8,
+    "완화": 0.8, "인하": 0.8, "기대": 0.6,
+}
+NEWS_NEG_TERMS: Dict[str, float] = {
+    "급락": 2.0, "폭락": 2.0, "하한가": 2.0, "crash": 2.0, "plunge": 2.0, "디폴트": 2.0, "부도": 2.0,
+    "순매도": 1.5, "하락 마감": 1.5, "목표주가 하향": 1.5, "쇼크": 1.5, "패닉": 1.5, "급감": 1.5,
+    "금리 인상": 1.5, "rate hike": 1.5, "확전": 1.5, "selloff": 1.5, "sell-off": 1.5, "slump": 1.5,
+    "recession": 1.5, "약세": 1.2, "부진": 1.2, "악화": 1.2, "적자": 1.2, "충격": 1.2,
+    "침체": 1.2, "하락 전환": 1.2, "매도 우위": 1.2, "매도세": 1.2, "downgrade": 1.2,
+    "우려": 1.0, "손실": 1.0, "하향": 1.0, "공포": 1.0, "둔화": 1.0, "유출": 1.0, "제재": 1.0,
+    "암초": 1.0, "하락세": 1.0, "금리 올리": 1.0, "tariff": 1.0, "fear": 1.0,
+    "악재": 1.2, "↓": 0.8, "경고": 0.8, "위험": 0.8, "리스크": 0.8,
+    "관세": 0.8, "긴장": 0.8, "부담": 0.8, "warning": 0.8, "인상": 0.6,
+}
+NEWS_SHOW = 3            # 화면에 싣는 대표 헤드라인 수
+NEWS_SCALE = 20.0        # 헤드라인당 평균 순감성 1점 → 종합 ±20점
+NEWS_NOTE = ("제목의 호재·악재 키워드만 세어 방향을 잡습니다. 문맥·반어법·'국고채 금리 하락'처럼 "
+             "주식과 반대로 읽히는 표현은 오차가 날 수 있습니다.")
 HISTORY_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                             "data", "reversal_history.json")
 
@@ -902,7 +939,9 @@ def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
     live = {
         "date": today, "score": overall.get("score"), "level": overall.get("level"),
         "label": overall.get("label"), "parts": dict(overall.get("levels") or {}),
-        "supply_used": True, "source": "live", "today": True,
+        "supply_used": True,
+        "news_used": isinstance((overall.get("levels") or {}).get("news"), int),
+        "source": "live", "today": True,
     }
     if hist[-1]["date"] == today:
         hist[-1] = live
@@ -971,6 +1010,9 @@ def record_history(blk: Dict[str, Any], path: Optional[str] = None) -> Optional[
         return None
     cur = hist[-1]
     if not isinstance(cur.get("score"), (int, float)):
+        return None
+    if cur.get("stale_day"):
+        # 주말·휴장일 갱신 — 마지막 거래일의 확정 점수를 주말 시점 점수로 덮어쓰지 않는다.
         return None
     p = path or HISTORY_FILE
     now = dt.datetime.now(KST)
@@ -1962,17 +2004,140 @@ def _radar_direction(radar: Dict[str, Any]) -> Dict[str, Any]:
                 "차트만으로는 방향이 한쪽으로 정해지지 않았습니다.")
 
 
+def _news_hits(title: str) -> Tuple[float, float, List[str], List[str]]:
+    """헤드라인 하나에서 호재·악재 키워드를 세어 (호재합, 악재합, 호재말, 악재말)."""
+    low = str(title or "").lower()
+    pos_kw: List[str] = []
+    left = low
+    for term in sorted(NEWS_POS_TERMS, key=len, reverse=True):
+        if term in left:
+            left = left.replace(term, "\x00")
+            pos_kw.append(term)
+    neg_kw: List[str] = []
+    left = low
+    for term in sorted(NEWS_NEG_TERMS, key=len, reverse=True):
+        if term in left:
+            left = left.replace(term, "\x00")
+            neg_kw.append(term)
+    return (sum(NEWS_POS_TERMS[t] for t in pos_kw), sum(NEWS_NEG_TERMS[t] for t in neg_kw), pos_kw, neg_kw)
+
+
+def _news_headlines(news: Optional[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str, str]:
+    """감성 판정에 쓸 헤드라인 목록 — (항목, 기준일, 출처).
+
+    공개 RSS 자동 수집분(auto)을 우선 쓰고, 그것이 3건 미만이면 사람이 정리한 큐레이션 제목으로 대체한다.
+    두 쪽을 섞지 않는 이유: 큐레이션은 기준일이 하루 이상 지난 경우가 많아 오늘 뉴스와 방향이 어긋난다.
+    """
+    news = news or {}
+    auto = news.get("auto") or {}
+    rows: List[Dict[str, Any]] = []
+    for it in auto.get("items") or []:
+        title = str(it.get("title") or "").strip()
+        if not title:
+            continue
+        rows.append({"title": title, "url": it.get("url"), "source": str(it.get("source") or ""),
+                     "date": str(it.get("date") or ""), "time": str(it.get("time") or "")})
+    if len(rows) >= 3:
+        return rows, str(auto.get("asof") or news.get("asof") or ""), str(auto.get("source") or "공개 RSS")
+    rows = []
+    for cat in news.get("categories") or []:
+        for it in cat.get("items") or []:
+            title = str(it.get("headline") or it.get("title") or "").strip()
+            if not title:
+                continue
+            src = (it.get("sources") or [{}])[0] or {}
+            rows.append({"title": title, "url": src.get("url"),
+                         "source": str(src.get("name") or cat.get("label") or ""),
+                         "date": str(news.get("asof") or ""), "time": str(it.get("time") or "")})
+    return rows, str(news.get("asof") or ""), "오늘의 주요 뉴스 큐레이션"
+
+
+def build_news(news: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """⑤ 뉴스·이슈 감성 — 주요 헤드라인의 호재/악재 키워드 순감성을 0~100점으로.
+
+    0 = 악재·하락 우위, 100 = 호재·상승 우위(다른 신호와 같은 good100 방향).
+    뉴스가 비었으면 중립(50점·주의)으로 안전하게 돌려준다.
+    """
+    rows, asof, source = _news_headlines(news)
+    if not rows:
+        return {
+            "level": 1, "label": LEVEL_LABEL[1], "score": 50,
+            "available": False, "items": [], "counts": {"pos": 0, "neg": 0, "neutral": 0, "total": 0},
+            "summary": "뉴스 데이터를 받지 못해 중립(50점)으로 계산했습니다",
+            "headline": "뉴스 데이터 없음 — 중립 50점으로 대체(다른 네 신호로 종합)",
+            "asof": asof, "source": source, "note": NEWS_NOTE,
+            "direction": _dir("turn", "뉴스 판정 보류 · 중립",
+                              "뉴스를 받지 못해 중립(50점)으로 두고 나머지 신호로만 판정합니다."),
+        }
+
+    scored: List[Dict[str, Any]] = []
+    for r in rows:
+        p, n, pk, nk = _news_hits(r["title"])
+        net = round(p - n, 2)
+        scored.append(dict(r, pos=round(p, 2), neg=round(n, 2), net=net,
+                           pos_kw=pk, neg_kw=nk,
+                           tag=("pos" if net > 0 else ("neg" if net < 0 else "neutral"))))
+    n_all = len(scored)
+    avg = sum(x["net"] for x in scored) / n_all
+    score = int(round(max(0.0, min(100.0, 50 + NEWS_SCALE * max(-2.5, min(2.5, avg))))))
+    level = 2 if score <= 33 else (1 if score <= 66 else 0)
+    pos_n = sum(1 for x in scored if x["tag"] == "pos")
+    neg_n = sum(1 for x in scored if x["tag"] == "neg")
+    neu_n = n_all - pos_n - neg_n
+
+    # 대표 헤드라인 — |순감성| 이 큰 순서로 3건. 모두 중립이면 최신 3건.
+    ranked = sorted(scored, key=lambda x: -abs(x["net"]))
+    top = ranked[:NEWS_SHOW] if any(abs(x["net"]) > 0 for x in ranked) else scored[:NEWS_SHOW]
+    items = [{"title": x["title"], "url": x.get("url"), "source": x.get("source"),
+              "date": x.get("date"), "time": x.get("time"), "tag": x["tag"],
+              "tag_label": {"pos": "호재", "neg": "악재", "neutral": "중립"}[x["tag"]],
+              "net": x["net"], "keywords": (x["pos_kw"] + x["neg_kw"])[:4],
+              "neg_keywords": x["neg_kw"][:3], "pos_keywords": x["pos_kw"][:3]} for x in top]
+
+    if level == 2:
+        tag, label = "down", "하락 압력 우위 · 악재 헤드라인"
+        summary = f"악재 우세 · 악재 {neg_n}건 vs 호재 {pos_n}건(중립 {neu_n}건)"
+        line = (f"주요 뉴스는 악재 쪽이 우세합니다 — 악재 {neg_n}건 vs 호재 {pos_n}건. "
+                f"순감성 {score}점(0=악재 우위 · 100=호재 우위).")
+    elif level == 0:
+        tag, label = "up", "상승 우위 · 호재 헤드라인"
+        summary = f"호재 우세 · 호재 {pos_n}건 vs 악재 {neg_n}건(중립 {neu_n}건)"
+        line = (f"주요 뉴스는 호재 쪽이 우세합니다 — 호재 {pos_n}건 vs 악재 {neg_n}건. "
+                f"순감성 {score}점(0=악재 우위 · 100=호재 우위).")
+    else:
+        tag, label = "turn", "방향 엇갈림 · 호재와 악재"
+        summary = f"호재·악재 엇갈림 · 호재 {pos_n}건 vs 악재 {neg_n}건(중립 {neu_n}건)"
+        line = (f"뉴스만으로는 방향이 한쪽으로 기울지 않았습니다 — 호재 {pos_n}건 vs 악재 {neg_n}건. "
+                f"순감성 {score}점(0=악재 우위 · 100=호재 우위).")
+    if items:
+        line += " 대표 제목: " + " / ".join("'" + x["title"][:34] + "'" for x in items[:2]) + "."
+    return {
+        "level": level, "label": LEVEL_LABEL[level], "score": score, "available": True,
+        "items": items, "counts": {"pos": pos_n, "neg": neg_n, "neutral": neu_n, "total": n_all},
+        "summary": summary,
+        "headline": "⑤ 뉴스·이슈 — " + summary + f", 순감성 {score}점",
+        "asof": asof, "source": source, "scored": n_all, "note": NEWS_NOTE,
+        "direction": _dir(tag, label, line),
+    }
+
+
 def _overall_direction(level: int, score: int, leading: Dict[str, Any], supply: Dict[str, Any],
-                       breadth: Dict[str, Any], radar: Dict[str, Any]) -> Dict[str, Any]:
-    """네 신호를 묶어 '그래서 지금 시장 방향성이 어디로 가는가'를 한눈에 들어오게 요약한다.
+                       breadth: Dict[str, Any], radar: Dict[str, Any],
+                       news: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """다섯 신호를 묶어 '그래서 지금 시장 방향성이 어디로 가는가'를 한눈에 들어오게 요약한다.
 
     line   : 결론 2문장 (방향 + 그 성격)
     context: 반대편에서 버티는 요인(완화 요인) 한 줄
     watch  : 방향이 바뀌는지 확인할 조건 한 줄
     """
-    tags = {k: ((v.get("direction") or {}).get("tag") or "turn")
-            for k, v in (("leading", leading), ("supply", supply),
-                         ("breadth", breadth), ("radar", radar))}
+    news = news or {}
+    sources: List[Tuple[str, Dict[str, Any]]] = [("leading", leading), ("supply", supply),
+                                                 ("breadth", breadth), ("radar", radar)]
+    if news.get("direction"):
+        sources.append(("news", news))
+    tags = {k: ((v.get("direction") or {}).get("tag") or "turn") for k, v in sources}
+    n_sig = len(tags)
+    kor = {4: "네", 5: "다섯"}.get(n_sig, "여러") + " 신호"
     down_n = sum(1 for t in tags.values() if t == "down")
     up_n = sum(1 for t in tags.values() if t == "up")
     if level == 2:
@@ -1983,16 +2148,16 @@ def _overall_direction(level: int, score: int, leading: Dict[str, Any], supply: 
         tag, label = "up", "상승 추세 유지"
 
     parts: List[str] = []
-    if down_n == 4:
-        parts.append("네 신호가 모두 하락 쪽을 가리킵니다")
-    elif down_n == 3:
-        parts.append("네 신호 중 셋이 같은 방향(하락)을 가리킵니다")
-    elif down_n == 2:
-        parts.append("네 신호 중 둘이 하락 쪽을 가리킵니다")
+    if down_n == n_sig and n_sig:
+        parts.append(kor + "가 모두 하락 쪽을 가리킵니다")
+    elif down_n >= 3:
+        parts.append(f"{kor} 중 {down_n}개가 하락 쪽을 가리킵니다")
     elif up_n >= 3:
-        parts.append(f"네 신호 중 {up_n}개가 상승 쪽을 가리킵니다")
+        parts.append(f"{kor} 중 {up_n}개가 상승 쪽을 가리킵니다")
+    elif down_n == 2 and up_n == 0:
+        parts.append(f"{kor} 중 둘이 하락 쪽을 가리킵니다")
     else:
-        parts.append("네 신호가 서로 엇갈립니다")
+        parts.append(kor + "가 서로 엇갈립니다")
 
     combo = supply.get("combo") or {}
     cur = combo.get("current")
@@ -2011,6 +2176,19 @@ def _overall_direction(level: int, score: int, leading: Dict[str, Any], supply: 
     if isinstance(na, (int, float)) and abs(na) >= 1500:
         parts.append("프로그램 비차익도 " + _eok(na) + "으로 큰손의 실제 "
                      + ("매도(비중 축소)" if na < 0 else "매수") + "가 같은 방향입니다")
+
+    # ⑤ 뉴스 — 대표 제목 한 건을 붙여 '무슨 뉴스가 분위기를 눌렀는지'를 바로 보이게 한다.
+    if news.get("direction"):
+        nv = news.get("items") or []
+        top_title = str((nv[0] or {}).get("title") or "")[:32] if nv else ""
+        if news.get("level") == 2:
+            parts.append("뉴스도 악재가 우세해" + (f"('{top_title}' 등) 심리를 눌러 주고 있습니다" if top_title
+                                                     else "심리를 눌러 주고 있습니다"))
+        elif news.get("level") == 0:
+            parts.append("뉴스는 호재가 우세해" + (f"('{top_title}' 등) 분위기를 받쳐 주고 있습니다" if top_title
+                                                    else "분위기를 받쳐 주고 있습니다"))
+        else:
+            parts.append("뉴스는 호재·악재가 엇갈립니다")
 
     line = label + "입니다 — " + ". ".join(parts) + "."
 
@@ -2036,17 +2214,19 @@ def _overall_direction(level: int, score: int, leading: Dict[str, Any], supply: 
         "line": line, "context": context,
         "watch": ("방향이 바뀌는지 보려면 다음 셋을 확인하세요 — " + " · ".join(watch) + ".") if watch else "",
         "parts": [{"key": k, "tag": tags[k], "label": ((v.get("direction") or {}).get("label") or "")}
-                  for k, v in (("leading", leading), ("supply", supply),
-                               ("breadth", breadth), ("radar", radar))],
+                  for k, v in sources],
     }
 
 
 def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str, Any],
-             radar: Dict[str, Any]) -> Dict[str, Any]:
-    w = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
+             radar: Dict[str, Any], news: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    news = news or {}
+    w = dict(OVERALL_WEIGHTS)
     lv = {"leading": leading["level"], "supply": supply["level"],
-          "breadth": breadth["level"], "radar": radar["level"]}
-    score = round(sum(w[k] * lv[k] for k in w) / 2.0)      # 내부 위험도 0~100
+          "breadth": breadth["level"], "radar": radar["level"],
+          "news": int(news.get("level", 1) or 0)}
+    tw = sum(w[k] for k in lv) or 100
+    score = round(sum(w[k] * lv[k] for k in lv) / (2.0 * tw) * 100)   # 내부 위험도 0~100
     score = max(0, min(100, 100 - int(round(score))))   # 화면 점수: 100=가장 좋음 · 0=가장 나쁨
     if score <= 33:
         level = 2
@@ -2076,6 +2256,8 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
     reasons.append(f"④ 차트 레이더 — 하락 전환 {radar.get('warn_total', 0)}종목 vs "
                    f"상승 전환 {radar.get('catch_total', 0)}종목(유니버스 {radar.get('scanned', 0)}종목 최근 "
                    f"{WINDOW_BARS}봉)")
+    # ⑤ 뉴스·이슈
+    reasons.append(news.get("headline") or "⑤ 뉴스·이슈 — 중립")
     headline = {
         2: "추세 전환·급락 위험 — 방어 우선",
         1: "초기 경계 — 추세 전환 신호 일부 발생",
@@ -2084,7 +2266,7 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
     return {
         "level": level, "label": LEVEL_LABEL[level], "headline": headline,
         "score": score, "reasons": reasons, "levels": lv, "weights": w,
-        "direction": _overall_direction(level, score, leading, supply, breadth, radar),
+        "direction": _overall_direction(level, score, leading, supply, breadth, radar, news),
         "signals": [
             {"key": "leading", "name": "① 해외 선행", "level": leading["level"],
              "label": leading["label"], "score": 100 - 50 * leading["level"],
@@ -2098,6 +2280,11 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
             {"key": "radar", "name": "④ 차트 레이더", "level": radar["level"],
              "label": radar["label"], "score": 100 - 50 * radar["level"],
              "summary": f"하락 전환 {radar.get('warn_total', 0)} · 상승 전환 {radar.get('catch_total', 0)}"},
+            {"key": "news", "name": "⑤ 뉴스·이슈", "level": lv["news"],
+             "label": LEVEL_LABEL[lv["news"]],
+             "score": news.get("score") if isinstance(news.get("score"), int) else 50,
+             "summary": news.get("summary") or "",
+             "headlines": news.get("items") or []},
         ],
     }
 
@@ -2106,6 +2293,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
           stocks: Optional[Sequence[Dict[str, Any]]] = None,
           indices: Optional[Sequence[Dict[str, Any]]] = None,
           sectors: Optional[Dict[str, Any]] = None,
+          news: Optional[Dict[str, Any]] = None,
           history_path: Optional[str] = None,
           prev_reversal: Optional[Dict[str, Any]] = None,
           warn=None) -> Dict[str, Any]:
@@ -2184,7 +2372,10 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     radar["label"] = LEVEL_LABEL[radar["level"]]
     radar["direction"] = _radar_direction(radar)
 
-    overall = _overall(leading, sup, breadth, radar)
+    # ⑤ 뉴스·이슈 감성 — 오늘의 주요 뉴스 헤드라인의 호재/악재 키워드 순감성(0=악재 · 100=호재)
+    news_blk = build_news(news)
+
+    overall = _overall(leading, sup, breadth, radar, news_blk)
 
     # 경보 카드에 넣을 3줄 핵심 근거 — 가중치가 큰 신호(수급 30 → 선행·레이더 25 → 체력 20) 순으로,
     #   경고·주의인 신호를 먼저 고른다. 네 번째 신호는 배지와 상세 카드에서 확인한다.
@@ -2211,6 +2402,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
                     f"코스피 {_p(breadth.get('index_pct'))}"),
         "radar": (f"④ 차트 레이더 — 하락 전환 {radar['warn_total']}종목 vs "
                   f"상승 전환 {radar['catch_total']}종목"),
+        "news": (f"⑤ 뉴스·이슈 — {news_blk.get('summary') or ''}"),
     }
     order = sorted(concise, key=lambda k: -overall["weights"][k])
     pick = [k for k in order if overall["levels"][k] >= 1][:3]
@@ -2234,8 +2426,9 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     history_meta["note"] = ("점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다. "
                             "과거 점수는 그날까지의 확정 일봉으로 같은 규칙을 다시 적용한 복원값입니다. "
                             "①은 그날 한국장이 열려 있던 시점에 끝나 있던 미국 세션 종가, "
-                            "②는 수급 표에 있는 날만 반영(없는 날은 나머지 세 신호로 환산)했고, "
+                            "②는 수급 표에 있는 날만 반영(없는 날은 나머지 신호로 환산)했고, "
                             "오늘 점수는 맨 위 종합 경보의 실시간 점수와 같습니다. "
+                            "과거 20거래일은 그날의 뉴스가 남아 있지 않아 ⑤ 뉴스·이슈를 빼고 네 신호를 100%로 환산했습니다. "
                             "앞서 기록해 둔 확정 점수가 있는 날은 그 값을 그대로 씁니다.")
 
     # ⑥ 업종별 자금 이동 — 전면 투매인지 업종 순환매인지
@@ -2263,12 +2456,14 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "score_scale": SCORE_SCALE,
         "score_note": "종합·세부 점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다.",
         "interval_note": ("장중 30분~1시간 단위 갱신입니다. ①은 야후 최신 체결가, ②③은 최신 확정 거래일, "
-                          "④는 일봉 최근 3봉(장중이면 오늘 장중 봉 포함) 기준 — 초 단위 실시간 호가가 아닙니다."),
+                          "④는 일봉 최근 3봉(장중이면 오늘 장중 봉 포함), ⑤는 수집된 주요 뉴스 헤드라인 기준 — "
+                          "초 단위 실시간 호가가 아닙니다."),
         "grade": overall,
         "leading": leading,
         "supply": sup,
         "breadth": breadth,
         "radar": radar,
+        "news": news_blk,
         "history": history,
         "history_meta": history_meta,
         "sector_flow": sector_flow,
@@ -2288,6 +2483,9 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
             {"n": 4, "title": "차트 기술적 전환", "desc": "슈퍼트렌드 = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표, "
              "VWAP = 거래량까지 반영한 그날의 평균 매입 단가, MFI(자금흐름지수) 다이버전스 = 가격은 오르는데 "
              "거래량이 식어 힘이 빠지는 신호입니다. 최근 1~3봉에 겹치면 추세 전환 확률이 높아집니다."},
+            {"n": 5, "title": "뉴스·이슈 감성", "desc": "주요 뉴스 헤드라인의 호재·악재 키워드만 세어 0(악재 우위)~100(호재 우위)으로 "
+             "바꿉니다. 악재 제목이 우세하면 심리도 눌린 것으로 보아 종합 점수에 15% 반영합니다. "
+             "제목의 말만 보므로 문맥·반어법은 읽지 못합니다."},
         ],
     }
 
@@ -2301,6 +2499,7 @@ def _rebuild(path: str, history_path: Optional[str] = None) -> int:
         data = json.load(f)
     blk = build(fx=data.get("fx"), supply=data.get("supply"), stocks=data.get("stocks"),
                 indices=data.get("indices"), sectors=data.get("sectors_kr"),
+                news=data.get("market_news"),
                 history_path=history_path, prev_reversal=data.get("trend_reversal"),
                 warn=lambda m: print("  ! " + m, file=sys.stderr))
     data["trend_reversal"] = blk
@@ -2328,6 +2527,9 @@ def _rebuild(path: str, history_path: Optional[str] = None) -> int:
     ft = blk.get("foreign_trap") or {}
     print(f"[trend] 고점 매도 전조 {ft.get('count')}/{ft.get('total')} — {ft.get('headline')} "
           + " · ".join(f"{'O' if r['hit'] else 'X'} {r['title']}" for r in (ft.get("items") or [])))
+    nw = blk.get("news") or {}
+    print(f"[trend] ⑤ 뉴스·이슈 {nw.get('label')} {nw.get('score')}점 — {nw.get('summary')}"
+          + (f" · 대표 '{((nw.get('items') or [{}])[0] or {}).get('title', '')[:40]}'" if nw.get("items") else ""))
     for r in g["reasons"]:
         print("   " + r)
     return 0
@@ -2375,6 +2577,7 @@ def _check(path: str) -> int:
         print(f"  {k}: {ok}/{n} 일치 ({ok / n * 100 if n else 0:.1f}%)")
     blk = build(fx=data.get("fx"), supply=data.get("supply"), stocks=stocks,
                 indices=data.get("indices"), sectors=data.get("sectors_kr"),
+                news=data.get("market_news"),
                 history_path=None, warn=lambda m: None)
     print(f"  검출: 하락 전환 {blk['radar']['warn_total']} / 상승 전환 {blk['radar']['catch_total']} "
           f"(스캔 {blk['radar']['scanned']})")
@@ -2397,7 +2600,10 @@ def _check(path: str) -> int:
         print(f"    {'O' if r['hit'] else 'X'} {r['title']}: {r['value']}")
     print(f"  등급: {blk['grade']['label']} {blk['grade']['score']}점 · "
           f"선행 {blk['leading']['level']} 수급 {blk['supply']['level']} "
-          f"체력 {blk['breadth']['level']} 레이더 {blk['radar']['level']}")
+          f"체력 {blk['breadth']['level']} 레이더 {blk['radar']['level']} "
+          f"뉴스 {(blk.get('news') or {}).get('level')}")
+    _nw = blk.get("news") or {}
+    print(f"  ⑤ 뉴스·이슈 {_nw.get('label')} {_nw.get('score')}점 — {_nw.get('summary')}")
     for r in blk["grade"]["reasons"]:
         print("   " + r)
     return 0

@@ -6472,7 +6472,7 @@
     var score = (g.score === null || g.score === undefined) ? null : g.score;
     // 게이지는 왼쪽 = 상승 추세 유지(좋은 점수 100) · 오른쪽 = 하락 압력 우위(0).
     var pos = score === null ? 50 : Math.max(2, Math.min(98, 100 - score));
-    var nameOf = { leading: '① 해외 선행', supply: '② 수급 변곡', breadth: '③ 시장 체력', radar: '④ 차트 레이더' };
+    var nameOf = { leading: '① 해외 선행', supply: '② 수급 변곡', breadth: '③ 시장 체력', radar: '④ 차트 레이더', news: '⑤ 뉴스·이슈' };
     var chips = (D.parts || []).map(function (x) {
       var lv = x.tag === 'down' ? 2 : (x.tag === 'up' ? 0 : 1);
       return '<span class="tr-chip ' + trLv(lv).cls + '">' + (nameOf[x.key] || x.key) +
@@ -6501,6 +6501,24 @@
     var keys = (g.key3 || []).map(function (t) { return '<li>' + t + '</li>'; }).join('');
     var detail = (g.reasons || []).map(function (t) { return '<p>' + t + '</p>'; }).join('');
     var radar = blk.radar || {};
+    // ⑤ 뉴스·이슈 감성 — 판정에 쓰인 대표 헤드라인과 키워드 분석의 한계를 함께 적는다.
+    var nw = blk.news || {};
+    var nwHead = (nw.items || []).slice(0, 3).map(function (h) {
+      var t = String(h.title || '');
+      var tag = h.tag === 'neg' ? '악재' : (h.tag === 'pos' ? '호재' : '중립');
+      var cls2 = h.tag === 'neg' ? 'neg' : (h.tag === 'pos' ? 'pos' : 'neu');
+      return '<li class="tr-nw-brief ' + cls2 + '"><span class="tag">' + tag + '</span>' +
+        (h.url ? '<a href="' + h.url + '" target="_blank" rel="noopener noreferrer">' + t + '</a>' : '<span>' + t + '</span>') +
+        (h.time ? '<em>' + h.time + '</em>' : '') + '</li>';
+    }).join('');
+    var newsDetail = (nw.summary || nwHead)
+      ? '<div class="tr-nw-briefbox"><b>⑤ 뉴스·이슈 감성 — ' + (nw.label || '—') + ' ' +
+        (nw.score === undefined || nw.score === null ? '—' : nw.score + '점') + '</b>' +
+        '<p>' + (nw.summary || '뉴스 데이터가 없습니다.') + '</p>' +
+        (nwHead ? '<ul class="tr-nw-briefs">' + nwHead + '</ul>' : '') +
+        '<p class="tr-nw-limit">한계: 제목의 호재·악재 키워드만 세므로 문맥·반어법 오차가 있을 수 있습니다' +
+        (nw.source ? ' (' + nw.source + (nw.asof ? ' · ' + String(nw.asof).replace(/-/g, '.') : '') + ')' : '') + '.</p></div>'
+      : '';
     box.innerHTML = '<article class="tr-alert ' + m.cls + '">' +
       '<div class="tr-alert-top">' +
         '<div class="tr-lamp"><i class="tr-dot"></i><b>' + (g.label || '—') + '</b><em>종합 ' +
@@ -6512,7 +6530,7 @@
       actHtml +
       (keys ? '<ul class="tr-key3">' + keys + '</ul>' : '') +
       (chips ? '<div class="tr-chips">' + chips + '</div>' : '') +
-      foldNote('신호별 상세 근거·한계', '<p>' + (blk.interval_note || '') + '</p>' + detail +
+      foldNote('신호별 상세 근거·한계', '<p>' + (blk.interval_note || '') + '</p>' + detail + newsDetail +
         '<p>④ 레이더는 유니버스 ' + (radar.scanned || 0) + '종목에서 최근 ' + (radar.window || 3) +
         '봉 안에 발생한 지표 전환만 세고, 오늘 -7% 넘게 빠진 종목의 상승 전환 신호는 무효로 뺍니다. ' +
         '값은 수집 시점의 확정 일봉(장중이면 오늘 장중 봉 포함) 기준입니다.</p>') +
@@ -6520,8 +6538,8 @@
   }
 
   /* ⑤ 일자별 추세전환 점수 추이 — 순수 SVG(외부 라이브러리 없음) */
-  var TR_PART_NAME = { leading: '① 해외', supply: '② 수급', breadth: '③ 체력', radar: '④ 레이더' };
-  var TR_PART_ORDER = ['leading', 'supply', 'breadth', 'radar'];
+  var TR_PART_NAME = { leading: '① 해외', supply: '② 수급', breadth: '③ 체력', radar: '④ 레이더', news: '⑤ 뉴스' };
+  var TR_PART_ORDER = ['leading', 'supply', 'breadth', 'radar', 'news'];
 
   function trMMDD(d) {
     var m = String(d || '').match(/^\d{4}-(\d{2})-(\d{2})/);
@@ -6574,7 +6592,8 @@
       return '<span class="p ' + trLv(v).cls + '">' + TR_PART_NAME[k] + ' ' + trLv(v).word + '</span>';
     }).join('');
     var extra = '';
-    if (h.supply_used === false) extra += '<p class="tt-note">이날은 수급 표에 기록이 없어 나머지 세 신호로 환산했습니다.</p>';
+    if (h.supply_used === false) extra += '<p class="tt-note">이날은 수급 표에 기록이 없어 나머지 신호로 환산했습니다.</p>';
+    if (!(h.parts || {}).news && h.source !== 'live') extra += '<p class="tt-note">과거 점수는 그날 뉴스가 남아 있지 않아 ⑤ 뉴스·이슈를 빼고 네 신호로 환산했습니다.</p>';
     if (h.source === 'recorded') extra += '<p class="tt-note">그날 실제로 기록해 둔 확정 점수입니다.</p>';
     else if (h.source === 'live') extra += '<p class="tt-note">' + (h.today ? '오늘' : '최근') + ' 실시간 점수(맨 위 경보와 같은 값)입니다.</p>';
     var ph = TR_PHASE[h.level] || TR_PHASE[1];
@@ -6993,7 +7012,7 @@
       '<p class="tr-it-sum">' + deltaTxt + '<em>· ' + (T.cadence || '') + ' · 08:30~16:00</em></p>' +
       (cnt >= 2 ? '<div class="tr-it-wrap">' + trIntradaySvg(pts) + '</div>' : '') +
       tilesHtml + tableHtml + notice +
-      '<p class="tr-foot">' + (T.note || '') + ' 점수는 맨 위 종합 경보와 같은 기준(①~④ 가중 합산)이고, ' +
+      '<p class="tr-foot">' + (T.note || '') + ' 점수는 맨 위 종합 경보와 같은 기준(①~⑤ 가중 합산)이고, ' +
         '수급 숫자는 그 시점의 최신 확정 거래일(외국인 현물·프로그램 비차익) 값입니다.</p>' +
       '</article>';
   }
@@ -7389,6 +7408,48 @@
         ' · 종목을 누르면 차트로 이동</p>' +
       '</article>';
 
+    // ⑤ 뉴스·이슈 감성 — 주요 헤드라인의 호재/악재 키워드 순감성(0=악재 우위 ~ 100=호재 우위)
+    var N = blk.news || {};
+    var nc = N.counts || {};
+    var nTot = nc.total || 0;
+    var nPos = nc.pos || 0, nNeg = nc.neg || 0, nNeu = nc.neutral || (nTot - nPos - nNeg);
+    var pc = function (v) { return nTot ? (v / nTot * 100).toFixed(1) : '0'; };
+    var nwRows = (N.items || []).slice(0, 3).map(function (h) {
+      var tag = h.tag === 'neg' ? '악재' : (h.tag === 'pos' ? '호재' : '중립');
+      var k = h.tag === 'neg' ? 'neg' : (h.tag === 'pos' ? 'pos' : 'neu');
+      return '<div class="tr-nw-row ' + k + '">' +
+        '<span class="tag">' + tag + '</span>' +
+        '<span class="t">' + (h.url
+          ? '<a href="' + h.url + '" target="_blank" rel="noopener noreferrer">' + h.title + '</a>'
+          : h.title) + '</span>' +
+        '<span class="m">' + [h.source, String(h.time || h.date || '').trim()].filter(Boolean).join(' · ') + '</span>' +
+        '</div>';
+    }).join('');
+    var newsHtml = '<article class="card tr-card tr-news-card">' +
+      '<div class="tr-card-head"><h3>⑤ 뉴스·이슈 — 오늘 헤드라인은 어느 쪽?</h3>' + trBadge(N.level) + '</div>' +
+      trDirLine(N.direction, '방향') +
+      '<div class="tr-nw-top">' +
+        '<div class="tr-nw-score ' + trLv(N.level).cls + '">' + (N.score === undefined || N.score === null ? '—' : N.score) +
+          '<small>점 / 100</small></div>' +
+        '<div class="tr-nw-counts">' +
+          '<span class="pos">호재 <b>' + nPos + '</b></span>' +
+          '<span class="neu">중립 <b>' + nNeu + '</b></span>' +
+          '<span class="neg">악재 <b>' + nNeg + '</b></span>' +
+          '<span class="tot">헤드라인 ' + nTot + '건</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="tr-nw-bar" aria-hidden="true">' +
+        '<i class="pos" style="width:' + pc(nPos) + '%"></i>' +
+        '<i class="neu" style="width:' + pc(nNeu) + '%"></i>' +
+        '<i class="neg" style="width:' + pc(nNeg) + '%"></i>' +
+      '</div>' +
+      (nwRows ? '<div class="tr-nw-list">' + nwRows + '</div>'
+             : '<div class="tr-empty">' + (N.summary || '뉴스 데이터가 없습니다.') + '</div>') +
+      '<p class="tr-foot"><b>0점 = 악재 우위 · 100점 = 호재 우위</b> · ' + (N.source || '') +
+        (N.asof ? ' · ' + String(N.asof).replace(/-/g, '.') : '') +
+        ' · 제목의 호재·악재 키워드만 세므로 문맥·반어법 오차가 있을 수 있습니다</p>' +
+      '</article>';
+
     // ⑤ 가이드 — 길게 풀어 쓴 설명은 'ⓘ 신호 읽는 법'으로 접어 둔다.
     var guide = (blk.guide || []).map(function (g) {
       return '<div class="tr-guide-item"><b>' + g.n + '. ' + g.title + '</b><p>' + g.desc + '</p></div>';
@@ -7413,7 +7474,7 @@
     STATE.trNarrow = (window.innerWidth || 1280) < 700;
 
     box.innerHTML = histHtml + intradayHtml + trapHtml + leadHtml + supHtml + breadthHtml + radarHtml +
-      sectorHtml + pfHtml + btHtml + glossaryHtml + guideHtml;
+      newsHtml + sectorHtml + pfHtml + btHtml + glossaryHtml + guideHtml;
 
     bindTrHistory(box, blk.history || []);
     $$('[data-goto-pf]', box).forEach(function (b) {

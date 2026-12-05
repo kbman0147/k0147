@@ -6422,6 +6422,47 @@
       '</p>';
   }
 
+  /* 오늘의 포지션 행동 — 현재 등급과 직전일 대비 변화만으로 한 줄 판정.
+     사용자 질문("그래프가 우하향할 때가 매집 시기인가?")에 화면이 바로 답하도록,
+     경고 = 매도·축소 / 주의 우하향 = 관망·매집 준비 / 주의 우상향 = 경계·추격 자제 / 안정 = 분할 매집. */
+  function trActionNow(blk) {
+    blk = blk || {};
+    var G = blk.grade || {};
+    var H = blk.history || [];
+    var M = blk.history_meta || {};
+    var cur = H.length ? H[H.length - 1] : null;
+    var prev = H.length >= 2 ? H[H.length - 2] : null;
+    var lv = (G.level === null || G.level === undefined)
+      ? (cur && cur.level !== undefined && cur.level !== null ? Number(cur.level) : 1) : Number(G.level);
+    var delta = (M.delta === null || M.delta === undefined) ? null : Number(M.delta);
+    if (delta === null && cur && prev) delta = Number(cur.score) - Number(prev.score);
+    var out;
+    if (lv === 2) {
+      out = { lv: 2, key: 'sell', icon: '🔴', title: '매도·비중 축소 시점',
+        desc: '수익권 분할 익절 및 현금 확보 (신규 매집 대기)' };
+    } else if (lv === 0) {
+      out = { lv: 0, key: 'buy', icon: '🟢', title: '분할 매집 시점',
+        desc: '하락 위험 낮음, 수급 우위 종목 중심 분할 매수' };
+    } else if (delta !== null && delta < 0) {
+      out = { lv: 1, key: 'wait', icon: '🟡', title: '관망·매집 준비',
+        desc: '공포 진정 확인 중, 초록(33점↓) 진입 시 분할 매집' };
+    } else if (delta !== null && delta > 0) {
+      out = { lv: 1, key: 'guard', icon: '🟡', title: '경계·추격 자제',
+        desc: '수급 악화 여부 확인 필요' };
+    } else {
+      out = { lv: 1, key: 'watch', icon: '🟡', title: '관망',
+        desc: '점수 변화가 없어 방향 확인 대기 — 초록(33점↓) 진입 시 분할 매집' };
+    }
+    var score = (G.score === null || G.score === undefined)
+      ? (cur && cur.score !== undefined && cur.score !== null ? cur.score : null) : G.score;
+    var label = G.label || (cur && cur.label) || '';
+    out.score = score;
+    out.meta = '종합 ' + (score === null ? '—' : score + '점') + (label ? ' · ' + label : '') +
+      (delta === null ? '' : ' · 직전 거래일(' + (prev ? trMMDD(prev.date) : '—') + ') 대비 ' +
+        (delta > 0 ? '+' : '') + delta + '점');
+    return out;
+  }
+
   function renderReversalAlert(blk) {
     var box = $('#trAlert');
     if (!box) return;
@@ -6450,6 +6491,12 @@
         (D.context ? '<p class="tr-dir-sub">' + D.context + '</p>' : '') +
         (D.watch ? '<p class="tr-dir-sub watch">' + D.watch + '</p>' : '') +
       '</div>' : '';
+    var act = trActionNow(blk);
+    var actHtml = '<div class="tr-act lv' + act.lv + '" data-tr-act="' + act.key + '">' +
+      '<span class="tr-act-k">오늘의 행동</span>' +
+      '<b class="tr-act-t"><span class="ico" aria-hidden="true">' + act.icon + '</span>' + act.title + '</b>' +
+      '<span class="tr-act-d">' + act.desc + '</span>' +
+      '<em class="tr-act-m">' + act.meta + '</em></div>';
     var keys = (g.key3 || []).map(function (t) { return '<li>' + t + '</li>'; }).join('');
     var detail = (g.reasons || []).map(function (t) { return '<p>' + t + '</p>'; }).join('');
     var radar = blk.radar || {};
@@ -6461,6 +6508,7 @@
           '<p>기준 ' + (fmtStampKST(blk.generated_at) || '—') + ' KST · 1시간 단위 갱신(장중) · 초 단위 실시간 호가 아님</p></div>' +
       '</div>' +
       dirHtml +
+      actHtml +
       (keys ? '<ul class="tr-key3">' + keys + '</ul>' : '') +
       (chips ? '<div class="tr-chips">' + chips + '</div>' : '') +
       foldNote('신호별 상세 근거·한계', '<p>' + (blk.interval_note || '') + '</p>' + detail +
@@ -6502,10 +6550,17 @@
     if (typeof mode !== 'string') mode = mode ? 'm' : 'w';
     var W = mode === 'm' ? 330 : (mode === 't' ? 760 : 980);
     var HH = mode === 'm' ? 230 : 252;
-    var pl = mode === 'm' ? 26 : 40, pr = mode === 'm' ? 11 : 20, pt = 16, pb = mode === 'm' ? 46 : 40;
+    var pl = mode === 'm' ? 26 : 40, pr = mode === 'm' ? 11 : 20, pt = 34, pb = mode === 'm' ? 46 : 40;
     return { W: W, HH: HH, pl: pl, pr: pr, pt: pt, pb: pb, iw: W - pl - pr, ih: HH - pt - pb,
       narrow: mode === 'm', mode: mode };
   }
+
+  /* 시점 판정 — 그날 점수 등급을 포지션 행동 말로 옮긴다(그래프 툴팁·마커와 같은 기준). */
+  var TR_PHASE = {
+    0: { key: 'buy', word: '분할 매집 구간', mk: '매집' },
+    1: { key: 'wait', word: '관망 구간', mk: '관망' },
+    2: { key: 'sell', word: '매도·비중 축소 구간', mk: '매도' }
+  };
 
   function trHistTipHtml(h, i, H) {
     var prev = (H && i > 0) ? H[i - 1] : null;
@@ -6521,11 +6576,20 @@
     if (h.supply_used === false) extra += '<p class="tt-note">이날은 수급 표에 기록이 없어 나머지 세 신호로 환산했습니다.</p>';
     if (h.source === 'recorded') extra += '<p class="tt-note">그날 실제로 기록해 둔 확정 점수입니다.</p>';
     else if (h.source === 'live') extra += '<p class="tt-note">' + (h.today ? '오늘' : '최근') + ' 실시간 점수(맨 위 경보와 같은 값)입니다.</p>';
+    var ph = TR_PHASE[h.level] || TR_PHASE[1];
+    var phMk = '';
+    if (prev) {
+      if (h.level === 2 && prev.level !== 2) phMk = ' · 경고 진입 첫날';
+      else if (h.level === 0 && prev.level !== 0) phMk = ' · 안정 진입 첫날';
+    }
+    var phLine = '<p class="tt-line tt-phase ' + trLv(h.level).cls + '"><span class="k">시점 판정</span> <b>' +
+      ph.word + '</b>' + (phMk ? '<span class="tt-mk">' + phMk + '</span>' : '') + '</p>';
     return '<div class="tt-head"><b>' + trFullDate(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
       '<span class="tt-score ' + trLv(h.level).cls + '">' + h.score + '점 · ' + (h.label || '') + '</span></div>' +
       (delta === null ? '' : '<p class="tt-line tt-delta">직전 거래일(' + trMMDD(prev.date) + ') 대비 <b class="' +
         trLv(h.level).cls + '">' + (delta > 0 ? '+' : '') + delta + '점</b></p>') +
       '<div class="tt-parts">' + parts + '</div>' +
+      phLine +
       (h.up !== undefined && h.down !== undefined
         ? '<p class="tt-line">상승 ' + h.up + ' · 하락 ' + h.down + '종목(ADR ' + trNum(h.adr, 2) +
           ') · 차트 하락 전환 ' + (h.warn || 0) + ' vs 상승 전환 ' + (h.catch || 0) + '</p>' : '') +
@@ -6569,6 +6633,31 @@
       ' L' + X(n - 1).toFixed(1) + ',' + base + ' Z"></path>';
     out += '<polyline class="line" points="' + pts.join(' ') + '"></polyline>';
 
+    // 시점 배지 준비 — 매도·축소는 '주의·안정 → 경고' 첫날, 분할 매집은 '경고·주의 → 안정' 첫날
+    var pillH = narrow ? 12.5 : 13.5, pillFs = narrow ? 7.8 : 8.4;
+    var marks = [];
+    for (var mi = 1; mi < n; mi++) {
+      var pLv = Number(H[mi - 1].level), cLv = Number(H[mi].level);
+      if (cLv === 2 && pLv !== 2) marks.push({ i: mi, kind: 'sell' });
+      else if (cLv === 0 && pLv !== 0) marks.push({ i: mi, kind: 'buy' });
+    }
+    var markAt = {}, pillSide = {}, pills = [];
+    marks.forEach(function (m) {
+      var y = Y(H[m.i].score);
+      var isL = m.i === n - 1;
+      // 점(마지막 점은 링) 바로 바깥에 배지를 붙인다.
+      var rEff = isL ? ((narrow ? 9 : 10) + 2.5) : ((narrow ? 2.8 : 3.2) + 2.4);
+      var gap = rEff + 4 + pillH / 2;
+      var below;
+      if (m.kind === 'sell') below = (y - gap) < (pillH / 2 + 1);       // 위가 모자라면 아래
+      else below = (y + gap + pillH / 2) <= (axisY - 5);                // 아래가 모자라면 위
+      markAt[m.i] = true;
+      pillSide[m.i] = below;
+      pills.push({ m: m, x: X(m.i), cy: below ? y + gap : y - gap, below: below,
+        w: Math.round(pillFs * 2 * 1.03 + (narrow ? 7 : 8)),
+        txt: m.kind === 'sell' ? '매도' : '매집' });
+    });
+
     H.forEach(function (h, i) {
       var x = X(i), y = Y(h.score);
       var isLast = i === n - 1;
@@ -6578,10 +6667,21 @@
         out += '<circle class="halo ' + trLv(h.level).cls + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
           '" r="' + (narrow ? 9 : 10) + '"></circle>';
         var ly = y - (narrow ? 12 : 13);
-        if (ly < pt + 9) ly = y + (narrow ? 17 : 19);
+        // 마지막 점에 배지가 붙으면 점수 라벨은 반대쪽으로 비켜 준다(100점 라밸과 겹치지 않게).
+        if (ly < pt + 9 || (markAt[i] && !pillSide[i])) ly = y + (narrow ? 17 : 19);
         out += '<text class="cur ' + trLv(h.level).cls + '" x="' + (x - 4).toFixed(1) + '" y="' +
           ly.toFixed(1) + '" text-anchor="end">' + h.score + '점</text>';
       }
+    });
+
+    // ── 매집·매도 시점 배지 ── 등급이 바뀌어 새 구간에 들어온 첫날만 작은 알약으로 표시
+    pills.forEach(function (p) {
+      var w = p.w, tx = Math.max(pl + w / 2 + 1, Math.min(pl + iw - w / 2 - 1, p.x));
+      out += '<g class="tr-mk ' + p.m.kind + '" data-mk="' + p.m.kind + '" data-mk-i="' + p.m.i + '">' +
+        '<rect x="' + (tx - w / 2).toFixed(1) + '" y="' + (p.cy - pillH / 2).toFixed(1) + '" width="' + w +
+          '" height="' + pillH + '" rx="' + (pillH / 2) + '" ry="' + (pillH / 2) + '"></rect>' +
+        '<text x="' + tx.toFixed(1) + '" y="' + (p.cy + pillFs * 0.36).toFixed(1) +
+          '" text-anchor="middle">' + p.txt + '</text></g>';
     });
 
     // 날짜 눈금(tick) — 점 중심 X(i) 에서 축 아래로 짧게 내려 라벨과 1:1로 붙인다.
@@ -6657,8 +6757,31 @@
         '<span class="b0">안정 0~33</span><span class="b1">주의 34~66</span><span class="b2">경고 67~100</span>' +
         '<em>점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요</em>' +
       '</div>' +
+      trPhaseGuide(cur.level) +
       foldNote('점수 복원 기준', M.note || '') +
       '</article>';
+  }
+
+  /* 그래프 바로 아래 3칸 — 매집 / 관망 / 매도 시점을 한눈에, 지금 구간은 강조 */
+  function trPhaseGuide(curLevel) {
+    var lv = Number(curLevel);
+    var cells = [
+      { lv: 0, name: '매집', range: '0~33점 안정', icon: '🟢',
+        desc: '고점 경보가 식고 초록 구간에 들어올 때 분할 매수' },
+      { lv: 1, name: '관망', range: '34~66점 주의', icon: '🟡',
+        desc: '우하향이면 매집 준비, 우상향이면 추격 매수 자제' },
+      { lv: 2, name: '매도·축소', range: '67~100점 경고', icon: '🔴',
+        desc: '위험 급등 시 수익 실현·현금 비중 확대' }
+    ];
+    return '<div class="tr-phase-guide">' + cells.map(function (c) {
+      var on = c.lv === lv;
+      return '<div class="tr-phase lv' + c.lv + (on ? ' on' : '') + '" data-phase="' + c.lv + '">' +
+        '<b><span class="ico" aria-hidden="true">' + c.icon + '</span>' + c.name +
+          ' <em>(' + c.range + ')</em></b>' +
+        '<p>' + c.desc + '</p>' +
+        (on ? '<span class="now">지금</span>' : '') + '</div>';
+    }).join('') + '</div>' +
+      '<p class="tr-phase-note">배지 = 등급이 바뀐 첫날 · 참고용 지표이며 투자 판단·책임은 본인에게 있습니다</p>';
   }
 
   function bindTrHistory(box, H) {
@@ -12437,6 +12560,8 @@
   if (typeof window !== 'undefined' && window) {
     window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10,
       fmtStampKST: fmtStampKST, asOfStamp: asOfStamp,
+      // ⚡ 추세전환감지 시점 판정 자체 점검용 — 오늘 행동 배지·툴팁 판정을 합성 데이터로 확인한다
+      trActionNow: trActionNow, trHistTip: trHistTipHtml,
       // ⚡ 실시간(KIS) 연결 자체 점검용 — 스냅샷을 넣어 화면 반영·배지·복원을 확인한다
       rt: {
         state: function () { return rtState(); },

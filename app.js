@@ -6423,8 +6423,8 @@
   }
 
   /* 오늘의 포지션 행동 — 현재 등급과 직전일 대비 변화만으로 한 줄 판정.
-     사용자 질문("그래프가 우하향할 때가 매집 시기인가?")에 화면이 바로 답하도록,
-     경고 = 매도·축소 / 주의 우하향 = 관망·매집 준비 / 주의 우상향 = 경계·추격 자제 / 안정 = 분할 매집. */
+     점수는 100 = 가장 좋은 상황(안정·분할 매집), 0 = 가장 나쁜 상황(경고·매도).
+     경고 = 매도·축소 / 주의 우상향 = 관망·매집 준비 / 주의 우하향 = 경계·추격 자제 / 안정 = 분할 매집. */
   function trActionNow(blk) {
     blk = blk || {};
     var G = blk.grade || {};
@@ -6443,15 +6443,15 @@
     } else if (lv === 0) {
       out = { lv: 0, key: 'buy', icon: '🟢', title: '분할 매집 시점',
         desc: '하락 위험 낮음, 수급 우위 종목 중심 분할 매수' };
-    } else if (delta !== null && delta < 0) {
-      out = { lv: 1, key: 'wait', icon: '🟡', title: '관망·매집 준비',
-        desc: '공포 진정 확인 중, 초록(33점↓) 진입 시 분할 매집' };
     } else if (delta !== null && delta > 0) {
+      out = { lv: 1, key: 'wait', icon: '🟡', title: '관망·매집 준비',
+        desc: '회복 확인 중, 초록(67점↑) 진입 시 분할 매집' };
+    } else if (delta !== null && delta < 0) {
       out = { lv: 1, key: 'guard', icon: '🟡', title: '경계·추격 자제',
-        desc: '수급 악화 여부 확인 필요' };
+        desc: '수급 약화 여부 확인 필요' };
     } else {
       out = { lv: 1, key: 'watch', icon: '🟡', title: '관망',
-        desc: '점수 변화가 없어 방향 확인 대기 — 초록(33점↓) 진입 시 분할 매집' };
+        desc: '점수 변화가 없어 방향 확인 대기 — 초록(67점↑) 진입 시 분할 매집' };
     }
     var score = (G.score === null || G.score === undefined)
       ? (cur && cur.score !== undefined && cur.score !== null ? cur.score : null) : G.score;
@@ -6470,7 +6470,8 @@
     var m = trLv(g.level);
     var D = g.direction || {};
     var score = (g.score === null || g.score === undefined) ? null : g.score;
-    var pos = score === null ? 50 : Math.max(2, Math.min(98, score));
+    // 게이지는 왼쪽 = 상승 추세 유지(좋은 점수 100) · 오른쪽 = 하락 압력 우위(0).
+    var pos = score === null ? 50 : Math.max(2, Math.min(98, 100 - score));
     var nameOf = { leading: '① 해외 선행', supply: '② 수급 변곡', breadth: '③ 시장 체력', radar: '④ 차트 레이더' };
     var chips = (D.parts || []).map(function (x) {
       var lv = x.tag === 'down' ? 2 : (x.tag === 'up' ? 0 : 1);
@@ -6587,7 +6588,8 @@
     return '<div class="tt-head"><b>' + trFullDate(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
       '<span class="tt-score ' + trLv(h.level).cls + '">' + h.score + '점 · ' + (h.label || '') + '</span></div>' +
       (delta === null ? '' : '<p class="tt-line tt-delta">직전 거래일(' + trMMDD(prev.date) + ') 대비 <b class="' +
-        trLv(h.level).cls + '">' + (delta > 0 ? '+' : '') + delta + '점</b></p>') +
+        trLv(h.level).cls + '">' + (delta > 0 ? '+' : '') + delta + '점</b>' +
+        (delta <= -20 ? ' <span class="tt-mk">급락</span>' : (delta >= 20 ? ' <span class="tt-mk">급등</span>' : '')) + '</p>') +
       '<div class="tt-parts">' + parts + '</div>' +
       phLine +
       (h.up !== undefined && h.down !== undefined
@@ -6607,15 +6609,16 @@
     var Y = function (s) { return pt + ih * (1 - Math.max(0, Math.min(100, Number(s) || 0)) / 100); };
     var out = '';
 
-    // 구간 띠 — 0~33 안정 / 34~66 주의 / 67~100 경고
-    [[0, 34, 'lv0'], [34, 67, 'lv1'], [67, 100, 'lv2']].forEach(function (b) {
+    // 구간 띠 — 위에서 아래로 초록(67~100 안정) → 노랑(34~66 주의) → 빨강(0~33 경고)
+    // 점수는 100 = 가장 좋은 상황, 0 = 가장 나쁜 상황이므로 위가 초록이다.
+    [[0, 33, 'lv2'], [33, 67, 'lv1'], [67, 100, 'lv0']].forEach(function (b) {
       var top = Y(b[1]), bot = Y(b[0]);
       out += '<rect class="band ' + b[2] + '" x="' + pl + '" y="' + top.toFixed(1) + '" width="' + iw +
         '" height="' + Math.max(0, bot - top).toFixed(1) + '"></rect>';
     });
-    [0, 34, 67, 100].forEach(function (v) {
+    [0, 33, 67, 100].forEach(function (v) {
       var y = Y(v);
-      out += '<line class="gl' + (v === 67 ? ' thr' : '') + '" x1="' + pl + '" y1="' + y.toFixed(1) +
+      out += '<line class="gl' + (v === 67 ? ' thr0' : (v === 33 ? ' thr2' : '')) + '" x1="' + pl + '" y1="' + y.toFixed(1) +
         '" x2="' + (pl + iw).toFixed(1) + '" y2="' + y.toFixed(1) + '"></line>' +
         '<text class="ax" x="' + (pl - 5) + '" y="' + (y + 3.4).toFixed(1) + '" text-anchor="end">' + v + '</text>';
     });
@@ -6641,7 +6644,7 @@
       if (cLv === 2 && pLv !== 2) marks.push({ i: mi, kind: 'sell' });
       else if (cLv === 0 && pLv !== 0) marks.push({ i: mi, kind: 'buy' });
     }
-    var markAt = {}, pillSide = {}, pills = [];
+    var markAt = {}, pillSide = {}, pillGap = {}, pills = [];
     marks.forEach(function (m) {
       var y = Y(H[m.i].score);
       var isL = m.i === n - 1;
@@ -6653,6 +6656,7 @@
       else below = (y + gap + pillH / 2) <= (axisY - 5);                // 아래가 모자라면 위
       markAt[m.i] = true;
       pillSide[m.i] = below;
+      pillGap[m.i] = gap;
       pills.push({ m: m, x: X(m.i), cy: below ? y + gap : y - gap, below: below,
         w: Math.round(pillFs * 2 * 1.03 + (narrow ? 7 : 8)),
         txt: m.kind === 'sell' ? '매도' : '매집' });
@@ -6667,8 +6671,17 @@
         out += '<circle class="halo ' + trLv(h.level).cls + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
           '" r="' + (narrow ? 9 : 10) + '"></circle>';
         var ly = y - (narrow ? 12 : 13);
-        // 마지막 점에 배지가 붙으면 점수 라벨은 반대쪽으로 비켜 준다(100점 라밸과 겹치지 않게).
-        if (ly < pt + 9 || (markAt[i] && !pillSide[i])) ly = y + (narrow ? 17 : 19);
+        // 마지막 점에 배지가 붙으면 점수 라벨은 배지 반대쪽으로 비켜 준다.
+        // 0점(바닥)은 배지가 위에 붙으니 라벨을 배지 위로 올려 하단 날짜 축과 겹치지 않게 한다.
+        if (markAt[i] && !pillSide[i]) {
+          var aboveLy = y - (pillGap[i] + pillH / 2 + 3);
+          ly = aboveLy >= pt + 9 ? aboveLy : y + (narrow ? 17 : 19);
+        } else if (ly < pt + 9) {
+          ly = y + (narrow ? 17 : 19);
+        }
+        if (markAt[i] && pillSide[i] && ly > y) {
+          ly = y + pillGap[i] + pillH / 2 + 3 + (narrow ? 9 : 10);
+        }
         out += '<text class="cur ' + trLv(h.level).cls + '" x="' + (x - 4).toFixed(1) + '" y="' +
           ly.toFixed(1) + '" text-anchor="end">' + h.score + '점</text>';
       }
@@ -6720,14 +6733,14 @@
       '" role="img" aria-label="최근 ' + n + '거래일 추세전환 점수 추이">' +
       '<defs>' +
         '<linearGradient id="trh-line" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0" stop-color="#ff5252"></stop><stop offset="0.33" stop-color="#ff5252"></stop>' +
-          '<stop offset="0.3301" stop-color="#ffb020"></stop><stop offset="0.6599" stop-color="#ffb020"></stop>' +
-          '<stop offset="0.66" stop-color="#22c55e"></stop><stop offset="1" stop-color="#22c55e"></stop>' +
+          '<stop offset="0" stop-color="#22c55e"></stop><stop offset="0.33" stop-color="#22c55e"></stop>' +
+          '<stop offset="0.3301" stop-color="#ffb020"></stop><stop offset="0.67" stop-color="#ffb020"></stop>' +
+          '<stop offset="0.6701" stop-color="#ff5252"></stop><stop offset="1" stop-color="#ff5252"></stop>' +
         '</linearGradient>' +
         '<linearGradient id="trh-area" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0" stop-color="#ff5252" stop-opacity="0.20"></stop>' +
+          '<stop offset="0" stop-color="#22c55e" stop-opacity="0.16"></stop>' +
           '<stop offset="0.55" stop-color="#ffb020" stop-opacity="0.12"></stop>' +
-          '<stop offset="1" stop-color="#22c55e" stop-opacity="0.05"></stop>' +
+          '<stop offset="1" stop-color="#ff5252" stop-opacity="0.05"></stop>' +
         '</linearGradient>' +
       '</defs>' + out + '</svg>';
   }
@@ -6754,7 +6767,7 @@
         '<div class="tr-hist-tip" hidden></div>' +
       '</div>' +
       '<div class="tr-hist-legend">' +
-        '<span class="b0">안정 0~33</span><span class="b1">주의 34~66</span><span class="b2">경고 67~100</span>' +
+        '<span class="b0">안정 67~100</span><span class="b1">주의 34~66</span><span class="b2">경고 0~33</span>' +
         '<em>점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요</em>' +
       '</div>' +
       trPhaseGuide(cur.level) +
@@ -6766,12 +6779,12 @@
   function trPhaseGuide(curLevel) {
     var lv = Number(curLevel);
     var cells = [
-      { lv: 0, name: '매집', range: '0~33점 안정', icon: '🟢',
-        desc: '고점 경보가 식고 초록 구간에 들어올 때 분할 매수' },
+      { lv: 0, name: '매집', range: '67~100점 안정', icon: '🟢',
+        desc: '점수가 초록 구간(67점↑)에 들어올 때 분할 매수' },
       { lv: 1, name: '관망', range: '34~66점 주의', icon: '🟡',
-        desc: '우하향이면 매집 준비, 우상향이면 추격 매수 자제' },
-      { lv: 2, name: '매도·축소', range: '67~100점 경고', icon: '🔴',
-        desc: '위험 급등 시 수익 실현·현금 비중 확대' }
+        desc: '우상향이면 매집 준비, 우하향이면 추격 매수 자제' },
+      { lv: 2, name: '매도·축소', range: '0~33점 경고', icon: '🔴',
+        desc: '점수가 빨강 구간(33점↓)으로 떨어지면 수익 실현·현금 비중 확대' }
     ];
     return '<div class="tr-phase-guide">' + cells.map(function (c) {
       var on = c.lv === lv;
@@ -6883,17 +6896,17 @@
     };
     var out = '';
 
-    // 구간 띠 — 0~33 안정 / 34~66 주의 / 67~100 경고
-    [[0, 34, 'lv0'], [34, 67, 'lv1'], [67, 100, 'lv2']].forEach(function (b) {
+    // 구간 띠 — 위에서 아래로 초록(67~100 안정) → 노랑(34~66 주의) → 빨강(0~33 경고)
+    [[0, 33, 'lv2'], [33, 67, 'lv1'], [67, 100, 'lv0']].forEach(function (b) {
       var top = Y(b[1]), bot = Y(b[0]);
       out += '<rect class="it-band ' + b[2] + '" x="' + pl + '" y="' + top.toFixed(1) + '" width="' + iw +
         '" height="' + (bot - top).toFixed(1) + '"></rect>';
     });
-    [0, 34, 67, 100].forEach(function (v) {
-      out += '<line class="it-gl' + (v === 67 ? ' thr' : '') + '" x1="' + pl + '" y1="' + Y(v).toFixed(1) +
+    [0, 33, 67, 100].forEach(function (v) {
+      out += '<line class="it-gl' + (v === 67 ? ' thr0' : (v === 33 ? ' thr2' : '')) + '" x1="' + pl + '" y1="' + Y(v).toFixed(1) +
         '" x2="' + (pl + iw) + '" y2="' + Y(v).toFixed(1) + '"></line>';
     });
-    [[0, '0'], [34, '34'], [67, '67'], [100, '100']].forEach(function (t) {
+    [[0, '0'], [33, '33'], [67, '67'], [100, '100']].forEach(function (t) {
       out += '<text class="it-ax" x="' + (pl - 4) + '" y="' + (Y(Number(t[0])) + 3).toFixed(1) +
         '" text-anchor="end">' + t[1] + '</text>';
     });
@@ -6951,7 +6964,7 @@
     if (cnt >= 2 && T.delta !== null && T.delta !== undefined) {
       deltaTxt = (T.first ? T.first.time + ' ' + T.first.score + '점' : '') + ' → ' +
         (last ? last.time + ' ' + last.score + '점' : '') +
-        ' <b class="' + (T.delta > 0 ? 'lv2' : (T.delta < 0 ? 'lv0' : '')) + '">(' +
+        ' <b class="' + (T.delta > 0 ? 'lv0' : (T.delta < 0 ? 'lv2' : '')) + '">(' +
         (T.delta > 0 ? '+' : '') + T.delta + '점)</b>';
     } else {
       deltaTxt = (last ? last.time + ' ' + last.score + '점 · ' + (last.label || '') + ' 스냅샷' : '아직 기록된 시각이 없습니다');

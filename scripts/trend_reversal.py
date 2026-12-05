@@ -11,13 +11,15 @@
   ③ 시장 내부 체력   : 국내 유니버스 상승/하락 종목 수, ADR(등락비율), 지수 대비 괴리
   ④ 차트 전환 레이더 : 일봉 250개에서 최근 1~3봉에 발생한 추세 전환(슈퍼트렌드·VWAP20·
                        MACD·MFI 다이버전스·RSI 과매도 탈출/과열 이탈 등)
-  ⑤ 일자별 점수 추이 : 위 네 신호를 과거 20거래일로 되감아 같은 규칙으로 다시 계산한 점수(0~100)
+  ⑤ 일자별 점수 추이 : 위 네 신호를 과거 20거래일로 되감아 같은 규칙으로 다시 계산한 점수(100=안정·좋음 ~ 0=경고·나쁨)
   ⑥ 업종 자금 이동   : 업종별 등락·시총 비중으로 '전면 투매'인지 '업종 순환매'인지 판정
   ⑧ 장중 타임라인   : 평일 장중 갱신마다 그 시각의 점수·외국인 현물·비차익·ADR 을 한 칸씩 누적
-  ⑨ 과거 경고 검증   : 과거 '경고(67점↑)' 사례 뒤 코스피 +5·+10거래일 수익률과 최대 낙폭 집계
+  ⑨ 과거 경고 검증   : 과거 '경고(33점 이하)' 사례 뒤 코스피 +5·+10거래일 수익률과 최대 낙폭 집계
 
 이 네 신호를 0(안정)·1(주의)·2(경고)로 등급화하고 가중 합산해 종합 등급(안정/주의/경고)과
-핵심 근거 3줄을 만든다. ④의 종목별 신호는 `stock_signals` 로 전 종목을 함께 실어
+핵심 근거 3줄을 만든다. 화면에 내보내는 점수는 **100점 = 가장 좋은 상황(안정·분할 매집)**, **0점 = 가장
+나쁜 상황(경고·매도·비중 축소)** 이다(내부 위험도는 그대로 계산하고 마지막에 100 - 위험점수로 뒤집는다).
+④의 종목별 신호는 `stock_signals` 로 전 종목을 함께 실어
 화면이 보유종목과 교차 점검할 수 있게 한다(상위 12종목 밖도 잡힌다).
 
 원칙
@@ -74,14 +76,25 @@ INTRADAY_START_MIN = 9 * 60          # 장 시작 09:00
 INTRADAY_CLOSE_MIN = 16 * 60         # 장 마감 뒤 마지막 점 16:00
 INTRADAY_MAX_POINTS = 32             # 하루 최대 보관 점(30분 갱신이어도 충분)
 
-# ⑨ 과거 '경고' 신호 백테스트 — 경고(67점↑) 뒤 코스피가 실제로 어떻게 움직였나
+# ⑨ 과거 '경고' 신호 백테스트 — 경고(33점 이하) 뒤 코스피가 실제로 어떻게 움직였나
 BT_DAYS = 250                        # 점수를 되감을 거래일 수(코스피 일봉 250개와 같게)
-BT_THRESHOLD = 67                    # 경고 등급 기준 점수
+BT_THRESHOLD = 33                    # 경고 등급 기준 점수(이 점수 이하면 경고)
 BT_DEBOUNCE = 5                      # 연속 경보 중복 제외(거래일)
 BT_HORIZONS = (5, 10)                # 검증 지평: +5거래일(1주) · +10거래일(2주)
 BT_SHOCK = -3.0                      # '조정을 겪었다'로 볼 10일 내 최대 낙폭 기준(%)
 
 LEVEL_LABEL = {0: "안정", 1: "주의", 2: "경고"}
+
+# 점수 방향 — 100 = 가장 좋은 상황(안정·분할 매집), 0 = 가장 나쁜 상황(경고·매도·비중 축소).
+# 내부 등급(level)은 예전과 같이 0 안정 / 1 주의 / 2 경고 이고, 화면에 내보내는 점수만 '좋은 점수'다.
+SCORE_SCALE = "good100"
+
+
+def _to_good_score(v: Any) -> Optional[int]:
+    """예전 '위험 점수'(100=최악)를 새 '좋은 점수'(100=최상)로 뒤집는다 — 옛 데이터 이어받기용."""
+    if not isinstance(v, (int, float)):
+        return None
+    return max(0, min(100, int(round(100 - float(v)))))
 
 # ② 외국인 현물 × 선물 4조합 — 초보자도 한눈에 읽도록 조합별 이름과 쉬운 풀이를 함께 둔다.
 #   spot / fut: +1 = 순매수, -1 = 순매도. lv 는 이 조합이 뜻하는 위험도(0 안정 / 1 주의 / 2 경고).
@@ -726,15 +739,16 @@ def _hist_supply_levels(supply: Optional[Dict[str, Any]]) -> Dict[str, int]:
 
 
 def _hist_score(parts: Dict[str, Optional[int]]) -> Tuple[Optional[int], Optional[int]]:
-    """신호 등급 → 종합 점수(0~100)·등급. 데이터가 없는 신호는 빼고 비중을 다시 나눈다."""
+    """신호 등급 → 종합 점수(100=안정 ~ 0=경고)·등급. 데이터가 없는 신호는 빼고 비중을 다시 나눈다."""
     present = {k: int(v) for k, v in parts.items() if isinstance(v, int) and k in HIST_WEIGHTS}
     if not present:
         return None, None
     tw = sum(HIST_WEIGHTS[k] for k in present)
-    score = int(round(sum(HIST_WEIGHTS[k] * v for k, v in present.items()) / (2.0 * tw) * 100))
-    level = 2 if score >= 67 else (1 if score >= 34 else 0)
+    risk = sum(HIST_WEIGHTS[k] * v for k, v in present.items()) / (2.0 * tw) * 100
+    score = max(0, min(100, int(round(100 - risk))))   # 0=가장 나쁨 · 100=가장 좋음
+    level = 2 if score <= 33 else (1 if score <= 66 else 0)
     if sum(1 for v in present.values() if v == 2) >= 2:
-        level = max(level, 2 if score >= 50 else 1)
+        level = max(level, 2 if score <= 50 else 1)
     return score, level
 
 
@@ -759,15 +773,15 @@ def _history_summary(hist: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     if delta is not None:
         bits.append(f"어제 대비 {delta:+d}점")
     if prev is not None and cur.get("level") is not None and prev.get("level") is not None:
-        d_lv = cur["level"] - prev["level"]
+        d_lv = cur["level"] - prev["level"]          # level 2 = 경고(나쁨) — 오르면 악화
         if d_lv >= 2:
-            rest.append(f"{prev.get('label')}에서 하루 만에 {cur.get('label')}로 급등")
+            rest.append(f"{prev.get('label')}에서 하루 만에 {cur.get('label')}로 급락")
         elif d_lv == 1:
-            rest.append(f"{prev.get('label')}→{cur.get('label')} 한 단계 상승")
+            rest.append(f"{prev.get('label')}→{cur.get('label')} 한 단계 악화")
         elif d_lv == -1:
-            rest.append(f"{prev.get('label')}→{cur.get('label')} 한 단계 완화")
+            rest.append(f"{prev.get('label')}→{cur.get('label')} 한 단계 개선")
         elif d_lv <= -2:
-            rest.append(f"{prev.get('label')}에서 {cur.get('label')}로 빠르게 완화")
+            rest.append(f"{prev.get('label')}에서 {cur.get('label')}로 빠르게 개선")
     if streak >= 2:
         rest.append(f"{cur.get('label')} {streak}일 연속")
     if not rest:
@@ -792,7 +806,7 @@ def _history_summary(hist: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 
 def _daily_scores(stocks: Sequence[Dict[str, Any]], days: Sequence[str],
                   supply: Optional[Dict[str, Any]], lead_rng: str = "1y") -> List[Dict[str, Any]]:
-    """거래일 축 전체에 대해 그날 시점의 추세전환 점수(0~100)·등급을 확정 일봉으로 다시 계산한다.
+    """거래일 축 전체에 대해 그날 시점의 추세전환 점수(100=안정 ~ 0=경고)·등급을 확정 일봉으로 다시 계산한다.
 
     · ① 해외 선행 : 한국장이 열려 있던 시점에 끝나 있던 미국 세션 종가(ES·NQ·VIX·원/달러)
     · ② 수급 변곡 : supply.history 의 일자별 외국인 현물·선물·프로그램(있는 날만)
@@ -868,7 +882,7 @@ def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
                   supply: Optional[Dict[str, Any]],
                   recorded: Optional[Dict[str, Dict[str, Any]]] = None,
                   rows_all: Optional[Sequence[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """최근 거래일별 추세전환 점수(0~100)·등급 — 확정 일봉으로 다시 계산한 복원값.
+    """최근 거래일별 추세전환 점수(100=안정 ~ 0=경고)·등급 — 확정 일봉으로 다시 계산한 복원값.
 
     rows_all(백테스트용 250거래일 시계열)을 넘기면 그중 최근 구간만 잘라 써서 다시 계산하지 않는다.
     """
@@ -918,10 +932,14 @@ def load_recorded_history(path: Optional[str] = None) -> Dict[str, Dict[str, Any
     except (OSError, json.JSONDecodeError):
         return {}
     out: Dict[str, Dict[str, Any]] = {}
+    old_scale = doc.get("score_scale") != SCORE_SCALE     # 예전 파일은 위험 점수(100=최악)로 기록돼 있다
     for it in (doc.get("items") or []):
         d = str(it.get("date") or "")
-        if d:
-            out[d] = it
+        if not d:
+            continue
+        if old_scale and isinstance(it.get("score"), (int, float)):
+            it = dict(it, score=_to_good_score(it["score"]))
+        out[d] = it
     return out
 
 
@@ -932,10 +950,13 @@ def recorded_from_block(block: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, 
     앞서 계산한 확정 점수가 market_data.json 을 타고 다음 실행으로 이어진다.
     """
     out: Dict[str, Dict[str, Any]] = {}
+    old_scale = (block or {}).get("score_scale") != SCORE_SCALE
     for h in ((block or {}).get("history") or []):
         d = str(h.get("date") or "")
         if d and isinstance(h.get("score"), (int, float)):
-            out[d] = {"date": d, "score": h["score"], "level": h.get("level"),
+            out[d] = {"date": d,
+                      "score": _to_good_score(h["score"]) if old_scale else h["score"],
+                      "level": h.get("level"),
                       "label": h.get("label"), "parts": h.get("parts")}
     return out
 
@@ -954,7 +975,8 @@ def record_history(blk: Dict[str, Any], path: Optional[str] = None) -> Optional[
     p = path or HISTORY_FILE
     now = dt.datetime.now(KST)
     final = now.weekday() < 5 and (now.hour * 60 + now.minute) >= 15 * 60 + 40
-    doc: Dict[str, Any] = {"updated": now.isoformat(timespec="seconds"), "items": []}
+    doc: Dict[str, Any] = {"updated": now.isoformat(timespec="seconds"),
+                          "score_scale": SCORE_SCALE, "items": []}
     try:
         with open(p, encoding="utf-8") as f:
             old = json.load(f)
@@ -964,6 +986,7 @@ def record_history(blk: Dict[str, Any], path: Optional[str] = None) -> Optional[
     except (OSError, json.JSONDecodeError):
         pass
     items = [x for x in (doc.get("items") or []) if str(x.get("date")) != str(cur["date"])]
+    doc["score_scale"] = SCORE_SCALE
     items.append({
         "date": cur["date"], "score": int(cur["score"]), "level": cur.get("level"),
         "label": cur.get("label"), "parts": cur.get("parts") or {},
@@ -1028,6 +1051,7 @@ def build_intraday_timeline(prev: Optional[Dict[str, Any]], grade: Dict[str, Any
     day = _bizdate_iso((supply or {}).get("asof")) or now.date().isoformat()
     slot = _intraday_slot(day, now)
     old = (prev or {}).get("intraday_timeline") or {}
+    old_scale = (prev or {}).get("score_scale") != SCORE_SCALE   # 예전 파일은 위험 점수(100=최악)
     points: List[Dict[str, Any]] = []
     if str(old.get("date") or "") == day:
         for p in (old.get("points") or []):
@@ -1037,7 +1061,9 @@ def build_intraday_timeline(prev: Optional[Dict[str, Any]], grade: Dict[str, Any
             if len(t) != 5 or t[2] != ":" or not isinstance(p.get("score"), (int, float)):
                 continue
             points.append({
-                "time": t, "score": int(round(p["score"])), "level": p.get("level"),
+                "time": t,
+                "score": _to_good_score(p["score"]) if old_scale else int(round(p["score"])),
+                "level": p.get("level"),
                 "label": p.get("label"),
                 "foreign_spot": _num0(p.get("foreign_spot")),
                 "foreign_futures": _num0(p.get("foreign_futures")),
@@ -1079,7 +1105,7 @@ def build_intraday_timeline(prev: Optional[Dict[str, Any]], grade: Dict[str, Any
         "first": first, "last": last, "delta": delta,
         "window": {"start": "09:00", "end": "16:00"},
         "cadence": "평일 장중 30분~1시간 갱신마다 한 칸",
-        "note": ("평일 장중 갱신 때마다 그 시각의 종합 점수(0~100)·외국인 현물·비차익·ADR 을 "
+        "note": ("평일 장중 갱신 때마다 그 시각의 종합 점수(100=안정·좋음 ~ 0=경고·나쁨)·외국인 현물·비차익·ADR 을 "
                  "한 칸씩 쌓습니다. 날짜가 바뀌면 새로 시작하고, 같은 시각에 다시 돌면 그 칸만 최신 값으로 바뀝니다."),
     }
 
@@ -1280,7 +1306,7 @@ def _bt_verdict(h5: Dict[str, Any], b5: Dict[str, Any], mdd_avg: Optional[float]
 def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Dict[str, Any]]],
                    now: Optional[dt.datetime] = None,
                    live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """과거 '경고(67점 이상)' 사례 뒤 코스피의 +5·+10거래일 수익률과 10일 내 최대 낙폭을 집계한다.
+    """과거 '경고(33점 이하)' 사례 뒤 코스피의 +5·+10거래일 수익률과 10일 내 최대 낙폭을 집계한다.
 
     · 사례: 경고 등급에 새로 들어섰거나 머문 날 중 직전 사례와 5거래일 이상 떨어진 날(디바운싱)
     · 지평: 경고일 종가 → +5/+10거래일 종가. MDD: 10거래일 안 최저 종가 기준
@@ -1316,7 +1342,7 @@ def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Di
     cases: List[Dict[str, Any]] = []
     last_i = -BT_DEBOUNCE - 1
     for i, r in enumerate(rows):
-        if int(r.get("level") or 0) < 2 and float(r["score"]) < BT_THRESHOLD:
+        if int(r.get("level") or 0) < 2 and float(r["score"]) > BT_THRESHOLD:
             continue
         if i - last_i < BT_DEBOUNCE:
             continue
@@ -1376,7 +1402,7 @@ def build_backtest(rows: Sequence[Dict[str, Any]], indices: Optional[Sequence[Di
         "shock": {"cases": shock_n, "rate": shock_rate, "base": base_shock, "cut": BT_SHOCK},
         "recent": list(reversed(cases[-4:])),
         "verdict": verdict,
-        "method": (f"{name} 일봉 {len(rows)}거래일({lo_day}~{hi_day})에서 경고({BT_THRESHOLD}점 이상) 사례 "
+        "method": (f"{name} 일봉 {len(rows)}거래일({lo_day}~{hi_day})에서 경고({BT_THRESHOLD}점 이하) 사례 "
                    f"{len(cases)}건을 골라(연속 경보는 {BT_DEBOUNCE}거래일 간격으로 중복 제외), 경고일 종가 대비 "
                    "+5·+10거래일 종가 수익률과 10거래일 안 최저 종가(최대 낙폭)를 쟀습니다. '아무 날' 기준선은 같은 "
                    "기간 모든 거래일을 똑같이 계산한 값입니다."),
@@ -2020,15 +2046,16 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
     w = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
     lv = {"leading": leading["level"], "supply": supply["level"],
           "breadth": breadth["level"], "radar": radar["level"]}
-    score = round(sum(w[k] * lv[k] for k in w) / 2.0)      # 0~100
-    if score >= 67:
+    score = round(sum(w[k] * lv[k] for k in w) / 2.0)      # 내부 위험도 0~100
+    score = max(0, min(100, 100 - int(round(score))))   # 화면 점수: 100=가장 좋음 · 0=가장 나쁨
+    if score <= 33:
         level = 2
-    elif score >= 34:
+    elif score <= 66:
         level = 1
     else:
         level = 0
     if sum(1 for v in lv.values() if v == 2) >= 2:
-        level = max(level, 2 if score >= 50 else 1)
+        level = max(level, 2 if score <= 50 else 1)
 
     reasons: List[str] = []
     # ① 선행
@@ -2060,13 +2087,16 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
         "direction": _overall_direction(level, score, leading, supply, breadth, radar),
         "signals": [
             {"key": "leading", "name": "① 해외 선행", "level": leading["level"],
-             "label": leading["label"], "summary": leading.get("summary") or ""},
+             "label": leading["label"], "score": 100 - 50 * leading["level"],
+             "summary": leading.get("summary") or ""},
             {"key": "supply", "name": "② 수급 변곡", "level": supply["level"],
-             "label": supply["label"], "summary": supply.get("summary") or ""},
+             "label": supply["label"], "score": 100 - 50 * supply["level"],
+             "summary": supply.get("summary") or ""},
             {"key": "breadth", "name": "③ 시장 체력", "level": breadth["level"],
-             "label": breadth["label"], "summary": breadth.get("summary") or ""},
+             "label": breadth["label"], "score": 100 - 50 * breadth["level"],
+             "summary": breadth.get("summary") or ""},
             {"key": "radar", "name": "④ 차트 레이더", "level": radar["level"],
-             "label": radar["label"],
+             "label": radar["label"], "score": 100 - 50 * radar["level"],
              "summary": f"하락 전환 {radar.get('warn_total', 0)} · 상승 전환 {radar.get('catch_total', 0)}"},
         ],
     }
@@ -2201,7 +2231,8 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     history = build_history(stocks, overall, supply, recorded, rows_all=rows_all)
     history_meta = _history_summary(history)
     history_meta["recorded_days"] = sum(1 for h in history if h.get("source") == "recorded")
-    history_meta["note"] = ("과거 점수는 그날까지의 확정 일봉으로 같은 규칙을 다시 적용한 복원값입니다. "
+    history_meta["note"] = ("점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다. "
+                            "과거 점수는 그날까지의 확정 일봉으로 같은 규칙을 다시 적용한 복원값입니다. "
                             "①은 그날 한국장이 열려 있던 시점에 끝나 있던 미국 세션 종가, "
                             "②는 수급 표에 있는 날만 반영(없는 날은 나머지 세 신호로 환산)했고, "
                             "오늘 점수는 맨 위 종합 경보의 실시간 점수와 같습니다. "
@@ -2229,7 +2260,9 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
     return {
         "asof": supply.get("bizdate"),
         "generated_at": now.isoformat(timespec="seconds"),
-        "interval_note": ("1시간 단위 갱신입니다. ①은 야후 최신 체결가, ②③은 최신 확정 거래일, "
+        "score_scale": SCORE_SCALE,
+        "score_note": "종합·세부 점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다.",
+        "interval_note": ("장중 30분~1시간 단위 갱신입니다. ①은 야후 최신 체결가, ②③은 최신 확정 거래일, "
                           "④는 일봉 최근 3봉(장중이면 오늘 장중 봉 포함) 기준 — 초 단위 실시간 호가가 아닙니다."),
         "grade": overall,
         "leading": leading,

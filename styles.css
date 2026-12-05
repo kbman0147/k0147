@@ -3418,7 +3418,8 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-hist .band.lv1 { fill: rgba(255, 176, 32, .075); }
 .tr-hist .band.lv2 { fill: rgba(255, 82, 82, .085); }
 .tr-hist .gl { stroke: var(--line-soft); stroke-width: 1; }
-.tr-hist .gl.thr { stroke: rgba(255, 82, 82, .38); stroke-dasharray: 3 3; }
+.tr-hist .gl.thr0 { stroke: rgba(34, 197, 94, .42); stroke-dasharray: 3 3; }
+.tr-hist .gl.thr2 { stroke: rgba(255, 82, 82, .38); stroke-dasharray: 3 3; }
 .tr-hist .ax, .tr-hist .ax-x { fill: var(--text-faint); font-size: 9.5px; font-family: var(--mono); }
 .tr-hist .ax-x { font-size: 10.5px; }
 .tr-hist .ax-x.sm { font-size: 9.5px; }
@@ -3558,7 +3559,8 @@ html[data-theme="light"] .tr-act.lv0 .tr-act-t { color: #1a7f3c; }
 .it-chart .it-band.lv2 { fill: rgba(255, 82, 82, .085); }
 .it-chart .it-gl { stroke: var(--line-soft); stroke-width: 1; }
 .it-chart .it-gl.v { stroke-opacity: .55; }
-.it-chart .it-gl.thr { stroke: rgba(255, 82, 82, .45); stroke-dasharray: 4 3; }
+.it-chart .it-gl.thr0 { stroke: rgba(34, 197, 94, .45); stroke-dasharray: 4 3; }
+.it-chart .it-gl.thr2 { stroke: rgba(255, 82, 82, .45); stroke-dasharray: 4 3; }
 .it-chart .it-ax { fill: var(--text-faint); font-size: 9.5px; font-family: var(--mono); }
 .it-chart .it-line { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round; }
 .it-chart .it-dot { stroke: var(--card); stroke-width: 1.2; }

@@ -385,6 +385,36 @@ try {
     pfGuide: (__rb.match(/class="tr-pf-checks"/g) || []).length,
     pfChecks: (__rb.match(/<li><b>\d<\/b>/g) || []).length,
     hasHeadline: __ab.indexOf(__g.headline || '###') >= 0,
+    // 점수 방향 — 0=가장 나쁨(경고), 100=가장 좋음(안정). 등급과 점수가 모순이 없는지 본다.
+    scoreOk: (__g.level === 2 ? __g.score <= 33
+      : (__g.level === 1 ? (__g.score >= 34 && __g.score <= 66) : __g.score >= 67)),
+    histScoresOk: (__tr.history || []).every(function (h) {
+      return h.level === 2 ? h.score <= 33
+        : (h.level === 1 ? (h.score >= 34 && h.score <= 66) : h.score >= 67);
+    }),
+    bandsOrder: (__rb.match(/class="band lv[012]"/g) || []).join(','),
+    axisTicks: ((__rb.split('<svg class="tr-hist"')[1] || '').match(/text-anchor="end">(?:0|33|67|100)<\/text>/g) || []).length,
+    legend: (__rb.match(/class="tr-hist-legend">([\s\S]*?)<\/div>/) || ['', ''])[1].replace(/<[^>]+>/g, '|'),
+    gaugeLeft: (__ab.split('class="mk" style="left:')[1] || '').split('%')[0],
+    gaugeOk: (function () {
+      var v = parseFloat((__ab.split('class="mk" style="left:')[1] || '').split('%')[0]);
+      var want = Math.max(2, Math.min(98, 100 - Number(__g.score)));
+      return isFinite(v) && Math.abs(v - want) < 0.01;
+    })(),
+    phaseRanges: __rb.indexOf('67~100점 안정') >= 0 && __rb.indexOf('0~33점 경고') >= 0,
+    intlN: (((__tr.intraday_timeline || {}).points) || []).length,
+    intlLast: (function () {
+      var p = ((__tr.intraday_timeline || {}).points) || [];
+      var l = p[p.length - 1];
+      return l ? (l.time + ' ' + l.score + '점 · ' + (l.label || '')) : '';
+    })(),
+    intlScoresOk: (function () {
+      var pts = ((__tr.intraday_timeline || {}).points) || [];
+      return pts.every(function (p) {
+        return p.level === 2 ? p.score <= 33
+          : (p.level === 1 ? (p.score >= 34 && p.score <= 66) : p.score >= 67);
+      });
+    })(),
     bad: /undefined|NaN/.test(__rb) || /undefined|NaN/.test(__ab)
   };
   var __box = __els['#reversalBody'];
@@ -398,7 +428,7 @@ try {
           history: [{ date: '2026-12-03', score: 50 - d, level: lv }, { date: '2026-12-04', score: 50, level: lv }],
           history_meta: { delta: d } });
       };
-      var __ca = { sell: __mkAct(2, 10), buy: __mkAct(0, -10), down: __mkAct(1, -8), up: __mkAct(1, 6) };
+      var __ca = { sell: __mkAct(2, -10), buy: __mkAct(0, 10), down: __mkAct(1, -8), up: __mkAct(1, 6) };
       out.reversal.actCases = {
         sell: __ca.sell.title, buy: __ca.buy.title, down: __ca.down.title, up: __ca.up.title,
         sellDesc: __ca.sell.desc, downDesc: __ca.down.desc, upDesc: __ca.up.desc, buyDesc: __ca.buy.desc,
@@ -407,11 +437,11 @@ try {
           && __ca.sell.desc.indexOf('수익권 분할 익절 및 현금 확보') >= 0
           && __ca.buy.title.indexOf('분할 매집') >= 0 && __ca.buy.lv === 0
           && __ca.buy.desc.indexOf('수급 우위 종목 중심 분할 매수') >= 0
-          && __ca.down.title.indexOf('관망·매집 준비') >= 0
-          && __ca.down.desc.indexOf('초록(33점↓) 진입 시 분할 매집') >= 0
-          && __ca.up.title.indexOf('경계·추격 자제') >= 0
-          && __ca.up.desc.indexOf('수급 악화 여부 확인') >= 0
-          && __ca.sell.meta.indexOf('직전 거래일(12.03) 대비 +10점') >= 0
+          && __ca.up.title.indexOf('관망·매집 준비') >= 0
+          && __ca.up.desc.indexOf('초록(67점↑) 진입 시 분할 매집') >= 0
+          && __ca.down.title.indexOf('경계·추격 자제') >= 0
+          && __ca.down.desc.indexOf('수급 약화 여부 확인') >= 0
+          && __ca.sell.meta.indexOf('직전 거래일(12.03) 대비 -10점') >= 0
       };
     }
   } catch (e) { out.errors.push('actCases: ' + e); }
@@ -5226,8 +5256,18 @@ fetch = function(){ return {
          bool(_rv.get("actBanner")) and bool(_rv.get("actTitle")) and bool(_rv.get("actDesc"))
          and _rv.get("actKey") in ("sell", "buy", "wait", "guard", "watch")
          and ("직전 거래일" in (_rv.get("actMeta") or "")) and "점" in (_rv.get("actMeta") or "")),
-        ("✅ 행동 판정 4분기(경고 매도·축소 / 안정 분할 매집 / 주의 우하향 관망·매집 준비 / 주의 우상향 경계·추격 자제)",
+        ("✅ 행동 판정 4분기(경고 매도·축소 / 안정 분할 매집 / 주의 우상향 관망·매집 준비 / 주의 우하향 경계·추격 자제)",
          bool((_rv.get("actCases") or {}).get("ok"))),
+        (f"✓ 점수 방향 0=나쁨·100=좋음 — 종합 '{_rv.get('grade')}' {_rv.get('score')}점 · 20일 등급과 일치",
+         bool(_rv.get("scoreOk")) and bool(_rv.get("histScoresOk"))),
+        (f"✓ ⑤ 그래프 구간 띠 위→아래 초록·노랑·빨강({_rv.get('bandsOrder')}) · Y축 0/33/67/100",
+         _rv.get("bandsOrder") == 'class="band lv2",class="band lv1",class="band lv0"'
+         and (_rv.get("axisTicks") or 0) == 4),
+        (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 3칸 가이드 구간 · 방향성 게이지 반전({_rv.get('gaugeLeft')}%)",
+         '안정 67~100' in (_rv.get("legend") or '') and '경고 0~33' in (_rv.get("legend") or '')
+         and bool(_rv.get("phaseRanges")) and bool(_rv.get("gaugeOk"))),
+        (f"✓ ⑧ 장중 타임라인 점수도 새 기준({_rv.get('intlN')}칸) · 마지막 '{_rv.get('intlLast')}'",
+         bool(_rv.get("intlScoresOk")) and (_rv.get("intlN") or 0) >= 1),
         (f"⑤ 시점 배지 — 매도 {_rv.get('mkSell')}개·매집 {_rv.get('mkBuy')}개(기대 {TR_MK_SELL}/{TR_MK_BUY}) · "
          f"배지 글자(매도 {_rv.get('mkSellTxt')}/매집 {_rv.get('mkBuyTxt')})",
          _rv.get("mkSell") == TR_MK_SELL and _rv.get("mkBuy") == TR_MK_BUY

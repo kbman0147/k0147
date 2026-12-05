@@ -6506,7 +6506,7 @@
         '<div class="tr-lamp"><i class="tr-dot"></i><b>' + (g.label || '—') + '</b><em>종합 ' +
           (g.score === null || g.score === undefined ? '—' : g.score + '점') + '</em></div>' +
         '<div class="tr-alert-copy"><h3>' + (g.headline || '') + '</h3>' +
-          '<p>기준 ' + (fmtStampKST(blk.generated_at) || '—') + ' KST · 1시간 단위 갱신(장중) · 초 단위 실시간 호가 아님</p></div>' +
+          '<p>기준 ' + (fmtStampKST(blk.generated_at) || '—') + ' KST · 장중 30분~1시간 갱신 · 초 단위 실시간 호가 아님</p></div>' +
       '</div>' +
       dirHtml +
       actHtml +
@@ -6674,7 +6674,7 @@
         // 마지막 점에 배지가 붙으면 점수 라벨은 배지 반대쪽으로 비켜 준다.
         // 0점(바닥)은 배지가 위에 붙으니 라벨을 배지 위로 올려 하단 날짜 축과 겹치지 않게 한다.
         if (markAt[i] && !pillSide[i]) {
-          var aboveLy = y - (pillGap[i] + pillH / 2 + 3);
+          var aboveLy = y - (pillGap[i] + pillH / 2 + 6);
           ly = aboveLy >= pt + 9 ? aboveLy : y + (narrow ? 17 : 19);
         } else if (ly < pt + 9) {
           ly = y + (narrow ? 17 : 19);

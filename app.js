@@ -6422,9 +6422,63 @@
       '</p>';
   }
 
-  /* 오늘의 포지션 행동 — 현재 등급과 직전일 대비 변화만으로 한 줄 판정.
-     점수는 100 = 가장 좋은 상황(안정·분할 매집), 0 = 가장 나쁜 상황(경고·매도).
-     경고 = 매도·축소 / 주의 우상향 = 관망·매집 준비 / 주의 우하향 = 경계·추격 자제 / 안정 = 분할 매집. */
+  /* ── 2단계 시점 체계 — 1차 선행(초입) + 2차 확인(확정) ─────────────────
+     점수는 100 = 가장 좋은 상황(안정) · 0 = 가장 나쁜 상황(경고).
+     경고→주의 = 1차매집(선행 초입) / 주의·경고→안정 = 2차매집(추세 확정)
+     안정→주의 = 1차축소(선행 익절) / 안정·주의→경고 = 2차매도(전면 방어) */
+  var TR_STEP = {
+    buy1: { key: 'buy1', mk: '1차매집', icon: '🟢', name: '1차 선행 매집',
+      range: '경고 → 주의 첫날', lv: 0,
+      word: '1차 선행 매집 초입', why: '반등 초입 — 소액 분할 진입, 2차 확인(안정 67점↑) 전까지 확대 금지',
+      desc: '반등 초입 구간, 소액 분할 진입 후 안정(67점↑) 확인 시 확대' },
+    buy2: { key: 'buy2', mk: '2차매집', icon: '🟢', name: '2차 본격 매집',
+      range: '주의·경고 → 안정 첫날', lv: 0,
+      word: '2차 확인 매집 확정', why: '추세 확정 — 수급 우위 종목 중심 분할 매수·보유',
+      desc: '추세 확정 구간, 수급 우위 종목 중심 분할 매수' },
+    cut1: { key: 'cut1', mk: '1차축소', icon: '🟠', name: '1차 선행 축소',
+      range: '안정 → 주의 첫날', lv: 1,
+      word: '1차 선행 익절·축소', why: '고점 꺾임 초입 — 수익권 일부 현금화, 추가 하락 경계',
+      desc: '고점 꺾임 초입, 수익권 일부 현금화 및 추가 하락 경계' },
+    sell2: { key: 'sell2', mk: '2차매도', icon: '🔴', name: '2차 전면 방어',
+      range: '안정·주의 → 경고 첫날', lv: 2,
+      word: '2차 확인 매도·전면 방어', why: '수익권 분할 익절·현금 확보, 신규 매집 대기',
+      desc: '수익권 분할 익절 및 현금 확보 (신규 매집 대기)' }
+  };
+  var TR_STEP_ORDER = ['buy1', 'buy2', 'cut1', 'sell2'];
+
+  /* 그날이 새 구간에 들어온 첫날이면 그 단계, 아니면 null */
+  function trStepAt(H, i) {
+    if (!H || i < 1 || !H[i] || !H[i - 1]) return null;
+    var p = Number(H[i - 1].level), c = Number(H[i].level);
+    if (c === 1 && p === 2) return TR_STEP.buy1;
+    if (c === 0 && p !== 0) return TR_STEP.buy2;
+    if (c === 1 && p === 0) return TR_STEP.cut1;
+    if (c === 2 && p !== 2) return TR_STEP.sell2;
+    return null;
+  }
+
+  /* 지금 서 있는 단계 — 행동 배너와 가이드 '지금' 칩이 같은 판정을 쓴다. */
+  function trStepNow(blk) {
+    blk = blk || {};
+    var G = blk.grade || {}, H = blk.history || [], M = blk.history_meta || {};
+    var cur = H.length ? H[H.length - 1] : null;
+    var prev = H.length >= 2 ? H[H.length - 2] : null;
+    var lv = (G.level === null || G.level === undefined)
+      ? (cur && cur.level !== undefined && cur.level !== null ? Number(cur.level) : 1) : Number(G.level);
+    var delta = (M.delta === null || M.delta === undefined) ? null : Number(M.delta);
+    if (delta === null && cur && prev) delta = Number(cur.score) - Number(prev.score);
+    if (lv === 2) return TR_STEP.sell2;
+    if (lv === 0) return TR_STEP.buy2;
+    if (delta !== null && delta > 0) return TR_STEP.buy1;
+    if (delta !== null && delta < 0) return TR_STEP.cut1;
+    for (var i = H.length - 1; i >= 1; i--) {
+      var st = trStepAt(H, i);
+      if (st && st.lv === 1) return st;
+    }
+    return TR_STEP.buy1;
+  }
+
+  /* 오늘의 포지션 행동 — 현재 등급과 직전일 대비 변화로 2단계 시점을 한 줄 판정. */
   function trActionNow(blk) {
     blk = blk || {};
     var G = blk.grade || {};
@@ -6438,20 +6492,15 @@
     if (delta === null && cur && prev) delta = Number(cur.score) - Number(prev.score);
     var out;
     if (lv === 2) {
-      out = { lv: 2, key: 'sell', icon: '🔴', title: '매도·비중 축소 시점',
-        desc: '수익권 분할 익절 및 현금 확보 (신규 매집 대기)' };
+      out = { lv: 2, key: 'sell2', icon: '🔴', title: '2차 전면 방어·매도', desc: TR_STEP.sell2.desc };
     } else if (lv === 0) {
-      out = { lv: 0, key: 'buy', icon: '🟢', title: '분할 매집 시점',
-        desc: '하락 위험 낮음, 수급 우위 종목 중심 분할 매수' };
+      out = { lv: 0, key: 'buy2', icon: '🟢', title: '2차 본격 매집·보유', desc: TR_STEP.buy2.desc };
     } else if (delta !== null && delta > 0) {
-      out = { lv: 1, key: 'wait', icon: '🟡', title: '관망·매집 준비',
-        desc: '회복 확인 중, 초록(67점↑) 진입 시 분할 매집' };
+      out = { lv: 1, key: 'buy1', icon: '🟢', title: '1차 선행 매집', desc: TR_STEP.buy1.desc };
     } else if (delta !== null && delta < 0) {
-      out = { lv: 1, key: 'guard', icon: '🟡', title: '경계·추격 자제',
-        desc: '수급 약화 여부 확인 필요' };
+      out = { lv: 1, key: 'cut1', icon: '🟠', title: '1차 선행 익절·축소', desc: TR_STEP.cut1.desc };
     } else {
-      out = { lv: 1, key: 'watch', icon: '🟡', title: '관망',
-        desc: '점수 변화가 없어 방향 확인 대기 — 초록(67점↑) 진입 시 분할 매집' };
+      out = { lv: 1, key: 'watch', icon: '🟡', title: '관망', desc: '점수 변화 없음, 방향 전환 대기' };
     }
     var score = (G.score === null || G.score === undefined)
       ? (cur && cur.score !== undefined && cur.score !== null ? cur.score : null) : G.score;
@@ -6493,7 +6542,7 @@
         (D.watch ? '<p class="tr-dir-sub watch">' + D.watch + '</p>' : '') +
       '</div>' : '';
     var act = trActionNow(blk);
-    var actHtml = '<div class="tr-act lv' + act.lv + '" data-tr-act="' + act.key + '">' +
+    var actHtml = '<div class="tr-act lv' + act.lv + ' k-' + act.key + '" data-tr-act="' + act.key + '">' +
       '<span class="tr-act-k">오늘의 행동</span>' +
       '<b class="tr-act-t"><span class="ico" aria-hidden="true">' + act.icon + '</span>' + act.title + '</b>' +
       '<span class="tr-act-d">' + act.desc + '</span>' +
@@ -6574,12 +6623,25 @@
       narrow: mode === 'm', mode: mode };
   }
 
-  /* 시점 판정 — 그날 점수 등급을 포지션 행동 말로 옮긴다(그래프 툴팁·마커와 같은 기준). */
-  var TR_PHASE = {
-    0: { key: 'buy', word: '분할 매집 구간', mk: '매집' },
-    1: { key: 'wait', word: '관망 구간', mk: '관망' },
-    2: { key: 'sell', word: '매도·비중 축소 구간', mk: '매도' }
-  };
+  /* 시점 판정 — 그날이 2단계 중 어디인지 툴팁·그래프 배지와 같은 기준으로 옮긴다. */
+  function trTipPhase(h, i, H) {
+    var st = trStepAt(H, i);
+    if (st) {
+      return { cls: trLv(st.lv).cls, word: st.word, why: st.why,
+        mk: st.mk + ' 배지 · 진입 첫날' };
+    }
+    var lv = Number(h.level);
+    if (lv === 0) {
+      return { cls: 'lv0', word: '2차 본격 매집 구간 유지',
+        why: '추세 확정 — 수급 우위 종목 분할 매수·보유, 주의(66점↓) 이탈 시 1차 축소', mk: '' };
+    }
+    if (lv === 2) {
+      return { cls: 'lv2', word: '2차 전면 방어 구간 유지',
+        why: '현금 확보 유지, 주의(34점↑) 회복 시 1차 매집 검토', mk: '' };
+    }
+    return { cls: 'lv1', word: '1차 선행 관찰 구간',
+      why: '안정(67점↑) 진입 시 2차 확인 매집, 경고(33점↓) 이탈 시 2차 확인 매도', mk: '' };
+  }
 
   function trHistTipHtml(h, i, H) {
     var prev = (H && i > 0) ? H[i - 1] : null;
@@ -6596,14 +6658,10 @@
     if (!(h.parts || {}).news && h.source !== 'live') extra += '<p class="tt-note">과거 점수는 그날 뉴스가 남아 있지 않아 ⑤ 뉴스·이슈를 빼고 네 신호로 환산했습니다.</p>';
     if (h.source === 'recorded') extra += '<p class="tt-note">그날 실제로 기록해 둔 확정 점수입니다.</p>';
     else if (h.source === 'live') extra += '<p class="tt-note">' + (h.today ? '오늘' : '최근') + ' 실시간 점수(맨 위 경보와 같은 값)입니다.</p>';
-    var ph = TR_PHASE[h.level] || TR_PHASE[1];
-    var phMk = '';
-    if (prev) {
-      if (h.level === 2 && prev.level !== 2) phMk = ' · 경고 진입 첫날';
-      else if (h.level === 0 && prev.level !== 0) phMk = ' · 안정 진입 첫날';
-    }
-    var phLine = '<p class="tt-line tt-phase ' + trLv(h.level).cls + '"><span class="k">시점 판정</span> <b>' +
-      ph.word + '</b>' + (phMk ? '<span class="tt-mk">' + phMk + '</span>' : '') + '</p>';
+    var ph = trTipPhase(h, i, H);
+    var phLine = '<p class="tt-line tt-phase ' + ph.cls + '"><span class="k">시점 판정</span> <b>' +
+      ph.word + '</b>' + (ph.mk ? ' <span class="tt-mk">' + ph.mk + '</span>' : '') + '</p>' +
+      (ph.why ? '<p class="tt-line tt-stepwhy">' + ph.why + '</p>' : '');
     return '<div class="tt-head"><b>' + trFullDate(h.date) + ' (' + trWeekday(h.date) + ')</b>' +
       '<span class="tt-score ' + trLv(h.level).cls + '">' + h.score + '점 · ' + (h.label || '') + '</span></div>' +
       (delta === null ? '' : '<p class="tt-line tt-delta">직전 거래일(' + trMMDD(prev.date) + ') 대비 <b class="' +
@@ -6655,30 +6713,87 @@
       ' L' + X(n - 1).toFixed(1) + ',' + base + ' Z"></path>';
     out += '<polyline class="line" points="' + pts.join(' ') + '"></polyline>';
 
-    // 시점 배지 준비 — 매도·축소는 '주의·안정 → 경고' 첫날, 분할 매집은 '경고·주의 → 안정' 첫날
-    var pillH = narrow ? 12.5 : 13.5, pillFs = narrow ? 7.8 : 8.4;
+    // ── 2단계 시점 배지 준비 ── 1차 선행(초입)·2차 확인(확정)이 시작된 첫날만 작은 알약으로 표시
+    var pillH = narrow ? 12 : 13.5, pillFs = narrow ? 7.2 : 8.2;
     var marks = [];
     for (var mi = 1; mi < n; mi++) {
-      var pLv = Number(H[mi - 1].level), cLv = Number(H[mi].level);
-      if (cLv === 2 && pLv !== 2) marks.push({ i: mi, kind: 'sell' });
-      else if (cLv === 0 && pLv !== 0) marks.push({ i: mi, kind: 'buy' });
+      var mStep = trStepAt(H, mi);
+      if (mStep) marks.push({ i: mi, step: mStep });
     }
-    var markAt = {}, pillSide = {}, pillGap = {}, pills = [];
+    // 알약 폭 — 한글 1em·숫자 0.6em 로 잡고 여백을 더해 실제 글자보다 조금 넉넉히.
+    var trPillW = function (txt) {
+      var em = 0;
+      for (var ci = 0; ci < txt.length; ci++) em += /[0-9A-Za-z.\-]/.test(txt.charAt(ci)) ? 0.6 : 1.0;
+      return Math.round(em * pillFs + (narrow ? 8 : 10));
+    };
+
+    // 마지막 점의 점수 라벨 자리를 먼저 정하고, 배지는 이 라벨도 피해서 놓는다.
+    var curH = H[n - 1], curY = Y(curH.score), curX = X(n - 1);
+    var curLy = curY - (narrow ? 12 : 13);
+    if (curLy < pt + 9) curLy = curY + (narrow ? 17 : 19);
+    var scoreW = (String(curH.score).length * 0.62 + 1) * 11.5;
+
+    // 배지가 피해야 할 자리 — 점·마지막 링·현재 점수 라벨
+    var obstacles = [];
+    H.forEach(function (h, i) {
+      var x = X(i), y = Y(h.score);
+      var rr = (i === n - 1) ? ((narrow ? 9 : 10) + 2) : ((narrow ? 2.8 : 3.2) + 2.5);
+      obstacles.push({ l: x - rr, t: y - rr, r: x + rr, b: y + rr });
+    });
+    obstacles.push({ l: curX - 4 - scoreW - 2, t: curLy - 9, r: curX - 2, b: curLy + 9 });
+
+    var pillHit = function (a, b) {
+      return a.l < b.r - 0.01 && b.l < a.r - 0.01 && a.t < b.b - 0.01 && b.t < a.b - 0.01;
+    };
+    // 겹침 0건 배치 — 점 바로 위/아래부터, 같은 쪽이 붙으면 한 칸씩 더 띄운다.
+    // 연속된 날(예: 11.16~11.19)에 배지가 몰려도 위/아래를 번갈아 써 서로 비켜 간다.
+    var placed = [], pills = [], lastSide = null;
     marks.forEach(function (m) {
-      var y = Y(H[m.i].score);
-      var isL = m.i === n - 1;
-      // 점(마지막 점은 링) 바로 바깥에 배지를 붙인다.
-      var rEff = isL ? ((narrow ? 9 : 10) + 2.5) : ((narrow ? 2.8 : 3.2) + 2.4);
-      var gap = rEff + 4 + pillH / 2;
-      var below;
-      if (m.kind === 'sell') below = (y - gap) < (pillH / 2 + 1);       // 위가 모자라면 아래
-      else below = (y + gap + pillH / 2) <= (axisY - 5);                // 아래가 모자라면 위
-      markAt[m.i] = true;
-      pillSide[m.i] = below;
-      pillGap[m.i] = gap;
-      pills.push({ m: m, x: X(m.i), cy: below ? y + gap : y - gap, below: below,
-        w: Math.round(pillFs * 2 * 1.03 + (narrow ? 7 : 8)),
-        txt: m.kind === 'sell' ? '매도' : '매집' });
+      var y = Y(H[m.i].score), x = X(m.i);
+      var w = trPillW(m.step.mk);
+      var rEff = (m.i === n - 1) ? (narrow ? 9 : 10) + 2 : (narrow ? 2.8 : 3.2) + 2;
+      var baseGap = rEff + 3 + pillH / 2;
+      var laneGap = pillH + 3;
+      var sides = lastSide === 'above' ? ['below', 'above'] : ['above', 'below'];
+      var shifts = [0, -w * 0.5, w * 0.5, -w, w];
+      var pick = null;
+      for (var si = 0; si < 2 && !pick; si++) {
+        var side = sides[si];
+        for (var lane = 0; lane < 6 && !pick; lane++) {
+          for (var di = 0; di < shifts.length && !pick; di++) {
+            var cy = y + (side === 'below' ? 1 : -1) * (baseGap + lane * laneGap);
+            var tx = Math.max(pl + w / 2 + 1, Math.min(pl + iw - w / 2 - 1, x + shifts[di]));
+            var rect = { l: tx - w / 2, t: cy - pillH / 2, r: tx + w / 2, b: cy + pillH / 2 };
+            if (rect.t < 2 || rect.b > axisY - 4) continue;
+            var clash = false;
+            for (var oi = 0; oi < obstacles.length && !clash; oi++) if (pillHit(rect, obstacles[oi])) clash = true;
+            for (var pi = 0; pi < placed.length && !clash; pi++) if (pillHit(rect, placed[pi])) clash = true;
+            if (!clash) pick = { m: m, x: x, tx: tx, w: w, cy: cy, y: y, side: side, lane: lane, rect: rect };
+          }
+        }
+      }
+      if (!pick) {
+        // 빽빽한 날의 마지막 수단 — 옆으로 살짝 비켜 보고, 그래도 없으면 가장 덜 겹치는 자리.
+        var best = null, bestN = 1e9;
+        var shifts2 = [0, -w * 0.55, w * 0.55, -w * 1.1, w * 1.1];
+        for (var s2 = 0; s2 < 2; s2++) {
+          var sd = s2 === 0 ? 'above' : 'below';
+          for (var ln = 0; ln < 8; ln++) {
+            for (var dj = 0; dj < shifts2.length; dj++) {
+              var cy2 = y + (sd === 'below' ? 1 : -1) * (baseGap + ln * laneGap);
+              var tx2 = Math.max(pl + w / 2 + 1, Math.min(pl + iw - w / 2 - 1, x + shifts2[dj]));
+              var r2 = { l: tx2 - w / 2, t: cy2 - pillH / 2, r: tx2 + w / 2, b: cy2 + pillH / 2 };
+              if (r2.t < 2 || r2.b > axisY - 4) continue;
+              var n2 = 0;
+              for (var oj = 0; oj < obstacles.length; oj++) if (pillHit(r2, obstacles[oj])) n2++;
+              for (var pj = 0; pj < placed.length; pj++) if (pillHit(r2, placed[pj])) n2++;
+              if (n2 < bestN) { bestN = n2; best = { m: m, x: x, tx: tx2, w: w, cy: cy2, y: y, side: sd, lane: ln, rect: r2 }; }
+            }
+          }
+        }
+        pick = best;
+      }
+      if (pick) { placed.push(pick.rect); pills.push(pick); lastSide = pick.side; }
     });
 
     H.forEach(function (h, i) {
@@ -6689,31 +6804,19 @@
       if (isLast) {
         out += '<circle class="halo ' + trLv(h.level).cls + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) +
           '" r="' + (narrow ? 9 : 10) + '"></circle>';
-        var ly = y - (narrow ? 12 : 13);
-        // 마지막 점에 배지가 붙으면 점수 라벨은 배지 반대쪽으로 비켜 준다.
-        // 0점(바닥)은 배지가 위에 붙으니 라벨을 배지 위로 올려 하단 날짜 축과 겹치지 않게 한다.
-        if (markAt[i] && !pillSide[i]) {
-          var aboveLy = y - (pillGap[i] + pillH / 2 + 6);
-          ly = aboveLy >= pt + 9 ? aboveLy : y + (narrow ? 17 : 19);
-        } else if (ly < pt + 9) {
-          ly = y + (narrow ? 17 : 19);
-        }
-        if (markAt[i] && pillSide[i] && ly > y) {
-          ly = y + pillGap[i] + pillH / 2 + 3 + (narrow ? 9 : 10);
-        }
         out += '<text class="cur ' + trLv(h.level).cls + '" x="' + (x - 4).toFixed(1) + '" y="' +
-          ly.toFixed(1) + '" text-anchor="end">' + h.score + '점</text>';
+          curLy.toFixed(1) + '" text-anchor="end">' + h.score + '점</text>';
       }
     });
 
-    // ── 매집·매도 시점 배지 ── 등급이 바뀌어 새 구간에 들어온 첫날만 작은 알약으로 표시
+    // ── 2단계 시점 배지 ── 1차매집/2차매집/1차축소/2차매도, 겹침 없는 자리에만 그린다
     pills.forEach(function (p) {
-      var w = p.w, tx = Math.max(pl + w / 2 + 1, Math.min(pl + iw - w / 2 - 1, p.x));
-      out += '<g class="tr-mk ' + p.m.kind + '" data-mk="' + p.m.kind + '" data-mk-i="' + p.m.i + '">' +
-        '<rect x="' + (tx - w / 2).toFixed(1) + '" y="' + (p.cy - pillH / 2).toFixed(1) + '" width="' + w +
+      out += '<g class="tr-mk ' + p.m.step.key + '" data-mk="' + p.m.step.key + '" data-mk-i="' + p.m.i +
+        '" data-mk-side="' + p.side + '" data-mk-lane="' + p.lane + '">' +
+        '<rect x="' + (p.tx - p.w / 2).toFixed(1) + '" y="' + (p.cy - pillH / 2).toFixed(1) + '" width="' + p.w +
           '" height="' + pillH + '" rx="' + (pillH / 2) + '" ry="' + (pillH / 2) + '"></rect>' +
-        '<text x="' + tx.toFixed(1) + '" y="' + (p.cy + pillFs * 0.36).toFixed(1) +
-          '" text-anchor="middle">' + p.txt + '</text></g>';
+        '<text x="' + p.tx.toFixed(1) + '" y="' + (p.cy + pillFs * 0.36).toFixed(1) +
+          '" font-size="' + pillFs + '" text-anchor="middle">' + p.m.step.mk + '</text></g>';
     });
 
     // 날짜 눈금(tick) — 점 중심 X(i) 에서 축 아래로 짧게 내려 라벨과 1:1로 붙인다.
@@ -6789,31 +6892,25 @@
         '<span class="b0">안정 67~100</span><span class="b1">주의 34~66</span><span class="b2">경고 0~33</span>' +
         '<em>점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요</em>' +
       '</div>' +
-      trPhaseGuide(cur.level) +
+      trPhaseGuide(blk) +
       foldNote('점수 복원 기준', M.note || '') +
       '</article>';
   }
 
-  /* 그래프 바로 아래 3칸 — 매집 / 관망 / 매도 시점을 한눈에, 지금 구간은 강조 */
-  function trPhaseGuide(curLevel) {
-    var lv = Number(curLevel);
-    var cells = [
-      { lv: 0, name: '매집', range: '67~100점 안정', icon: '🟢',
-        desc: '점수가 초록 구간(67점↑)에 들어올 때 분할 매수' },
-      { lv: 1, name: '관망', range: '34~66점 주의', icon: '🟡',
-        desc: '우상향이면 매집 준비, 우하향이면 추격 매수 자제' },
-      { lv: 2, name: '매도·축소', range: '0~33점 경고', icon: '🔴',
-        desc: '점수가 빨강 구간(33점↓)으로 떨어지면 수익 실현·현금 비중 확대' }
-    ];
-    return '<div class="tr-phase-guide">' + cells.map(function (c) {
-      var on = c.lv === lv;
-      return '<div class="tr-phase lv' + c.lv + (on ? ' on' : '') + '" data-phase="' + c.lv + '">' +
+  /* 그래프 바로 아래 4칸 — 1차 선행 매집 / 2차 본격 매집 / 1차 선행 축소 / 2차 전면 방어,
+     지금 서 있는 단계는 '지금' 칩으로 강조한다. (데스크톱 4칸 · 모바일 2×2) */
+  function trPhaseGuide(blk) {
+    var now = trStepNow(blk);
+    return '<div class="tr-phase-guide">' + TR_STEP_ORDER.map(function (k) {
+      var c = TR_STEP[k];
+      var on = !!now && c.key === now.key;
+      return '<div class="tr-phase st-' + c.key + (on ? ' on' : '') + '" data-phase="' + c.key + '">' +
         '<b><span class="ico" aria-hidden="true">' + c.icon + '</span>' + c.name +
           ' <em>(' + c.range + ')</em></b>' +
         '<p>' + c.desc + '</p>' +
         (on ? '<span class="now">지금</span>' : '') + '</div>';
     }).join('') + '</div>' +
-      '<p class="tr-phase-note">배지 = 등급이 바뀐 첫날 · 참고용 지표이며 투자 판단·책임은 본인에게 있습니다</p>';
+      '<p class="tr-phase-note">배지 = 그 단계에 들어온 첫날 · 1차 선행은 초입, 2차 확인은 추세 확정 · 참고용 지표이며 투자 판단·책임은 본인에게 있습니다</p>';
   }
 
   function bindTrHistory(box, H) {

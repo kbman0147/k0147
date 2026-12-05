@@ -3520,6 +3520,7 @@ html[data-theme="light"] .tr-hist-sum b.lv0 { color: #1a7f3c; }
 .tr-hist-tip .tt-phase.lv1 b { color: var(--warn); }
 .tr-hist-tip .tt-phase.lv2 b { color: #ff7b7b; }
 .tr-hist-tip .tt-mk { color: var(--text-dim); }
+.tr-hist-tip .tt-stepwhy { color: var(--text-dim); }
 html[data-theme="light"] .tr-hist-tip .tt-phase.lv0 b { color: #1a7f3c; }
 html[data-theme="light"] .tr-hist-tip .tt-phase.lv1 b { color: #8a5a00; }
 html[data-theme="light"] .tr-hist-tip .tt-phase.lv2 b { color: #c81e1e; }
@@ -3546,46 +3547,61 @@ html[data-theme="light"] .tr-hist-tip .tt-delta b.lv0 { color: #1a7f3c; }
 .tr-act-k { font-size: 10.5px; font-weight: 800; letter-spacing: .02em; color: var(--text-faint); }
 .tr-act-t { font-size: 15.5px; font-weight: 800; letter-spacing: -.01em; }
 .tr-act-t .ico { margin-right: 3px; }
+.tr-act.k-buy1 { border-left-color: #2dd4bf; background: linear-gradient(90deg, rgba(45, 212, 191, .14), rgba(45, 212, 191, .03) 70%), var(--bg-soft); }
+.tr-act.k-cut1 { border-left-color: #f59e0b; background: linear-gradient(90deg, rgba(245, 158, 11, .14), rgba(245, 158, 11, .03) 70%), var(--bg-soft); }
 .tr-act.lv2 .tr-act-t { color: #ff6b6b; }
 .tr-act.lv1 .tr-act-t { color: var(--warn); }
 .tr-act.lv0 .tr-act-t { color: #35c46a; }
+.tr-act.k-buy1 .tr-act-t { color: #2dd4bf; }
+.tr-act.k-cut1 .tr-act-t { color: #f59e0b; }
 html[data-theme="light"] .tr-act.lv2 .tr-act-t { color: #c81e1e; }
 html[data-theme="light"] .tr-act.lv1 .tr-act-t { color: #8a5a00; }
 html[data-theme="light"] .tr-act.lv0 .tr-act-t { color: #1a7f3c; }
+html[data-theme="light"] .tr-act.k-buy1 .tr-act-t { color: #0f766e; }
+html[data-theme="light"] .tr-act.k-cut1 .tr-act-t { color: #a85400; }
 .tr-act-d { font-size: 12.5px; line-height: 1.45; color: var(--text); }
 .tr-act-m { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
-/* ── 그래프 위 매집·매도 시점 배지 ───────────────────────── */
+/* ── 그래프 위 2단계 시점 배지 — 1차 선행 / 2차 확인 ─────── */
 .tr-hist .tr-mk rect { stroke-width: 1; }
-.tr-hist .tr-mk text { font-size: 8.4px; font-weight: 800; letter-spacing: -.02em; }
-.tr-hist .tr-mk.sell rect { fill: #ff5252; stroke: #ffd7d7; }
-.tr-hist .tr-mk.sell text { fill: #fff; }
-.tr-hist .tr-mk.buy rect { fill: #22c55e; stroke: #d7ffe4; }
-.tr-hist .tr-mk.buy text { fill: #06280f; }
+.tr-hist .tr-mk text { font-weight: 800; letter-spacing: -.02em; }
+.tr-hist .tr-mk.buy1 rect { fill: #2dd4bf; stroke: #d7fff8; }
+.tr-hist .tr-mk.buy1 text { fill: #04302b; }
+.tr-hist .tr-mk.buy2 rect { fill: #1f9d55; stroke: #d7ffe4; }
+.tr-hist .tr-mk.buy2 text { fill: #f2fff7; }
+.tr-hist .tr-mk.cut1 rect { fill: #f59e0b; stroke: #ffe9c7; }
+.tr-hist .tr-mk.cut1 text { fill: #3b2100; }
+.tr-hist .tr-mk.sell2 rect { fill: #dc2626; stroke: #ffd7d7; }
+.tr-hist .tr-mk.sell2 text { fill: #fff; }
+html[data-theme="light"] .tr-hist .tr-mk.buy2 rect { fill: #16864a; }
+html[data-theme="light"] .tr-hist .tr-mk.sell2 rect { fill: #c81e1e; }
 
-/* ── 그래프 아래 매집·관망·매도 3칸 가이드 ─────────────── */
-.tr-phase-guide { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 9px 0 0; }
+/* ── 그래프 아래 4칸 2단계 시점 가이드 ─────────────────── */
+.tr-phase-guide { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 9px 0 0; }
 .tr-phase { position: relative; display: grid; gap: 3px; align-content: start; padding: 8px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); }
 .tr-phase b { font-size: 11.5px; font-weight: 800; line-height: 1.35; }
 .tr-phase b em { font-style: normal; font-weight: 700; font-size: 10px; color: var(--text-faint); }
 .tr-phase p { margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--text-dim); overflow-wrap: break-word; }
 .tr-phase .now { position: absolute; top: -7px; right: 7px; padding: 0 5px; border-radius: 999px; font-size: 9px; font-weight: 800; line-height: 15px; background: var(--card); }
-.tr-phase.lv0 { border-color: rgba(34, 197, 94, .34); }
-.tr-phase.lv1 { border-color: rgba(255, 176, 32, .34); }
-.tr-phase.lv2 { border-color: rgba(255, 82, 82, .34); }
-.tr-phase.on.lv0 { background: rgba(34, 197, 94, .10); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, .35); }
-.tr-phase.on.lv1 { background: rgba(255, 176, 32, .10); box-shadow: inset 0 0 0 1px rgba(255, 176, 32, .35); }
-.tr-phase.on.lv2 { background: rgba(255, 82, 82, .10); box-shadow: inset 0 0 0 1px rgba(255, 82, 82, .35); }
-.tr-phase.on.lv0 .now { color: #35c46a; }
-.tr-phase.on.lv1 .now { color: var(--warn); }
-.tr-phase.on.lv2 .now { color: #ff6b6b; }
+.tr-phase.st-buy1 { border-color: rgba(45, 212, 191, .38); }
+.tr-phase.st-buy2 { border-color: rgba(34, 197, 94, .34); }
+.tr-phase.st-cut1 { border-color: rgba(245, 158, 11, .40); }
+.tr-phase.st-sell2 { border-color: rgba(255, 82, 82, .36); }
+.tr-phase.on.st-buy1 { background: rgba(45, 212, 191, .10); box-shadow: inset 0 0 0 1px rgba(45, 212, 191, .38); }
+.tr-phase.on.st-buy2 { background: rgba(34, 197, 94, .10); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, .35); }
+.tr-phase.on.st-cut1 { background: rgba(245, 158, 11, .11); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, .40); }
+.tr-phase.on.st-sell2 { background: rgba(255, 82, 82, .10); box-shadow: inset 0 0 0 1px rgba(255, 82, 82, .35); }
+.tr-phase.on.st-buy1 .now { color: #2dd4bf; }
+.tr-phase.on.st-buy2 .now { color: #35c46a; }
+.tr-phase.on.st-cut1 .now { color: #f59e0b; }
+.tr-phase.on.st-sell2 .now { color: #ff6b6b; }
 .tr-phase-note { margin: 6px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--text-faint); }
 @media (max-width: 768px) {
   .tr-act { padding: 8px 10px; gap: 1px 7px; }
   .tr-act-t { font-size: 14.5px; }
   .tr-act-d { font-size: 12px; }
   .tr-act-m { flex: 1 1 100%; margin: 2px 0 0; }
-  .tr-phase-guide { gap: 5px; }
+  .tr-phase-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
   .tr-phase { padding: 7px; }
   .tr-phase b { font-size: 10.5px; }
   .tr-phase b em { display: block; margin-top: 1px; font-size: 9px; }

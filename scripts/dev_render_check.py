@@ -18,12 +18,20 @@ DATA = open(f"{ROOT}/data/market_data.json", encoding="utf-8").read()
 TR_DATES = ["%s.%s" % (d[5:7], d[8:10])
             for d in [h.get("date", "") for h in json.loads(DATA).get("trend_reversal", {}).get("history", [])]
             if len(d) >= 10]
-# 매도·매집 배지는 '등급이 바뀐 첫날' 하나씩 — 기대 개수를 데이터에서 직접 센다.
+# 2단계 시점 배지(1차매집·2차매집·1차축소·2차매도)는 '그 단계에 들어온 첫날' 하나씩 — 기대 개수를 데이터에서 직접 센다.
 TR_HIST = [h for h in json.loads(DATA).get("trend_reversal", {}).get("history", []) if h.get("date")]
-TR_MK_SELL = sum(1 for i in range(1, len(TR_HIST))
-                 if TR_HIST[i].get("level") == 2 and TR_HIST[i - 1].get("level") != 2)
-TR_MK_BUY = sum(1 for i in range(1, len(TR_HIST))
-                if TR_HIST[i].get("level") == 0 and TR_HIST[i - 1].get("level") != 0)
+TR_MK = {"buy1": 0, "buy2": 0, "cut1": 0, "sell2": 0}
+for _i in range(1, len(TR_HIST)):
+    _p, _c = TR_HIST[_i - 1].get("level"), TR_HIST[_i].get("level")
+    if _c == 1 and _p == 2:
+        TR_MK["buy1"] += 1
+    elif _c == 0 and _p != 0:
+        TR_MK["buy2"] += 1
+    elif _c == 1 and _p == 0:
+        TR_MK["cut1"] += 1
+    elif _c == 2 and _p != 2:
+        TR_MK["sell2"] += 1
+TR_MK_ALL = sum(TR_MK.values())
 COMPANIES = open(f"{ROOT}/data/company_reports.json", encoding="utf-8").read()
 try:
     KRX = open(f"{ROOT}/data/krx_list.json", encoding="utf-8").read()
@@ -385,15 +393,30 @@ try {
     actTitle: (__ab.split('class="tr-act-t">')[1] || '').split('</b>')[0].replace(/<[^>]+>/g, '').trim(),
     actDesc: (__ab.split('class="tr-act-d">')[1] || '').split('</span>')[0],
     actMeta: (__ab.split('class="tr-act-m">')[1] || '').split('</em>')[0],
-    // 20일 그래프 위 매집·매도 시점 배지 + 아래 3칸 가이드
-    mkSell: (__rb.match(/<g class="tr-mk sell"/g) || []).length,
-    mkBuy: (__rb.match(/<g class="tr-mk buy"/g) || []).length,
-    mkSellTxt: (__rb.match(/<g class="tr-mk sell"[^>]*><rect[^>]*><\/rect><text[^>]*>매도<\/text>/g) || []).length,
-    mkBuyTxt: (__rb.match(/<g class="tr-mk buy"[^>]*><rect[^>]*><\/rect><text[^>]*>매집<\/text>/g) || []).length,
-    phaseCells: (__rb.match(/class="tr-phase lv[012]/g) || []).length,
-    phaseOn: (__rb.match(/class="tr-phase lv[012] on"/g) || []).length,
+    // 20일 그래프 위 2단계 시점 배지(1차매집·2차매집·1차축소·2차매도) + 아래 4칸 가이드
+    mkAll: (__rb.match(/<g class="tr-mk /g) || []).length,
+    mkBuy1: (__rb.match(/<g class="tr-mk buy1"/g) || []).length,
+    mkBuy2: (__rb.match(/<g class="tr-mk buy2"/g) || []).length,
+    mkCut1: (__rb.match(/<g class="tr-mk cut1"/g) || []).length,
+    mkSell2: (__rb.match(/<g class="tr-mk sell2"/g) || []).length,
+    mkBuy1Txt: (__rb.match(/<g class="tr-mk buy1"[^>]*><rect[^>]*><\/rect><text[^>]*>1차매집<\/text>/g) || []).length,
+    mkBuy2Txt: (__rb.match(/<g class="tr-mk buy2"[^>]*><rect[^>]*><\/rect><text[^>]*>2차매집<\/text>/g) || []).length,
+    mkCut1Txt: (__rb.match(/<g class="tr-mk cut1"[^>]*><rect[^>]*><\/rect><text[^>]*>1차축소<\/text>/g) || []).length,
+    mkSell2Txt: (__rb.match(/<g class="tr-mk sell2"[^>]*><rect[^>]*><\/rect><text[^>]*>2차매도<\/text>/g) || []).length,
+    mkTexts: (__rb.split('<g class="tr-mk ').slice(1).map(function (s) {
+      var mm = s.match(/^[a-z0-9]+"[\s\S]*?<text[^>]*>([^<]+)<\/text>/);
+      return mm ? mm[1] : '';
+    }).join(',')),
+    mkSides: (__rb.split('<g class="tr-mk ').slice(1).map(function (s) {
+      var mm = s.match(/data-mk-side="(above|below)"/);
+      return mm ? mm[1] : '';
+    }).filter(function (v) { return v; }).length),
+    phaseCells: (__rb.match(/class="tr-phase st-(buy1|buy2|cut1|sell2)/g) || []).length,
+    phaseOn: (__rb.match(/class="tr-phase st-[a-z0-9]+ on"/g) || []).length,
     phaseNow: __rb.indexOf('<span class="now">지금</span>') >= 0,
-    phaseNote: __rb.indexOf('배지 = 등급이 바뀐 첫날') >= 0,
+    phaseNowKey: (__rb.split('class="tr-phase ')[1] || ''), // 참고용(첫 칸)
+    phaseKeys: (__rb.match(/data-phase="(buy1|buy2|cut1|sell2)"/g) || []).join(','),
+    phaseNote: __rb.indexOf('1차 선행은 초입, 2차 확인은 추세 확정') >= 0,
     phaseBelowGraph: __rb.indexOf('tr-hist-legend') >= 0
       && __rb.indexOf('tr-phase-guide') > __rb.indexOf('tr-hist-legend'),
     phaseBeforeFold: __rb.indexOf('tr-phase-guide') < __rb.indexOf('점수 복원 기준'),
@@ -421,7 +444,8 @@ try {
       var want = Math.max(2, Math.min(98, 100 - Number(__g.score)));
       return isFinite(v) && Math.abs(v - want) < 0.01;
     })(),
-    phaseRanges: __rb.indexOf('67~100점 안정') >= 0 && __rb.indexOf('0~33점 경고') >= 0,
+    phaseRanges: __rb.indexOf('경고 → 주의 첫날') >= 0 && __rb.indexOf('주의·경고 → 안정 첫날') >= 0
+      && __rb.indexOf('안정 → 주의 첫날') >= 0 && __rb.indexOf('안정·주의 → 경고 첫날') >= 0,
     intlN: (((__tr.intraday_timeline || {}).points) || []).length,
     intlLast: (function () {
       var p = ((__tr.intraday_timeline || {}).points) || [];
@@ -438,7 +462,7 @@ try {
     bad: /undefined|NaN/.test(__rb) || /undefined|NaN/.test(__ab)
   };
   var __box = __els['#reversalBody'];
-  // 오늘의 행동 판정 4분기 — 실제 데이터와 별개로 합성 입력을 넣어 각 문구를 확인
+  // 오늘의 행동 판정 5분기 — 실제 데이터와 별개로 합성 입력을 넣어 2단계 문구를 확인
   out.reversal.actCases = {};
   try {
     var __sc2 = (typeof window !== 'undefined' && window.__siCalc) || {};
@@ -448,19 +472,27 @@ try {
           history: [{ date: '2026-12-03', score: 50 - d, level: lv }, { date: '2026-12-04', score: 50, level: lv }],
           history_meta: { delta: d } });
       };
-      var __ca = { sell: __mkAct(2, -10), buy: __mkAct(0, 10), down: __mkAct(1, -8), up: __mkAct(1, 6) };
+      var __ca = { sell: __mkAct(2, -10), buy: __mkAct(0, 10), down: __mkAct(1, -8),
+        up: __mkAct(1, 6), flat: __mkAct(1, 0) };
       out.reversal.actCases = {
-        sell: __ca.sell.title, buy: __ca.buy.title, down: __ca.down.title, up: __ca.up.title,
-        sellDesc: __ca.sell.desc, downDesc: __ca.down.desc, upDesc: __ca.up.desc, buyDesc: __ca.buy.desc,
-        lvSell: __ca.sell.lv, lvBuy: __ca.buy.lv, meta: __ca.sell.meta,
-        ok: __ca.sell.title.indexOf('매도·비중 축소') >= 0 && __ca.sell.lv === 2
+        sell: __ca.sell.title, buy: __ca.buy.title, down: __ca.down.title,
+        up: __ca.up.title, flat: __ca.flat.title,
+        sellDesc: __ca.sell.desc, downDesc: __ca.down.desc, upDesc: __ca.up.desc,
+        buyDesc: __ca.buy.desc, flatDesc: __ca.flat.desc,
+        keys: [__ca.sell.key, __ca.buy.key, __ca.down.key, __ca.up.key, __ca.flat.key].join(','),
+        lvSell: __ca.sell.lv, lvBuy: __ca.buy.lv, lvUp: __ca.up.lv, lvDown: __ca.down.lv, lvFlat: __ca.flat.lv,
+        meta: __ca.sell.meta,
+        ok: __ca.sell.title.indexOf('2차 전면 방어·매도') >= 0 && __ca.sell.lv === 2
           && __ca.sell.desc.indexOf('수익권 분할 익절 및 현금 확보') >= 0
-          && __ca.buy.title.indexOf('분할 매집') >= 0 && __ca.buy.lv === 0
-          && __ca.buy.desc.indexOf('수급 우위 종목 중심 분할 매수') >= 0
-          && __ca.up.title.indexOf('관망·매집 준비') >= 0
-          && __ca.up.desc.indexOf('초록(67점↑) 진입 시 분할 매집') >= 0
-          && __ca.down.title.indexOf('경계·추격 자제') >= 0
-          && __ca.down.desc.indexOf('수급 약화 여부 확인') >= 0
+          && __ca.buy.title.indexOf('2차 본격 매집·보유') >= 0 && __ca.buy.lv === 0
+          && __ca.buy.desc.indexOf('추세 확정 구간, 수급 우위 종목 중심 분할 매수') >= 0
+          && __ca.up.title.indexOf('1차 선행 매집') >= 0 && __ca.up.lv === 1
+          && __ca.up.desc.indexOf('반등 초입 구간, 소액 분할 진입 후 안정(67점↑) 확인 시 확대') >= 0
+          && __ca.down.title.indexOf('1차 선행 익절·축소') >= 0 && __ca.down.lv === 1
+          && __ca.down.desc.indexOf('고점 꺾임 초입, 수익권 일부 현금화 및 추가 하락 경계') >= 0
+          && __ca.flat.title.indexOf('관망') >= 0 && __ca.flat.lv === 1
+          && __ca.flat.desc.indexOf('점수 변화 없음, 방향 전환 대기') >= 0
+          && [__ca.sell.key, __ca.buy.key, __ca.down.key, __ca.up.key, __ca.flat.key].join(',') === 'sell2,buy2,cut1,buy1,watch'
           && __ca.sell.meta.indexOf('직전 거래일(12.03) 대비 -10점') >= 0
       };
     }
@@ -484,13 +516,28 @@ try {
       var __ts = __si >= 0 ? __sc3.trHistTip(__H3[__si], __si, __H3) : '';
       var __tt = __ti >= 0 ? __sc3.trHistTip(__H3[__ti], __ti, __H3) : '';
       var __tw = __wi >= 0 ? __sc3.trHistTip(__H3[__wi], __wi, __H3) : '';
+      // 2단계 — 1차매집(경고→주의) · 2차매집(→안정) · 1차축소(안정→주의) · 2차매도(→경고) 첫날
+      var __f = function (want, prevLv) {
+        for (var q = 1; q < __H3.length; q++) {
+          if (Number(__H3[q].level) === want && Number(__H3[q - 1].level) === prevLv) return q;
+        }
+        return -1;
+      };
+      var __q1 = __f(1, 2), __q2 = __f(0, 1), __qc = __f(1, 0), __qs = __f(2, 0);
+      var __t1 = __q1 >= 0 ? __sc3.trHistTip(__H3[__q1], __q1, __H3) : '';
+      var __t2 = __q2 >= 0 ? __sc3.trHistTip(__H3[__q2], __q2, __H3) : '';
+      var __tc = __qc >= 0 ? __sc3.trHistTip(__H3[__qc], __qc, __H3) : '';
+      var __t4 = __qs >= 0 ? __sc3.trHistTip(__H3[__qs], __qs, __H3) : '';
       out.reversal.tip = {
-        line: __tb.indexOf('시점 판정') >= 0,
-        buy: __tb.indexOf('분할 매집 구간') >= 0,
-        sell: __ts.indexOf('매도·비중 축소 구간') >= 0,
-        wait: __tw.indexOf('관망 구간') >= 0,
-        mark: __tt.indexOf('경고 진입 첫날') >= 0,
-        bad: /undefined|NaN/.test(__tb + __ts + __tw + __tt)
+        line: __t1.indexOf('시점 판정') >= 0,
+        buy1: __t1.indexOf('1차 선행 매집 초입') >= 0 && __t1.indexOf('1차매집 배지') >= 0,
+        buy2: __t2.indexOf('2차 확인 매집 확정') >= 0 && __t2.indexOf('2차매집 배지') >= 0,
+        cut1: __tc.indexOf('1차 선행 익절·축소') >= 0 && __tc.indexOf('1차축소 배지') >= 0,
+        sell2: __t4.indexOf('2차 확인 매도·전면 방어') >= 0 && __t4.indexOf('2차매도 배지') >= 0,
+        mark: __t2.indexOf('진입 첫날') >= 0,
+        hold: __tb.indexOf('2차 본격 매집 구간 유지') >= 0 || __ts.indexOf('2차 전면 방어 구간 유지') >= 0
+          || __tw.indexOf('1차 선행 관찰 구간') >= 0,
+        bad: /undefined|NaN/.test(__t1 + __t2 + __tc + __t4)
       };
     }
   } catch (e2) { out.errors.push('tipCase: ' + e2); }
@@ -4145,7 +4192,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
               const bx = e => e.getBoundingClientRect();
               const ov = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
                                    Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
-              const labels = [...card.querySelectorAll('text.ax-x, text.cur, circle.dot, circle.halo')];
+              const labels = [...card.querySelectorAll('text.ax-x, text.ax, text.cur, circle.dot, circle.halo')];
               const pairs = [];
               mk.forEach(g => labels.forEach(o => {
                 if (ov(bx(g), bx(o))) pairs.push((g.getAttribute('data-mk') || '') + '/' + o.tagName.toLowerCase());
@@ -4162,10 +4209,14 @@ def browser_checks(expect_top: str, expect_top_weight: float):
               for (let i = 0; i < labelsX.length; i++) for (let j = i + 1; j < labelsX.length; j++) {
                 if (ov(bx(labelsX[i]), bx(labelsX[j]))) xOver++;
               }
+              const cnt = k => card.querySelectorAll('.tr-mk.' + k).length;
               return {
-                sell: card.querySelectorAll('.tr-mk.sell').length,
-                buy: card.querySelectorAll('.tr-mk.buy').length,
+                all: mk.length,
+                buy1: cnt('buy1'), buy2: cnt('buy2'), cut1: cnt('cut1'), sell2: cnt('sell2'),
                 texts: mk.map(g => (g.querySelector('text') || {}).textContent || '').join(','),
+                sides: mk.map(g => (g.getAttribute('data-mk-side') || '')[0] + (g.getAttribute('data-mk-lane') || '')).join(','),
+                pairsMk: (() => { let n = 0; for (let i = 0; i < mk.length; i++) for (let j = i + 1; j < mk.length; j++) {
+                  if (ov(bx(mk[i]), bx(mk[j]))) n++; } return n; })(),
                 curText: (card.querySelector('text.cur') || {}).textContent || '',
                 curBelow: (() => { const t = card.querySelector('text.cur');
                   if (!t) return null;
@@ -4177,9 +4228,11 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                   return gap < 0 ? 99 : gap; })(),
                 overlap: pairs.length, pairs: pairs.slice(0, 4), clipped,
                 phase: phases.length, phaseOn: card.querySelectorAll('.tr-phase.on').length,
+                phaseKeys: [...card.querySelectorAll('.tr-phase')].map(e => e.getAttribute('data-phase')).join(','),
                 phaseOver: phases.filter(e => e.scrollWidth > e.clientWidth + 1).length,
                 phaseH: phases.length ? Math.round(Math.max(...phases.map(e => e.getBoundingClientRect().height))) : 0,
-                act: !!act, actText: act ? act.innerText.replace(/\s+/g, ' ').trim().slice(0, 96) : '',
+                act: !!act, actKey: act ? act.getAttribute('data-tr-act') : '',
+                actText: act ? act.innerText.replace(/\s+/g, ' ').trim().slice(0, 120) : '',
                 actOver: act ? act.scrollWidth > act.clientWidth + 1 : true,
                 cardOver: card.scrollWidth > card.clientWidth + 1,
                 chips: (() => {
@@ -4236,19 +4289,27 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 mk = pg3.evaluate(MK_JS)
                 _ptxt = mk["pairs"]
                 out += [
-                    (f"{w3}px 오늘의 행동 배너 '{mk['actText'][:52]}'",
+                    (f"{w3}px 오늘의 행동 배너[{mk['actKey']}] '{mk['actText'][:64]}'",
                      bool(mk["act"]) and "오늘의 행동" in mk["actText"] and not mk["actOver"]
-                     and any(k in mk["actText"] for k in ("매도·비중 축소", "분할 매집", "관망", "경계"))),
-                    (f"{w3}px ⑤ 시점 배지 매도 {mk['sell']}·매집 {mk['buy']}({mk['texts']}) · "
-                     f"기대 {TR_MK_SELL}/{TR_MK_BUY}",
-                     mk["sell"] == TR_MK_SELL and mk["buy"] == TR_MK_BUY),
+                     and mk["actKey"] in ("sell2", "buy2", "buy1", "cut1", "watch")
+                     and any(k in mk["actText"] for k in ("2차 전면 방어·매도", "2차 본격 매집·보유",
+                                                          "1차 선행 매집", "1차 선행 익절·축소", "관망"))),
+                    (f"{w3}px ⑤ 2단계 배지 1차매집 {mk['buy1']}·2차매집 {mk['buy2']}·1차축소 {mk['cut1']}·"
+                     f"2차매도 {mk['sell2']} / 기대 {TR_MK['buy1']}/{TR_MK['buy2']}/{TR_MK['cut1']}/{TR_MK['sell2']} "
+                     f"· '{mk['texts']}'",
+                     mk["buy1"] == TR_MK["buy1"] and mk["buy2"] == TR_MK["buy2"]
+                     and mk["cut1"] == TR_MK["cut1"] and mk["sell2"] == TR_MK["sell2"]
+                     and mk["all"] == TR_MK_ALL),
+                    (f"{w3}px ⑤ 배지끼리 상호 겹침 {mk['pairsMk']}건 · 위/아래·줄 배치 {mk['sides']}",
+                     mk["pairsMk"] == 0 and len(mk["sides"].split(',')) == TR_MK_ALL),
                     (f"{w3}px ⑤ 배지↔점·날짜·현재점수 라밸 겹침 {mk['overlap']}건{_ptxt} · 잘림 {mk['clipped']}개 · "
                      f"'100점' 라밸 아래 여유 {mk['curBelow']}px",
                      mk["overlap"] == 0 and mk["clipped"] == 0
                      and (mk["curBelow"] is None or mk["curBelow"] >= 2)),
-                    (f"{w3}px ⑤ 아래 3칸 가이드 {mk['phase']}칸(지금 {mk['phaseOn']}) · 넘침 {mk['phaseOver']}칸 · "
-                     f"높이 {mk['phaseH']}px",
-                     mk["phase"] == 3 and mk["phaseOn"] == 1 and mk["phaseOver"] == 0),
+                    (f"{w3}px ⑤ 아래 4단계 가이드 {mk['phase']}칸(지금 {mk['phaseOn']}) · "
+                     f"{mk['phaseKeys']} · 넘침 {mk['phaseOver']}칸 · 높이 {mk['phaseH']}px",
+                     mk["phase"] == 4 and mk["phaseOn"] == 1 and mk["phaseOver"] == 0
+                     and mk["phaseKeys"] == "buy1,buy2,cut1,sell2"),
                     (f"{w3}px ③ 카드·문서 가로 넘침 없음(카드 {mk['cardOver']} · 문서 {mk['docW']} ≤ {mk['vw']})",
                      not mk["cardOver"] and mk["docW"] <= mk["vw"] + 1),
                     (f"{w3}px ⑤ 신호 칩 {mk['chips']['count']}개(줄 {mk['chips']['rows']}) · 겹침 {mk['chips']['pairs']}건"
@@ -5362,32 +5423,44 @@ fetch = function(){ return {
          bool(_rv.get("histSum")) and bool(_rv.get("histCardFirst"))),
         (f"✅ 오늘의 행동 배너 '{_rv.get('actTitle')}' — {_rv.get('actDesc')}",
          bool(_rv.get("actBanner")) and bool(_rv.get("actTitle")) and bool(_rv.get("actDesc"))
-         and _rv.get("actKey") in ("sell", "buy", "wait", "guard", "watch")
+         and _rv.get("actKey") in ("sell2", "buy2", "buy1", "cut1", "watch")
          and ("직전 거래일" in (_rv.get("actMeta") or "")) and "점" in (_rv.get("actMeta") or "")),
-        ("✅ 행동 판정 4분기(경고 매도·축소 / 안정 분할 매집 / 주의 우상향 관망·매집 준비 / 주의 우하향 경계·추격 자제)",
+        ("✅ 행동 판정 5분기(안정 2차 본격 매집·보유 / 주의↑ 1차 선행 매집 / 주의↓ 1차 선행 익절·축소 / 주의= 관망 / 경고 2차 전면 방어·매도)",
          bool((_rv.get("actCases") or {}).get("ok"))),
         (f"✓ 점수 방향 0=나쁨·100=좋음 — 종합 '{_rv.get('grade')}' {_rv.get('score')}점 · 20일 등급과 일치",
          bool(_rv.get("scoreOk")) and bool(_rv.get("histScoresOk"))),
         (f"✓ ⑤ 그래프 구간 띠 위→아래 초록·노랑·빨강({_rv.get('bandsOrder')}) · Y축 0/33/67/100",
          _rv.get("bandsOrder") == 'class="band lv2",class="band lv1",class="band lv0"'
          and (_rv.get("axisTicks") or 0) == 4),
-        (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 3칸 가이드 구간 · 방향성 게이지 반전({_rv.get('gaugeLeft')}%)",
+        (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 4단계 가이드 구간 · 방향성 게이지 반전({_rv.get('gaugeLeft')}%)",
          '안정 67~100' in (_rv.get("legend") or '') and '경고 0~33' in (_rv.get("legend") or '')
          and bool(_rv.get("phaseRanges")) and bool(_rv.get("gaugeOk"))),
         (f"✓ ⑧ 장중 타임라인 점수도 새 기준({_rv.get('intlN')}칸) · 마지막 '{_rv.get('intlLast')}'",
          bool(_rv.get("intlScoresOk")) and (_rv.get("intlN") or 0) >= 1),
-        (f"⑤ 시점 배지 — 매도 {_rv.get('mkSell')}개·매집 {_rv.get('mkBuy')}개(기대 {TR_MK_SELL}/{TR_MK_BUY}) · "
-         f"배지 글자(매도 {_rv.get('mkSellTxt')}/매집 {_rv.get('mkBuyTxt')})",
-         _rv.get("mkSell") == TR_MK_SELL and _rv.get("mkBuy") == TR_MK_BUY
-         and _rv.get("mkSellTxt") == TR_MK_SELL and _rv.get("mkBuyTxt") == TR_MK_BUY),
-        (f"⑤ 아래 3칸 가이드(칸 {_rv.get('phaseCells')} · 지금 {_rv.get('phaseOn')}) · 참고 안내",
-         _rv.get("phaseCells") == 3 and _rv.get("phaseOn") == 1 and bool(_rv.get("phaseNow"))
+        (f"⑤ 2단계 시점 배지 — 1차매집 {_rv.get('mkBuy1')}·2차매집 {_rv.get('mkBuy2')}·1차축소 {_rv.get('mkCut1')}·"
+         f"2차매도 {_rv.get('mkSell2')} / 기대 {TR_MK['buy1']}/{TR_MK['buy2']}/{TR_MK['cut1']}/{TR_MK['sell2']} · "
+         f"배지 글자 '{_rv.get('mkTexts')}' · 위/아래 지정 {_rv.get('mkSides')}개",
+         _rv.get("mkBuy1") == TR_MK["buy1"] and _rv.get("mkBuy2") == TR_MK["buy2"]
+         and _rv.get("mkCut1") == TR_MK["cut1"] and _rv.get("mkSell2") == TR_MK["sell2"]
+         and _rv.get("mkAll") == TR_MK_ALL
+         and _rv.get("mkBuy1Txt") == TR_MK["buy1"] and _rv.get("mkBuy2Txt") == TR_MK["buy2"]
+         and _rv.get("mkCut1Txt") == TR_MK["cut1"] and _rv.get("mkSell2Txt") == TR_MK["sell2"]
+         and (_rv.get("mkTexts") or "").count("1차매집") == TR_MK["buy1"]
+         and (_rv.get("mkTexts") or "").count("2차매집") == TR_MK["buy2"]
+         and (_rv.get("mkTexts") or "").count("1차축소") == TR_MK["cut1"]
+         and (_rv.get("mkTexts") or "").count("2차매도") == TR_MK["sell2"]
+         and (_rv.get("mkSides") or 0) == TR_MK_ALL),
+        (f"⑤ 아래 4단계 가이드(칸 {_rv.get('phaseCells')} · 지금 {_rv.get('phaseOn')}) · 단계 키 {_rv.get('phaseKeys')}",
+         _rv.get("phaseCells") == 4 and _rv.get("phaseOn") == 1 and bool(_rv.get("phaseNow"))
+         and (_rv.get("phaseKeys") or "").count("data-phase") == 4
+         and _rv.get("phaseKeys") == 'data-phase="buy1",data-phase="buy2",data-phase="cut1",data-phase="sell2"'
          and bool(_rv.get("phaseNote")) and bool(_rv.get("phaseBelowGraph"))
          and bool(_rv.get("phaseBeforeFold"))),
-        ("⑤ 툴팁 시점 판정 1줄(매집/관망/매도 구간 + 진입 첫날)",
-         bool((_rv.get("tip") or {}).get("line")) and bool((_rv.get("tip") or {}).get("buy"))
-         and bool((_rv.get("tip") or {}).get("wait")) and bool((_rv.get("tip") or {}).get("sell"))
-         and bool((_rv.get("tip") or {}).get("mark")) and not (_rv.get("tip") or {}).get("bad")),
+        ("⑤ 툴팁 2단계 시점 판정(1차 선행 매집 초입 / 2차 확인 매집 확정 / 1차 선행 익절·축소 / 2차 확인 매도·전면 방어 + 진입 첫날)",
+         bool((_rv.get("tip") or {}).get("line")) and bool((_rv.get("tip") or {}).get("buy1"))
+         and bool((_rv.get("tip") or {}).get("buy2")) and bool((_rv.get("tip") or {}).get("cut1"))
+         and bool((_rv.get("tip") or {}).get("sell2")) and bool((_rv.get("tip") or {}).get("mark"))
+         and bool((_rv.get("tip") or {}).get("hold")) and not (_rv.get("tip") or {}).get("bad")),
         (f"⑥ 업종 자금 이동 판정 '{_rv.get('sfMode')}' · Top3 두 줄(합 {_rv.get('sfRows')}) · 막대",
          bool(_rv.get("sfMode")) and _rv.get("sfRows") == 6 and (_rv.get("sfBar") or 0) == 1),
         (f"⑦ 보유종목 체크(빈 상태 안내) · 행동 가이드 {_rv.get('pfChecks')}줄",

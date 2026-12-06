@@ -6476,10 +6476,6 @@
       var vb = vcpMean(vo, Math.max(0, bo - 20), bo);   // 그날을 뺀 직전 20봉 평균
       if (vb > 0) vmult = vo[bo] / vb;
     }
-    // 오늘 거래량 배수 — 임박 카드에 쓴다(직전 20봉 평균 대비)
-    var vn = vo[n - 1] || 0;
-    var vnBase = vcpMean(vo, n - 21, n - 1);
-    var vnow = (vnBase && vnBase > 0) ? vn / vnBase : null;
     // 3) 파동 축소 — 최근 90봉 3구간의 '구간 최대 조정 폭'(고점 대비 저점, %)
     var dds = [];
     for (var k = 0; k < 3; k++) {
@@ -6516,7 +6512,7 @@
       n: n, hi: hi, lo: lo, cl: cl, vo: vo,
       piv: piv, pivIdx: pi, dist: dist, close: close,
       bo: bo, boAgo: bo >= 0 ? n - 1 - bo : null, boDate: bo >= 0 ? kstDate(tm[bo]) : '',
-      vmult: vmult, vnow: vnow, dds: dds, shrink: shrink, tight: tight, vdry: vdry,
+      vmult: vmult, dds: dds, shrink: shrink, tight: tight, vdry: vdry,
       align: align, alignKind: align50 ? '50·150 정배열' : (align ? '20·60 정배열' : '혼조'),
       stop: stop, stopGap: (stop / close - 1) * 100,
       status: status, lastDate: kstDate(tm[n - 1])

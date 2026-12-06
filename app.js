@@ -638,6 +638,8 @@
 
   function switchTab(tab) {
     var prev = STATE.tab;
+    // 이미 열린 메뉴를 다시 누르면 그 안에서 보던 화면(하위 탭)을 그대로 둔다.
+    if (TAB_LIST.indexOf(tab) < 0 && STATE.group === tab && TAB_LIST.indexOf(prev) >= 0) tab = prev;
     tab = normalizeTab(tab);
     var g = groupOfTab(tab);
     STATE.tab = tab;

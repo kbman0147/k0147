@@ -2217,6 +2217,45 @@ try {
   out.c10.btStats = chartH.indexOf('최대 낙폭(MDD)') >= 0 && chartH.indexOf('거래 횟수') >= 0 && chartH.indexOf('승률') >= 0;
   out.c10.btTrades = chartH.indexOf('최근 매매') >= 0 || chartH.indexOf('bt-open') >= 0;
   out.c10.bad = /undefined|NaN/.test(chartH);
+  // ---- ④ 실전 3종(매물대 · 상대강도 · 주봉 일치) ----
+  var p3S = chartH.indexOf('p3-card'), p3E = chartH.indexOf('⑤ 차트 분석');
+  var p3H = p3S >= 0 ? chartH.slice(p3S, p3E > p3S ? p3E : p3S + 30000) : '';
+  var mtfM = p3H.match(/class="mtf-badge ([a-z]+)"><b>([^<]+)<\/b><em>([^<]+)<\/em>/);
+  out.c10.p3 = {
+    card: p3H.length > 0,
+    boxes: (p3H.match(/class="p3-box"/g) || []).length,
+    vpBars: (p3H.match(/class="vp-bar/g) || []).length,
+    vpPoc: (p3H.match(/class="vp-bar poc"/g) || []).length,
+    vpLines: p3H.indexOf('vp-poc') >= 0 && p3H.indexOf('vp-cur') >= 0,
+    vpLegend: p3H.indexOf('최대 매물대') >= 0 && p3H.indexOf('매물 70% 구간') >= 0,
+    vpSupRes: p3H.indexOf('지지 매물') >= 0 && p3H.indexOf('저항 매물') >= 0,
+    rsChips: (p3H.match(/class="rs-chip /g) || []).length,
+    rsBench: (p3H.match(/기준 ([^<]+)<\/span>/) || [])[1] || '',
+    rsSpark: p3H.indexOf('p3-spark') >= 0 && p3H.indexOf('<polyline') >= 0,
+    rsBadge: (p3H.match(/class="p3-badge ([a-z]+)">([^<]+)</) || []).slice(1),
+    mtf: mtfM ? mtfM.slice(1) : null,
+    bad: /undefined|NaN/.test(p3H)
+  };
+  // 같은 계산을 데이터 원본에서 한 번 더 — 파이썬과 JS 값이 맞는지
+  var _p3s = (__DATA__.stocks || [])[0] || {};
+  var _p3vp = window.__siCalc.vpCalc(_p3s.candles, 250, 24);
+  var _p3wk = window.__siCalc.weekCalc(_p3s.candles);
+  var _p3ix = ((__DATA__.indices || [])[0] || {});
+  var _p3rs = window.__siCalc.rsCalc({ kind: 'stock', obj: _p3s }, _p3ix);
+  out.c10.p3nums = {
+    code: _p3s.code,
+    poc: _p3vp ? _p3vp.pocPrice : null,
+    pocShare: _p3vp ? _p3vp.pocShare : null,
+    abovePct: _p3vp ? _p3vp.abovePct : null,
+    vaLo: _p3vp ? _p3vp.vaLo : null,
+    vaHi: _p3vp ? _p3vp.vaHi : null,
+    weeks: _p3wk ? _p3wk.weeks : null,
+    ma10: _p3wk ? _p3wk.ma10 : null,
+    ma20: _p3wk ? _p3wk.ma20 : null,
+    trend: _p3wk ? _p3wk.trend : null,
+    ex60: _p3rs && _p3rs.periods[1] ? _p3rs.periods[1].ex : null,
+    mansfield: _p3rs ? _p3rs.mansfield : null
+  };
   // 저장 점수(파이썬) vs 화면 계산(JS) 비교
   var cmp = [];
   (__DATA__.stocks || []).forEach(function (s) {
@@ -3619,6 +3658,115 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             ]
             ctxm.close()
 
+            # (4-b-1) ④ 실전 3종(매물대·상대강도·주봉 일치) — 데스크톱·모바일 배치·기준 지수
+            P3_JS = """() => {
+              const card = document.querySelector('.p3-card');
+              if (!card) return { found: false };
+              const els = [...card.querySelectorAll('.p3-box')];
+              const boxes = els.map(b => ({ w: +b.getBoundingClientRect().width.toFixed(1),
+                                            h: +b.getBoundingClientRect().height.toFixed(1),
+                                            over: b.scrollWidth > b.clientWidth + 1 }));
+              let overlap = 0;
+              for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+                const a = els[i].getBoundingClientRect(), b = els[j].getBoundingClientRect();
+                if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlap++;
+              }
+              const svg = [...card.querySelectorAll('svg')].map(s => Math.round(s.getBoundingClientRect().width));
+              const headSpans = [...card.querySelectorAll('.p3-h span')].map(x => x.textContent.trim());
+              return { found: true, boxes, overlap, svg, heads: headSpans,
+                       bench: (headSpans[1] || ''), mtf: (card.querySelector('.mtf-badge b') || {}).textContent || '',
+                       rows: card.querySelectorAll('.mtf-row').length,
+                       chips: card.querySelectorAll('.rs-chip').length,
+                       bars: card.querySelectorAll('.vp-bar').length,
+                       docW: document.documentElement.scrollWidth, vw: innerWidth,
+                       cardOver: card.scrollWidth > card.clientWidth + 1,
+                       bad: /undefined|NaN/.test(card.innerText || '') };
+            }"""
+            for _w, _h in ((1440, 900), (390, 844), (360, 800)):
+                ctp = browser.new_context(viewport={"width": _w, "height": _h}, is_mobile=(_w < 600),
+                                          has_touch=(_w < 600), device_scale_factor=2 if _w < 600 else 1)
+                pgp = ctp.new_page()
+                _epp = []
+                pgp.on("pageerror", lambda e: _epp.append(str(e)))
+                pgp.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                if not goto_view(pgp, 'chart'):
+                    out.append((f"{_w}px ④ 실전 3종 — 차트 화면 열기 실패", False))
+                    ctp.close()
+                    continue
+                pgp.wait_for_selector('#priceChart', timeout=30000)
+                pgp.select_option('#symbolSelect', 'stock:005930')
+                pgp.wait_for_timeout(450)
+                p3a = pgp.evaluate(P3_JS) or {}
+                pgp.select_option('#symbolSelect', 'stock:NVDA')
+                pgp.wait_for_timeout(450)
+                p3b = pgp.evaluate(P3_JS) or {}
+                pgp.select_option('#symbolSelect', 'index:KOSPI')
+                pgp.wait_for_timeout(450)
+                p3c = pgp.evaluate(P3_JS) or {}
+                _bk, _bu, _bc = (p3a.get("bench") or ""), (p3b.get("bench") or ""), (p3c.get("bench") or "")
+                out += [
+                    (f"{_w}px ④ 실전 3종 3칸(막대 {p3a.get('bars')}·RS칩 {p3a.get('chips')}·주봉 {p3a.get('rows')}줄)"
+                     f" · 칸 겹침 {p3a.get('overlap')}",
+                     bool(p3a.get("found")) and len(p3a.get("boxes") or []) == 3 and p3a.get("overlap") == 0
+                     and p3a.get("bars") == 24 and p3a.get("chips") == 3 and p3a.get("rows") == 3),
+                    (f"{_w}px ④ 실전 3종 가로 넘침 0(문서 {p3a.get('docW')} ≤ {p3a.get('vw')}) · SVG {p3a.get('svg')}",
+                     all(b.get("over") is False for b in (p3a.get("boxes") or [])) and not p3a.get("cardOver")
+                     and (p3a.get("vw") or 0) <= _w + 1 and (p3a.get("docW") or 0) <= (p3a.get("vw") or 0) + 1
+                     and all(x and x > 40 for x in (p3a.get("svg") or [0]))),
+                    (f"{_w}px ④ 기준 지수 — 삼성전자 '{_bk}' → NVDA '{_bu}' → 코스피 '{_bc}'",
+                     "코스피" in _bk and "S&P 500" in _bu and "코스닥" in _bc),
+                    (f"{_w}px ④ 주봉 배지 '{p3a.get('mtf')}' · JS 오류 {len(_epp)}",
+                     bool(p3a.get("mtf")) and not p3a.get("bad") and not _epp),
+                ]
+                ctp.close()
+
+            # (4-b-2) 모바일 12개 화면 — 레이아웃 뷰포트 확장(가로 삐져나옴)·넘치는 표 전수 점검
+            OVER_JS = """() => {
+              const vw = innerWidth;
+              const panel = document.querySelector('.panel:not([hidden])') || document.body;
+              const wide = [];
+              panel.querySelectorAll('*').forEach(el => {
+                const r = el.getBoundingClientRect();
+                if (r.width < 1 || r.height < 1) return;
+                if (r.right <= vw + 1) return;
+                let p = el.parentElement, scrolls = false;
+                while (p && p !== document.body) {
+                  if (/(auto|scroll)/.test(getComputedStyle(p).overflowX)) { scrolls = true; break; }
+                  p = p.parentElement;
+                }
+                if (!scrolls) wide.push((el.className && el.className.toString().split(' ')[0]) || el.tagName);
+              });
+              const tables = [...panel.querySelectorAll('table')].filter(t => {
+                const p = t.parentElement;
+                return !(p && /(auto|scroll)/.test(getComputedStyle(p).overflowX)) && t.scrollWidth > p.clientWidth + 1;
+              }).length;
+              return { vw, docW: document.documentElement.scrollWidth, wide: wide.slice(0, 4), tables };
+            }"""
+            for _w, _h in ((390, 844), (360, 800)):
+                ctm = browser.new_context(viewport={"width": _w, "height": _h}, is_mobile=True, has_touch=True,
+                                          device_scale_factor=2)
+                pgm2 = ctm.new_page()
+                pgm2.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                _bad_view = []
+                for _view, _grp, _sub in (("indices", "indices", None), ("reversal", "trend", None),
+                                          ("supply", "trend", "supply"), ("liquidity", "macro", None),
+                                          ("bonds", "macro", "bonds"), ("screener", "discovery", None),
+                                          ("daytrading", "discovery", "daytrading"), ("rising", "discovery", "rising"),
+                                          ("chart", "analysis", None), ("company", "analysis", "company"),
+                                          ("portfolio", "portfolio", None), ("paper", "paper", None)):
+                    if not goto_view(pgm2, _view):
+                        _bad_view.append(_view + ":open")
+                        continue
+                    pgm2.wait_for_timeout(180)
+                    _ov = pgm2.evaluate(OVER_JS) or {}
+                    if (_ov.get("vw") or 0) > _w + 1 or (_ov.get("docW") or 0) > _w + 1:
+                        _bad_view.append(f"{_view}:줌{_ov.get('vw')}")
+                    elif _ov.get("wide") or _ov.get("tables"):
+                        _bad_view.append(f"{_view}:넘침{( _ov.get('wide') or [])}{_ov.get('tables')}")
+                out.append((f"{_w}px 12개 화면 가로 넘침·레이아웃 확장 0건"
+                            + (f" (문제 {_bad_view})" if _bad_view else ""), not _bad_view))
+                ctm.close()
+
             # (4-b-4) 숨은 탭(#bonds)에서 먼저 그려도 업종·테마 트리맵이 폭에 맞게 다시 그려지는지
             TREEMAP_JS = """() => {
               const map = document.querySelector('#sectorMap');
@@ -4779,6 +4927,60 @@ fetch = function(){ return {
     ]
     # ---- 10대 기법 가중치 점수 · 1년 백테스트 · 증시 캘린더 · 성향 전략 · 모의투자 ----
     c10 = res.get("c10") or {}
+    # ④ 실전 3종 — 화면(JS)이 낸 값을 원본 데이터에서 다시 계산해 맞춰 본다
+    p3 = c10.get("p3") or {}
+    p3n = c10.get("p3nums") or {}
+    p3_ok = False
+    try:
+        _st = (mdata.get("stocks") or [{}])[0]
+        _ix = (mdata.get("indices") or [{}])[0]
+        _cd = _st.get("candles") or {}
+        _H, _L, _V, _C = _cd["high"], _cd["low"], _cd["volume"], _cd["close"]
+        _n = len(_C)
+        _fr = max(0, _n - 250)
+        _lo = min(x for x in _L[_fr:] if x > 0)
+        _hi = max(_H[_fr:])
+        _step = (_hi - _lo) / 24
+        _bins = [0.0] * 24
+        _tot = 0.0
+        for _i in range(_fr, _n):
+            _v = _V[_i] or 0
+            if not _v:
+                continue
+            _tot += _v
+            _a = max(_lo, min(_hi, _L[_i]))
+            _b = max(_lo, min(_hi, _H[_i]))
+            _i0 = min(23, int((_a - _lo) / _step))
+            _i1 = min(23, int((_b - _lo) / _step))
+            for _j in range(_i0, _i1 + 1):
+                _bins[_j] += _v / (_i1 - _i0 + 1)
+        _poc = max(range(24), key=lambda k: _bins[k])
+        _px = lambda k: _lo + _step * (k + 0.5)
+        _above = sum(_bins[k] for k in range(24) if _px(k) > _C[-1]) / _tot * 100
+        import datetime as _dt
+        _keys, _wk = [], []
+        for _i, _ts in enumerate(_cd["time"]):
+            _d = _dt.datetime.fromtimestamp(_ts, _dt.timezone.utc)
+            _mon = (_d - _dt.timedelta(days=_d.weekday())).date()
+            if not _keys or _keys[-1] != _mon:
+                _keys.append(_mon)
+                _wk.append(_C[_i])
+            else:
+                _wk[-1] = _C[_i]
+        _icl = _ix["candles"]["close"]
+        _ex60 = (_C[-1] / _C[-61] - 1) * 100 - (_icl[-1] / _icl[-61] - 1) * 100
+        p3_ok = (p3n.get("code") == _st.get("code")
+                 and abs((p3n.get("poc") or 0) - _px(_poc)) < 1.0
+                 and abs((p3n.get("pocShare") or 0) - _bins[_poc] / _tot * 100) < 0.2
+                 and abs((p3n.get("abovePct") or 0) - _above) < 0.2
+                 and p3n.get("weeks") == len(_wk)
+                 and abs((p3n.get("ma10") or 0) - sum(_wk[-10:]) / 10) < 1.0
+                 and abs((p3n.get("ma20") or 0) - sum(_wk[-20:]) / 20) < 1.0
+                 and abs((p3n.get("ex60") or 0) - _ex60) < 0.05
+                 and p3n.get("trend") in ("up", "down", "mixed"))
+    except Exception as _p3e:
+        print("  !! ④ 실전 3종 재계산 실패:", _p3e)
+        p3_ok = False
     cal = res.get("cal") or {}
     strat = res.get("strat") or {}
     paper = res.get("paper") or {}
@@ -4806,6 +5008,16 @@ fetch = function(){ return {
             and tree_between(bt.get("signalRet", 0), -100, 500)),
         ("71종목 점수 일치(파이썬=JS ±1점)", not cmp_bad and cmp_max <= 1.0),
         ("차트 탭 undefined/NaN 없음", not c10.get("bad")),
+        ("④ 실전 3종 카드 3칸(매물대·상대강도·주봉)", bool(p3.get("card")) and p3.get("boxes") == 3),
+        ("④ 매물대 24구간 막대·POC 1개·POC/현재가 선", p3.get("vpBars") == 24 and p3.get("vpPoc") == 1
+            and bool(p3.get("vpLines"))),
+        ("④ 매물대 70% 구간·지지/저항 매물 표시", bool(p3.get("vpLegend")) and bool(p3.get("vpSupRes"))),
+        ("④ 상대강도 20·60·120일 3칸 · 기준 '%s'" % p3.get("rsBench"),
+         p3.get("rsChips") == 3 and str(p3.get("rsBench") or "").strip() != "" and bool(p3.get("rsSpark"))),
+        ("④ 일봉·주봉 일치 배지 '%s'" % ((p3.get("mtf") or ["", "", ""])[1] if p3.get("mtf") else ""),
+         bool(p3.get("mtf")) and len(p3.get("mtf") or []) == 3),
+        ("④ 실전 3종 값 = 원본 재계산(POC·매물비중·주봉·60일 초과수익)", p3_ok),
+        ("④ 실전 3종 undefined/NaN 없음", not p3.get("bad")),
         ("증시 캘린더 카드", bool(cal.get("card"))),
         ("캘린더 일정 펼침 3건 + 나머지 접힘", (cal.get("rows") or 0) >= 3
             and (cal.get("foldPast") is not None)),

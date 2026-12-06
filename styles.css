@@ -4131,3 +4131,134 @@ html[data-theme="light"] .dt-plan .target b { color: #1a7f3c; }
   .brand-text h1 { font-size: 12.5px; }
   #asofPill { font-size: 9px; padding: 2px 7px; }
 }
+
+/* ================================================================
+   2026-12-06 · 차트·시그널 ④ 실전 3종 — 매물대 · 상대강도 · 주봉 일치
+   세 칸 그리드(넓은 화면) → 1000px 이하 1칸. 카드 안 어디서도 가로 넘침이 없도록 min-width:0.
+   색은 앱의 기존 언어를 따른다 — 매수·지지 = --buy(빨강), 매도·저항 = --sell(파랑), 주의 = --warn.
+   ================================================================ */
+.p3-card { margin-bottom: 12px; }
+.p3-grid { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+@media (max-width: 1000px) { .p3-grid { grid-template-columns: minmax(0, 1fr); } }
+.p3-box { min-width: 0; padding: 10px 11px 11px; border: 1px solid var(--line);
+  background: var(--bg-soft); border-radius: var(--radius-sm); }
+.p3-h { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.p3-h b { font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.p3-h span { font-size: 10.5px; color: var(--text-faint); text-align: right; }
+.p3-empty { font-size: 11.5px; color: var(--text-faint); padding: 8px 0 4px; line-height: 1.5; }
+
+/* ① 매물대 */
+.vp-wrap { height: 150px; }
+.vp-svg { display: block; width: 100%; height: 150px; }
+.vp-va { fill: color-mix(in srgb, var(--accent) 9%, transparent); }
+.vp-bar { fill: color-mix(in srgb, var(--accent) 34%, transparent); }
+.vp-bar.poc { fill: var(--accent); }
+.vp-bar.sup { fill: color-mix(in srgb, var(--buy) 62%, transparent); }
+.vp-bar.res { fill: color-mix(in srgb, var(--sell) 62%, transparent); }
+.vp-poc { stroke: var(--text); stroke-width: 1; opacity: .45; }
+.vp-cur { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 5 3; }
+.vp-legend { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-top: 6px;
+  font-size: 10.5px; color: var(--text-faint); }
+.vp-legend .lg { display: inline-flex; align-items: center; gap: 4px; }
+.vp-legend .lg::before { content: ''; flex: 0 0 auto; }
+.vp-legend .lg.poc::before { width: 10px; height: 2px; background: var(--text); opacity: .5; }
+.vp-legend .lg.cur::before { width: 10px; height: 2px; background: var(--warn); }
+.vp-legend .lg.va::before { width: 10px; height: 8px; border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.p3-kv3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+.p3-kv3 > div { min-width: 0; display: flex; flex-direction: column; gap: 1px;
+  padding: 5px 6px; border: 1px solid var(--line-soft); border-radius: 7px; }
+.p3-kv3 span { font-size: 9.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p3-kv3 b { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.p3-kv3 em { font-style: normal; font-size: 9.5px; color: var(--text-faint); }
+
+/* 한 줄 판정 — 설명문 없이 결론만 */
+.p3-line { margin: 9px 0 0; padding-left: 7px; border-left: 2px solid var(--line);
+  font-size: 11.5px; line-height: 1.5; color: var(--text-dim); word-break: keep-all; }
+.p3-line.buy { border-color: color-mix(in srgb, var(--buy) 60%, transparent); }
+.p3-line.sell { border-color: color-mix(in srgb, var(--sell) 60%, transparent); }
+.p3-line.warn { border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.p3-sub { margin: 5px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--text-faint); word-break: keep-all; }
+.p3-sub em { font-style: normal; color: var(--text-dim); }
+.p3-note { margin: 9px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--text-faint); word-break: keep-all; }
+
+/* ② 상대강도 */
+.p3-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; line-height: 1.4;
+  border: 1px solid var(--line); font-size: 11px; font-weight: 800; white-space: nowrap; }
+.p3-badge.buy { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 45%, transparent);
+  background: color-mix(in srgb, var(--buy) 12%, transparent); }
+.p3-badge.sell { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 45%, transparent);
+  background: color-mix(in srgb, var(--sell) 12%, transparent); }
+.p3-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.p3-badge.neutral { color: var(--text-dim); background: color-mix(in srgb, var(--neutral) 14%, transparent); }
+.rs-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.rs-mans { display: inline-flex; align-items: baseline; gap: 4px; font-size: 10.5px; color: var(--text-faint); }
+.rs-mans b { font-size: 12px; font-variant-numeric: tabular-nums; }
+.rs-mans b.up { color: var(--up); } .rs-mans b.down { color: var(--down); }
+.rs-mans em { font-style: normal; font-size: 9.5px; }
+.rs-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+.rs-chip { min-width: 0; padding: 5px 4px; text-align: center; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--card); }
+.rs-chip span { display: block; font-size: 9.5px; color: var(--text-faint); }
+.rs-chip b { font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rs-chip.up b { color: var(--up); } .rs-chip.down b { color: var(--down); } .rs-chip.flat b { color: var(--text-dim); }
+.p3-spark { display: block; width: 100%; height: 34px; margin-top: 8px; }
+.p3-spark polyline { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.p3-spark polyline.up { stroke: var(--up); } .p3-spark polyline.down { stroke: var(--down); }
+
+/* ③ 일봉·주봉 일치 */
+.mtf-badge { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line); }
+.mtf-badge b { font-size: 12.5px; font-weight: 800; }
+.mtf-badge em { font-style: normal; font-size: 10.5px; opacity: .8; }
+.mtf-badge.buy { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 42%, transparent);
+  background: color-mix(in srgb, var(--buy) 11%, transparent); }
+.mtf-badge.sell { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 42%, transparent);
+  background: color-mix(in srgb, var(--sell) 11%, transparent); }
+.mtf-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.mtf-badge.neutral { color: var(--text-dim); background: color-mix(in srgb, var(--neutral) 12%, transparent); }
+.mtf-rows { display: grid; gap: 4px; margin-top: 9px; }
+.mtf-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 6px;
+  align-items: baseline; font-size: 11px; }
+.mtf-row span { font-size: 9.5px; color: var(--text-faint); }
+.mtf-row b { font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+  .vp-wrap, .vp-svg { height: 132px; }
+  .p3-h b { font-size: 12px; }
+  .p3-kv3 span, .p3-kv3 em { font-size: 9px; }
+  .p3-kv3 b { font-size: 11.5px; }
+  .rs-chip b { font-size: 12px; }
+  .p3-badge { font-size: 10.5px; padding: 2px 7px; }
+  .mtf-badge b { font-size: 12px; }
+}
+
+/* ================================================================
+   2026-12-06 · 모바일(≤640px) 점검에서 나온 수정
+   ① 📊 수급 탭 「주체별 매도 효과」 표 — 390px 에서 표 최소 폭이 775px 라 화면이 통째로
+      축소(레이아웃 뷰포트 817px)되고 4번째 열이 잘렸다 → 좁은 화면에서는 행을 카드처럼 세로로 쌓는다.
+   ② ④ 실전 3종 카드 제목 힌트가 '기/준'처럼 단어 중간에서 끊기지 않게 keep-all.
+   ③ 손가락 터치 영역 — 칩·작은 버튼·범례 버튼 높이를 30px 로 올린다(겹침 없이).
+   ================================================================ */
+@media (max-width: 640px) {
+  .sup-guide-table { display: block; font-size: 11.5px; }
+  .sup-guide-table thead { display: none; }
+  .sup-guide-table tbody, .sup-guide-table tr { display: block; }
+  .sup-guide-table tr { margin: 0 0 7px; padding: 7px 9px 8px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--card); }
+  .sup-guide-table tbody tr:last-child { margin-bottom: 0; }
+  .sup-guide-table td { display: block; padding: 0; border: 0; white-space: normal; }
+  .sup-guide-table td.sg-who { margin-bottom: 3px; font-size: 12px; }
+  .sup-guide-table td[data-l] { margin-top: 5px; }
+  .sup-guide-table td[data-l]::before { content: attr(data-l); display: block; margin-bottom: 1px;
+    font-size: 9.5px; font-weight: 700; color: var(--text-faint); }
+}
+@media (max-width: 560px) {
+  .chip, .mini-btn, .mx-legend-item, .us-mode-btn, .us-legend-item { min-height: 30px; }
+  .p3-card .block-title { word-break: keep-all; }
+  /* 출처 링크는 글자 높이(11px)만큼만 눌리던 곳 — 위아래 여백을 줘 손가락으로 누를 수 있게 */
+  .mn-src a { display: inline-block; padding: 5px 0; }
+}

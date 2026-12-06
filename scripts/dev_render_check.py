@@ -416,7 +416,7 @@ try {
     phaseNow: __rb.indexOf('<span class="now">지금</span>') >= 0,
     phaseNowKey: (__rb.split('class="tr-phase ')[1] || ''), // 참고용(첫 칸)
     phaseKeys: (__rb.match(/data-phase="(buy1|buy2|cut1|sell2)"/g) || []).join(','),
-    phaseNote: __rb.indexOf('1차 선행은 초입, 2차 확인은 추세 확정') >= 0,
+    phaseNote: __rb.indexOf('1차=초입, 2차=확정') >= 0,
     phaseBelowGraph: __rb.indexOf('tr-hist-legend') >= 0
       && __rb.indexOf('tr-phase-guide') > __rb.indexOf('tr-hist-legend'),
     phaseBeforeFold: __rb.indexOf('tr-phase-guide') < __rb.indexOf('점수 복원 기준'),
@@ -886,13 +886,13 @@ try {
   out.bonds.curve = bHtml.indexOf('class="yield-curve"') >= 0 && (bHtml.match(/curve-dot/g) || []).length >= 3;
   out.bonds.curveTenors = bHtml.indexOf('>2년<') >= 0 && bHtml.indexOf('>10년<') >= 0 && bHtml.indexOf('>30년<') >= 0;
   // 💡 수익률 곡선 해석 박스 — 곡선 모양·경기 의미·주식 시사점 3줄
-  var __curveHtml = bHtml.slice(Math.max(0, bHtml.indexOf('class="bond-curve-card"')));
+  var __curveHtml = bHtml.slice(Math.max(0, bHtml.indexOf('bond-curve-card')));
   out.bonds.curveInsight = {
     card: ciOf(__curveHtml) !== '',
     lines: ciLines(__curveHtml),
     shape: __curveHtml.indexOf('곡선 모양') >= 0,
     slope: __curveHtml.indexOf('10Y−2Y') >= 0,
-    economics: __curveHtml.indexOf('경기·금리') >= 0,
+    textbookGone: ciOf(__curveHtml).indexOf('경기·금리') < 0 && ciOf(__curveHtml).indexOf('6~18개월') < 0,
     stocks: __curveHtml.indexOf('주식시장') >= 0,
     tenors3: __curveHtml.indexOf('3개월물은 수집하지 않아') >= 0,
     bad: /\bundefined\b|\bNaN\b/.test(ciOf(__curveHtml))
@@ -927,7 +927,7 @@ try {
   out.macro.cols = (mx.match(/<th>/g) || []).length;
   out.macro.real = mx.indexOf('실질금리') >= 0;
   out.macro.rows = (mx.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1;
-  out.macro.cpiNote = mx.indexOf('직전 발표치') >= 0;
+  out.macro.cpiNote = mx.indexOf('물가는 월 1회 발표') >= 0 && mx.indexOf('일·주는 직전값') >= 0;
   out.macro.sources = mx.indexOf('ECOS') >= 0 && mx.indexOf('FRED') >= 0 && mx.indexOf('CL=F') >= 0;
   out.macro.bad = /\bundefined\b/.test(mx) || /\bNaN\b/.test(mx);
   out.macro.series = (function () {
@@ -2311,7 +2311,7 @@ try {
   out.paper.wmatrixCols = (wm.match(/<th[ >]/g) || []).length;
   out.paper.wperfRows = (ph.match(/<table class="paper-table wperf">/) || []).length > 0;
   out.paper.faRows = (ph.match(/class="fa-row"/g) || []).length;
-  out.paper.factor = ph.indexOf('13대 차트 기법별 실제 수익 연관성') >= 0;
+  out.paper.factor = ph.indexOf('13대 차트 기법별 수익 연관성') >= 0;
   out.paper.faReco = ph.indexOf('데이터 기반 추천 가중치') >= 0;
   var bTab = parseEls('[data-paperteam]', ph).filter(function (b) { return b.getAttribute('data-paperteam') === 'B'; })[0];
   if (bTab && bTab._h && bTab._h.click) bTab._h.click();
@@ -2420,12 +2420,9 @@ try {
   out.prog.section = pb().indexOf('프로그램 수급의 질') >= 0;
   out.prog.verdict = /class="prog-verdict (buy|sell|neutral)"/.test(pb());
   out.prog.wide = /class="card prog-card"/.test(pb()) && pb().indexOf('class="prog-grid"') >= 0;
-  out.prog.guide = pb().indexOf('차익거래 vs 비차익거래 한눈에 보기') >= 0;
-  var gt = (pb().match(/<details class="note-fold"><summary>ⓘ 차익거래 vs 비차익거래 한눈에 보기<\/summary>[\s\S]*?<\/details>/) || [''])[0];
-  out.prog.guideItems = (gt.match(/class="pg-item"/g) || []).length;
-  out.prog.guideBoth = ['차익거래', '비차익거래', '베이시스', '실제 주식을 사고파는'].filter(function (x) {
-    return gt.indexOf(x) >= 0;
-  }).length;
+  // 2026-12-06 설명 다이어트: 교과서식 차익/비차익 개념 가이드는 걷어냈다 → 화면에 없는 것이 정상.
+  out.prog.guideGone = pb().indexOf('차익거래 vs 비차익거래 한눈에 보기') < 0
+    && pb().indexOf('pg-guide') < 0;
   out.prog.today = pb().indexOf('실수요 유입 우위') >= 0 && /class="prog-verdict buy"/.test(pb());
   out.prog.bad = /undefined|NaN/.test(pb());
   // 프로그램 값만 바꿔 네 가지 판정이 실제로 바뀌는지
@@ -2608,6 +2605,35 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     out: List[Tuple[str, bool]] = []
+
+    # 상단 메뉴 7개 + 하위 탭 — 화면(탭) 하나를 열려면 그 묶음 메뉴를 먼저 누르고,
+    # 묶인 화면이면 하위 탭을 이어서 누른다. (2026-12-06 메뉴 통합)
+    VIEW_GROUPS = {
+        "indices": ("indices", None),
+        "reversal": ("trend", None),
+        "supply": ("trend", "supply"),
+        "liquidity": ("macro", None),
+        "bonds": ("macro", "bonds"),
+        "screener": ("discovery", None),
+        "daytrading": ("discovery", "daytrading"),
+        "rising": ("discovery", "rising"),
+        "chart": ("analysis", None),
+        "company": ("analysis", "company"),
+        "portfolio": ("portfolio", None),
+        "paper": ("paper", None),
+    }
+
+    def goto_view(pg, view: str, timeout: int = 8000):
+        """탭(화면) 하나를 연다 — 묶음 메뉴 → 하위 탭 순서. 실패하면 False."""
+        group, sub = VIEW_GROUPS.get(view, (view, None))
+        try:
+            pg.locator("#tab-" + group).first.click(timeout=timeout)
+            if sub:
+                pg.locator('.subnav[data-group="%s"] .subtab[data-tab="%s"]' % (group, sub)).first.click(timeout=timeout)
+            pg.wait_for_timeout(150)
+            return True
+        except Exception:
+            return False
 
     def insight_probe(pg, card_sel: str):
         """카드 안의 💡 해석 박스를 실제 브라우저에서 잰다(줄 수·넘침·undefined)."""
@@ -2904,9 +2930,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 t = pg.evaluate(TAB_JS)
                 hd = pg.evaluate(HEADER_JS)
                 out += [
-                    (f"{w}px 메인 메뉴 12개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
-                     t["count"] == 12 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
-                    (f"{w}px 메인 메뉴 5+5+2 그리드(마지막 줄 ⚡·🎯 두 개)", t["rows"] == 3 and t["perRow"] == [5, 5, 2]),
+                    (f"{w}px 메인 메뉴 7개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
+                     t["count"] == 7 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
+                    (f"{w}px 메인 메뉴 4+3 그리드 둘째 줄 가운데 정렬", t["rows"] == 2 and t["perRow"] == [4, 3]),
                     (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
                      t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
                     (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
@@ -2982,7 +3008,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ]
 
                 # (4-b) 🏦 채권 탭 — 국고채금리·물가·유가·시총 장기 시계열(월 기본)
-                pg.locator('#tab-bonds').click()
+                goto_view(pg, 'bonds')
                 pg.wait_for_selector('.mx-chart', timeout=30000)
                 pg.wait_for_timeout(200)
                 mxm = pg.evaluate(MX_JS) or {}
@@ -3021,7 +3047,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 _usi = insight_probe(pg, '.us-card')
                 out += [
                     (f"{w}px 💡 수익률 곡선 해석 박스 {_cy.get('lines')}줄 '{str(_cy.get('tag'))[:14]}'",
-                     bool(_cy.get("found")) and _cy.get("lines") == 3 and not _cy.get("over")
+                     bool(_cy.get("found")) and _cy.get("lines") == 2 and not _cy.get("over")
                      and not _cy.get("bad") and ("곡선" in (_cy.get("text") or ""))),
                     (f"{w}px 💡 4대 거시 변수 해석 박스 {_mxi.get('lines')}줄 '{str(_mxi.get('tag'))[:14]}'",
                      bool(_mxi.get("found")) and _mxi.get("lines") == 3 and not _mxi.get("over")
@@ -3051,7 +3077,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
             pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
             t = pg.evaluate(TAB_JS)
-            out.append(("1280px 데스크톱 메뉴 12개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [12]))
+            out.append(("1280px 데스크톱 메뉴 7개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [7]))
             hm = pg.evaluate(HEAT_JS)
             out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
                         hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
@@ -3075,9 +3101,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
               const rows = [...panel.querySelectorAll('.tr-name-row')];
               const tvGone = !document.querySelector('#trTvBoard, #trTvHost');
               const firstCard = panel.querySelector('.card');
-              const tab = document.querySelector('#tab-reversal');
-              const shortEl = tab ? tab.querySelector('.t-short') : null;
-              const fullEl = tab ? tab.querySelector('.t-full') : null;
+              const subTab = document.querySelector('.subnav[data-group="trend"] .subtab[data-tab="reversal"]');
+              const subNav = document.querySelector('.subnav[data-group="trend"]');
               return {
                 alert: !!alert,
                 alertText: alert ? alert.innerText.replace(/\s+/g, ' ').trim().slice(0, 160) : '',
@@ -3103,9 +3128,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 supplyRows: panel.querySelectorAll('.tr-sup-row').length,
                 guide: panel.querySelectorAll('.tr-guide-item').length,
                 rows: rows.length,
-                tabLabel: tab ? tab.innerText.trim() : '',
-                shortVisible: shortEl ? getComputedStyle(shortEl).display !== 'none' : null,
-                fullVisible: fullEl ? getComputedStyle(fullEl).display !== 'none' : null,
+                tabLabel: subTab ? subTab.innerText.trim() : '',
+                shortVisible: subNav ? !subNav.hidden : null,
+                fullVisible: subNav ? !subNav.hidden : null,
                 tvGone,
                 firstCard: firstCard ? (firstCard.querySelector('h3') || {}).textContent || '' : '',
                 hist: (() => {
@@ -3275,7 +3300,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 pg2.on("pageerror", lambda e: _err2.append(str(e)))
                 pg2.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
                 pg2.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
-                pg2.click("#tab-reversal")
+                goto_view(pg2, 'reversal')
                 pg2.wait_for_selector("#panel-reversal .tr-alert", timeout=30000)
                 pg2.wait_for_timeout(500)
                 rv = pg2.evaluate(REV_JS)
@@ -3303,7 +3328,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and rv["news"]["links"] == rv["news"]["rows"] and not rv["news"]["over"]
                      and str(_nw_score) in rv["news"]["score"]),
                     (f"{w}px ⑤ 뉴스 카드 하단 안내 '{rv['news']['foot'][:44]}'",
-                     "0점 = 악재 우위" in rv["news"]["foot"] and "반어법" in rv["news"]["foot"]
+                     "0점 = 악재 우위" in rv["news"]["foot"] and "문맥 오차" in rv["news"]["foot"]
                      and "헤드라인" in rv["news"]["counts"]),
                     (f"{w}px ④ 레이더 목록 {rv['rows']}줄 · 가로 넘침 없음(문서 {rv['docW']} ≤ {rv['vw']})",
                      rv["rows"] > 0 and not rv["over"] and rv["docW"] <= rv["vw"] + 1),
@@ -3342,7 +3367,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      and (rv["it"]["bands"] in (0, 3))
                      and bool(rv["it"]["badge"])),
                     (f"{w}px ⑧ 누적 안내·스냅샷 '{rv['it']['sum'][:40]}'",
-                     (("자동 누적" in rv["it"]["notice"]) == (_tl_n < 3))
+                     (("쌓입니다" in rv["it"]["notice"]) == (_tl_n < 3))
                      and len(rv["it"]["sum"]) > 6 and bool(rv["it"]["badge"])),
                     (f"{w}px ⑨ 과거 경고 검증 카드(사례 {_bt_n}건 · 지표 {rv['bt']['stats']}칸 · "
                      f"표 {rv['bt']['rows']}행/{rv['bt']['cols']}열 · 판정 '{rv['bt']['badge']}')",
@@ -3366,11 +3391,11 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 if rv["rows"]:
                     pg2.locator("#panel-reversal .tr-name-row").first.click()
                     pg2.wait_for_timeout(600)
-                    _act = pg2.evaluate("() => (document.querySelector('.tab.is-active') || {}).getAttribute ? document.querySelector('.tab.is-active').getAttribute('data-tab') : ''")
+                    _act = pg2.evaluate("() => (document.querySelector('.subtab.is-active') || {}).getAttribute ? document.querySelector('.subtab.is-active').getAttribute('data-tab') : ''")
                     _has = pg2.evaluate("() => !!document.querySelector('#panel-chart .chart-stack, #panel-chart #priceChart')")
                     out.append((f"{w}px 레이더 종목 클릭 → 차트 탭 이동(활성 '{_act}')", _act == "chart" and _has))
                 try:
-                    pg2.click("#tab-reversal")
+                    goto_view(pg2, 'reversal')
                     pg2.wait_for_selector("#panel-reversal .tr-hist-wrap", timeout=30000)
                     pg2.evaluate("""() => {
                       const el = document.querySelector('#panel-reversal .tr-hist-wrap');
@@ -3417,16 +3442,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                   const panel = document.querySelector('#panel-daytrading');
                   const env = panel.querySelector('.dt-env');
                   const rows = [...panel.querySelectorAll('.dt-row')];
-                  const tab = document.querySelector('#tab-daytrading');
-                  const shortEl = tab ? tab.querySelector('.t-short') : null;
-                  const fullEl = tab ? tab.querySelector('.t-full') : null;
+                  const subTab = document.querySelector('.subnav[data-group="discovery"] .subtab[data-tab="daytrading"]');
+                  const subNav = document.querySelector('.subnav[data-group="discovery"]');
                   const first = rows[0];
                   const litOn = [...panel.querySelectorAll('.dt-lights i')]
                     .filter(i => getComputedStyle(i).opacity === '1').length;
                   return {
-                    tabLabel: tab ? tab.innerText.replace(/\s+/g, ' ').trim() : '',
-                    shortVisible: shortEl ? getComputedStyle(shortEl).display !== 'none' : null,
-                    fullVisible: fullEl ? getComputedStyle(fullEl).display !== 'none' : null,
+                    tabLabel: subTab ? subTab.innerText.replace(/\s+/g, ' ').trim() : '',
+                    shortVisible: subNav ? !subNav.hidden : null,
+                    fullVisible: subNav ? !subNav.hidden : null,
                     title: (panel.querySelector('h2') || {}).textContent || '',
                     env: !!env,
                     label: (panel.querySelector('.dt-lamp b') || {}).textContent || '',
@@ -3450,7 +3474,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     bad: /undefined|NaN/.test(panel.innerText || '')
                   };
                 }"""
-                pg2.click("#tab-daytrading")
+                goto_view(pg2, 'daytrading')
                 pg2.wait_for_selector("#panel-daytrading .dt-row", timeout=30000)
                 pg2.wait_for_timeout(400)
                 dt = pg2.evaluate(DT_JS)
@@ -3497,7 +3521,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 _pick = pg2.evaluate("() => (document.querySelector('#panel-daytrading .dt-row') || {}).getAttribute ? document.querySelector('#panel-daytrading .dt-row').getAttribute('data-target') : ''")
                 pg2.locator("#panel-daytrading .dt-row").first.click()
                 pg2.wait_for_timeout(600)
-                _dact = pg2.evaluate("() => (document.querySelector('.tab.is-active') || {}).getAttribute ? document.querySelector('.tab.is-active').getAttribute('data-tab') : ''")
+                _dact = pg2.evaluate("() => (document.querySelector('.subtab.is-active') || {}).getAttribute ? document.querySelector('.subtab.is-active').getAttribute('data-tab') : ''")
                 _dhas = pg2.evaluate("() => !!document.querySelector('#panel-chart .chart-stack, #panel-chart #priceChart')")
                 out.append((f"{w}px ② 후보 클릭('{_pick}') → 차트 탭 이동(활성 '{_dact}')",
                             _dact == "chart" and _dhas and str(_pick).startswith("stock:")))
@@ -3518,7 +3542,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ]))""")
                 pgp.reload(wait_until="networkidle", timeout=90000)
                 pgp.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
-                pgp.click("#tab-reversal")
+                goto_view(pgp, 'reversal')
                 pgp.wait_for_selector("#panel-reversal .tr-pf-row", timeout=30000)
                 pgp.wait_for_timeout(400)
                 _pfr = pgp.evaluate("""() => {
@@ -3557,7 +3581,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pgm = ctxm.new_page()
             pgm.on("pageerror", lambda e: _js_e.append(str(e)))
             pgm.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
-            pgm.locator('#tab-liquidity').click()
+            goto_view(pgm, 'liquidity')
             pgm.wait_for_selector('.krr-chart', timeout=30000)
             pgm.wait_for_timeout(250)
             _k1 = insight_probe(pgm, '.krr-card')
@@ -3574,7 +3598,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                  bool(_k2.get("found")) and (_k2.get("text") or "") != (_k1.get("text") or "")
                  and ("년" in (_k2.get("text") or ""))),
             ]
-            pgm.locator('#tab-chart').click()
+            goto_view(pgm, 'chart')
             pgm.wait_for_selector('#priceChart', timeout=30000)
             pgm.wait_for_timeout(400)
             _c1 = insight_probe(pgm, '.chart-stack')
@@ -3616,7 +3640,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ctxt = browser.new_context(viewport={"width": w, "height": h}, is_mobile=(w < 600), has_touch=(w < 600))
                 pgt = ctxt.new_page()
                 pgt.goto(base + "/index.html#bonds", wait_until="networkidle", timeout=90000)
-                pgt.locator("#tab-indices").click()
+                goto_view(pgt, 'indices')
                 pgt.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
                 pgt.wait_for_timeout(400)
                 _tm = pgt.evaluate(TREEMAP_JS) or {}
@@ -3630,7 +3654,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ctxt.close()
 
             # (4-c) 🏦 채권 탭 — 국고채금리·물가·유가·시총 시계열의 일·주·월·연 전환(데스크톱)
-            pg.locator('#tab-bonds').click()
+            goto_view(pg, 'bonds')
             pg.wait_for_selector('.mx-chart', timeout=30000)
             pg.wait_for_timeout(200)
             mx0 = pg.evaluate(MX_JS) or {}
@@ -3781,7 +3805,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             ctx = browser.new_context(viewport={"width": 1280, "height": 1500})
             pg = ctx.new_page()
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
-            pg.locator('#tab-bonds').click()
+            goto_view(pg, 'bonds')
             pg.wait_for_selector(".mx-chart", timeout=30000)
             pg.wait_for_timeout(300)
             pg.add_style_tag(content=".topbar, .tabs { display: none !important; }")
@@ -3808,7 +3832,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             ctx = browser.new_context(viewport={"width": 1280, "height": 2100})
             pg = ctx.new_page()
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
-            pg.locator('#tab-bonds').click()
+            goto_view(pg, 'bonds')
             pg.wait_for_selector(".us-chart", timeout=30000)
             pg.wait_for_timeout(350)
             # 고정 헤더가 카드 위에 겹쳐 찍히지 않게 캐쳘 동안만 감춘다
@@ -3852,6 +3876,14 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         missing_sel.append(sel)
                         return False
 
+            def click_view(view):
+                """7개 메뉴 구조 — 묶음 메뉴를 먼저 누르고, 묶인 화면이면 하위 탭을 이어서 누른다."""
+                group, sub = VIEW_GROUPS.get(view, (view, None))
+                ok = click_sel("#tab-" + group)
+                if sub:
+                    ok = click_sel('.subnav[data-group="%s"] .subtab[data-tab="%s"]' % (group, sub)) and ok
+                return ok
+
             def body_len():
                 return len(jss("() => document.querySelector('#main').innerText"))
 
@@ -3884,24 +3916,28 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 새로고침(데이터 재요청)",
                         any("market_data.json" in u and "t=" in u for u in reqs)))
 
-            # 2) 상단 10개 탭 전환
-            tab_ids = ["indices", "supply", "liquidity", "bonds", "screener", "rising",
-                       "chart", "portfolio", "company", "paper"]
+            # 2) 7개 메뉴 · 12개 화면 전환 (묶인 메뉴는 하위 탭까지)
+            tab_ids = ["indices", "reversal", "supply", "liquidity", "bonds", "screener",
+                       "daytrading", "rising", "chart", "company", "portfolio", "paper"]
             tab_ok = []
             for tid in tab_ids:
-                click_sel("#tab-" + tid)
+                click_view(tid)
                 shown = jss("(t) => { const p = document.querySelector('#panel-' + t);"
                             " return !!p && !p.hidden; }", tid)
-                active = jss("(t) => document.querySelector('#tab-' + t).classList.contains('is-active')", tid)
+                active = jss("(t) => { const g = t.groupKey, s = t.tab;"
+                             " const gt = document.querySelector('#tab-' + g);"
+                             " const st = document.querySelector('.subnav[data-group=\"' + g + '\"] .subtab[data-tab=\"' + s + '\"]');"
+                             " return !!gt && gt.classList.contains('is-active') && (!st || st.classList.contains('is-active')); }",
+                             {"groupKey": VIEW_GROUPS.get(tid, (tid, None))[0], "tab": tid})
                 length = body_len()
                 tab_ok.append((tid, shown, active, length > 120))
             failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
                            for t, a, b, c in tab_ok if not (a and b and c)]
-            out.append(("버튼: 10개 탭 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+            out.append(("버튼: 7개 메뉴 · 12개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
                         all(a and b and c for _t, a, b, c in tab_ok)))
 
             # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식
-            click_sel("#tab-indices")
+            click_view("indices")
             pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
             click_sel('[data-hmview="themes"]')
             themes_tiles = jss("() => document.querySelectorAll('#sectorMap .hm-tile').length")
@@ -3949,7 +3985,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                             bool(jss("() => document.querySelector('.note-fold').open"))))
 
             # 4) 유동성 — 일/주/월/분기/연
-            click_sel("#tab-liquidity")
+            click_view("liquidity")
             krr_ids = jss("() => [...document.querySelectorAll('[data-krr]')].map(b => b.getAttribute('data-krr'))")
             krr_ok = []
             for pid in krr_ids:
@@ -3963,7 +3999,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         len(krr_ids) >= 4 and not bad_krr))
 
             # 5) 종목 발굴 — 시장 필터 · 검색 · 코스피/코스닥 · 더 보기 · 검증 전략 칩 · 표 정렬
-            click_sel("#tab-screener")
+            click_view("screener")
             mkt_ids = jss("() => [...document.querySelectorAll('[data-asset]')].map(b => b.getAttribute('data-asset'))")
             mkt_rows = []
             for mid in mkt_ids:
@@ -4047,7 +4083,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         per_back == per_all and per_badges > 0))
 
             # 6) 매집 포착 — 기간(5·10·20일)·조건·시장 필터·종목 이동
-            click_sel("#tab-rising")
+            click_view("rising")
             _per_seen = []
             for _p in ("5", "10", "20"):
                 click_sel('[data-rise-period="' + _p + '"]')
@@ -4068,7 +4104,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                                  " return b && b.classList.contains('on'); }"))))
 
             # 7) 차트 분석 — 종목 선택 · 기간 · 지표 칩
-            click_sel("#tab-chart")
+            click_view("chart")
             opts = jss("() => [...document.querySelectorAll('#symbolSelect option')].map(o => o.value)")
             target_val = next((o for o in opts if o.startswith("stock:")), None)
             if target_val:
@@ -4092,7 +4128,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 차트 지표 칩 켜기/끄기", bool(macd_off) and bool(macd_on)))
 
             # 8) 보유종목 — 예시 넣기 · 목록 복사 · 비우기
-            click_sel("#tab-portfolio")
+            click_view("portfolio")
             click_sel("[data-pfsample]")
             pf_rows = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
             out.append(("버튼: 보유종목 예시 넣기(" + str(pf_rows) + "종목)", pf_rows >= 2))
@@ -4108,7 +4144,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 out.append(("버튼: 보유종목 삭제", False))
 
             # 9) 기업분석 — 검색
-            click_sel("#tab-company")
+            click_view("company")
             if jss("() => !!document.querySelector('#companyQuery')"):
                 pg.fill("#companyQuery", "삼성전자")
                 pg.press("#companyQuery", "Enter")          # 기업분석 검색은 Enter 로 실행된다
@@ -4119,7 +4155,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 out.append(("버튼: 기업분석 검색 입력 → 리포트", False))
 
             # 10) 모의투자 — A/B/C 팀 전환
-            click_sel("#tab-paper")
+            click_view("paper")
             teams = jss("() => [...document.querySelectorAll('[data-paperteam]')].map(b => b.getAttribute('data-paperteam'))")
             team_ok = []
             for tm in teams:
@@ -4157,7 +4193,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 # (11-a) 깊게 스크롤한 상태에서 탭 전환 → 본문 제목이 탭 바에 가려지지 않는다
                 p2.evaluate("window.scrollTo(0, 1500)")
                 p2.wait_for_timeout(150)
-                p2.click("#tab-reversal")
+                goto_view(p2, 'reversal')
                 p2.wait_for_timeout(600)
                 sw = p2.evaluate(BODY_JS)
                 out += [
@@ -4168,7 +4204,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 # (11-b) 뒤로 가기 — 예전에는 저장된 스크롤 위치가 되살아나 제목이 헤더 밑에 깔렸다
                 p2.evaluate("window.scrollTo(0, 600)")
                 p2.wait_for_timeout(150)
-                p2.click("#tab-indices")
+                goto_view(p2, 'indices')
                 p2.wait_for_timeout(400)
                 p2.go_back()
                 p2.wait_for_timeout(700)
@@ -4283,7 +4319,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 pg3.on("pageerror", lambda e: _e3.append(str(e)))
                 pg3.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
                 pg3.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
-                pg3.click("#tab-reversal")
+                goto_view(pg3, 'reversal')
                 pg3.wait_for_selector("#panel-reversal .tr-mk", timeout=30000)
                 pg3.wait_for_timeout(350)
                 mk = pg3.evaluate(MK_JS)
@@ -4480,8 +4516,9 @@ fetch = function(){ return {
             and "③ 프로그램" in res["html"]["#supplyBody"]),
         ("유동성 투자의견 요약", "liquidity-opinion" in res["html"]["#liquidityBody"]
             and "유동성 투자의견" in res["html"]["#liquidityBody"]),
-        ("유동성 핵심 체크 3줄", "① 글로벌" in res["html"]["#liquidityBody"]
-            and "③ 대응 포인트" in res["html"]["#liquidityBody"]),
+        ("유동성 핵심 체크 2줄(대응 포인트는 요약과 중복이라 제거)", "① 글로벌" in res["html"]["#liquidityBody"]
+            and "② 국내 자금" in res["html"]["#liquidityBody"]
+            and "③ 대응 포인트" not in res["html"]["#liquidityBody"]),
         ("차트 5초 결론 카드", "verdict-hero" in res["afterTabs"]["chart"]),
         ("차트 신호등 게이지", "tri-board" in res["afterTabs"]["chart"] and "tri-pointer" in res["afterTabs"]["chart"]),
         ("차트 사고팔 가격 카드", "plan-card" in res["afterTabs"]["chart"] and "plan-price" in res["afterTabs"]["chart"]),
@@ -4907,12 +4944,11 @@ fetch = function(){ return {
     _sw20 = _sw.get("20") or {}
     checks += [
         ("🔥 매집 세력 탭·해시", bool(rise.get("hasTarget")) and rise.get("tabHash") == "rising"),
-        ("🔥 매집 세력 탭 버튼·제목", 'data-tab="rising"' in INDEX_HTML
+        ("🔥 매집 세력 하위 탭·제목", 'data-group="discovery"' in INDEX_HTML
+            and 'data-tab="rising"' in INDEX_HTML
             and 'id="panel-rising"' in INDEX_HTML
-            and '<span class="t-ico" aria-hidden="true">🔥</span>' in INDEX_HTML   # 이모지는 모바일에서 숨긴다
-            and '>매집 포착</span>' in INDEX_HTML        # 탭이 10개라 탭 이름은 짧게
-            and 'aria-label="매집 세력 포착"' in INDEX_HTML
-            and "🔥 매집 세력 포착" in INDEX_HTML),      # 화면 제목은 전체 이름
+            and '🔥 매집 세력 포착</button>' in INDEX_HTML     # 하위 탭 이름은 전체 이름
+            and "🔥 매집 세력 포착" in INDEX_HTML),           # 화면 제목도 전체 이름
         ("매집 세력 기간 3종(5·10·20일)·직전 60영업일",
             set(vs_periods) == {"5", "10", "20"}
             and all(vs_period_ok[d]["rule"] for d in (5, 10, 20))
@@ -5063,9 +5099,9 @@ fetch = function(){ return {
         ("금리차 카드(10Y-2Y·한미차)", (bd.get("spreads") or 0) >= 2
             and bool(bd.get("spread102")) and bool(bd.get("krUs"))),
         ("미국 수익률 곡선 SVG(2·10·30년)", bool(bd.get("curve")) and bool(bd.get("curveTenors"))),
-        ("💡 수익률 곡선 해석 박스(곡선 모양·경기·주식 3줄)",
-         bool((bd.get("curveInsight") or {}).get("card")) and (bd.get("curveInsight") or {}).get("lines") == 3
-         and bool((bd.get("curveInsight") or {}).get("shape")) and bool((bd.get("curveInsight") or {}).get("economics"))
+        ("💡 수익률 곡선 해석 박스(곡선 모양·주식시장 2줄 · 교과서 설명 없음)",
+         bool((bd.get("curveInsight") or {}).get("card")) and (bd.get("curveInsight") or {}).get("lines") == 2
+         and bool((bd.get("curveInsight") or {}).get("shape")) and bool((bd.get("curveInsight") or {}).get("textbookGone"))
          and bool((bd.get("curveInsight") or {}).get("stocks")) and bool((bd.get("curveInsight") or {}).get("slope"))),
         ("곡선 해석에 10Y−2Y·30Y−10Y·3개월물 한계 표기", bool((bd.get("curveInsight") or {}).get("tenors3"))
          and not (bd.get("curveInsight") or {}).get("bad")),
@@ -5090,7 +5126,7 @@ fetch = function(){ return {
         ("상세 표 6열(기간·금리·물가·실질금리·유가·시총)", (mc.get("cols") or 0) == 6 and bool(mc.get("real"))),
         ("상세 표 36개월 기본", (mc.get("rows") or 0) >= 12),
         ("크로스헤어 툴팁 자리", bool(mc.get("tip"))),
-        ("물가는 일·주에서 직전 발표치 유지 안내", bool(mc.get("cpiNote"))),
+        ("물가는 월 1회·일·주는 직전값 안내", bool(mc.get("cpiNote"))),
         ("수집 출처(ECOS·FRED·CL=F) 표기", bool(mc.get("sources"))),
         ("시계열 월별 2002~2026 · 4계열 290개월 이상", ms.get("months", 0) >= 290
             and min(_mcounts) >= 280 and str(ms.get("first")) [:4] == "2002"),
@@ -5341,8 +5377,7 @@ fetch = function(){ return {
     checks += [
         ("수급 프로그램 수급의 질 판정", bool(pg.get("section")) and bool(pg.get("verdict"))),
         ("프로그램 카드 넓게 배치(prog-grid)", bool(pg.get("wide"))),
-        ("차익 vs 비차익 가이드(2항목·키워드 4)", bool(pg.get("guide")) and pg.get("guideItems") == 2
-            and pg.get("guideBoth") == 4),
+        ("차익/비차익 교과서 가이드 제거(설명 다이어트)", bool(pg.get("guideGone"))),
         ("오늘 데이터 = 실수요 유입 우위", bool(pg.get("today"))),
         ("비차익 순매도 = 패시브·바스켓 이탈", bool(pg.get("casePassive"))),
         ("차익 순매수 위주 = 되돌림 유의", bool(pg.get("caseBasis"))),

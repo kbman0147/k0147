@@ -438,6 +438,30 @@
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
   var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper', 'reversal', 'daytrading'];
 
+  /* 상단 메뉴 7개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds 등)을 그대로
+     받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다. */
+  var TAB_GROUPS = [
+    { key: 'indices', views: ['indices'] },
+    { key: 'trend', views: ['reversal', 'supply'] },
+    { key: 'macro', views: ['liquidity', 'bonds'] },
+    { key: 'discovery', views: ['screener', 'daytrading', 'rising'] },
+    { key: 'analysis', views: ['chart', 'company'] },
+    { key: 'portfolio', views: ['portfolio'] },
+    { key: 'paper', views: ['paper'] }
+  ];
+  function groupOfTab(tab) {
+    for (var i = 0; i < TAB_GROUPS.length; i++) {
+      var g = TAB_GROUPS[i];
+      if (g.key === tab || g.views.indexOf(tab) >= 0) return g;
+    }
+    return TAB_GROUPS[0];
+  }
+  /* 메뉴 묶음 이름이 들어오면 그 묶음의 첫 탭으로 — 화면은 언제나 탭 하나가 열린 상태다. */
+  function normalizeTab(tab) {
+    if (TAB_LIST.indexOf(tab) >= 0) return tab;
+    return groupOfTab(tab).views[0];
+  }
+
   function histObj() { return (typeof history !== 'undefined') ? history : null; }
 
   function histState() {
@@ -562,6 +586,12 @@
 
   function bindTabs() {
     $$('.tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        // 상단 메뉴는 data-group(묶음), 예전 구조의 버튼은 data-tab(탭) — 둘 다 받는다.
+        switchTab(btn.getAttribute('data-group') || btn.getAttribute('data-tab'));
+      });
+    });
+    $$('.subtab').forEach(function (btn) {
       btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
     });
   }
@@ -586,13 +616,18 @@
     });
   }
 
-  /* 탭 바가 좁아 가로로 넘칠 때(모바일) 활성 탭이 가운데 오도록 스크롤한다. */
+  /* 탭 바가 좁아 가로로 넘칠 때(모바일) 활성 메뉴가 가운데 오도록 스크롤한다. */
   function centerActiveTab(smooth) {
     var bar = $('.tabs');
     if (!bar || typeof bar.scrollWidth !== 'number') return;
     if (bar.scrollWidth <= bar.clientWidth + 2) return;
     var btn = null;
-    $$('.tab').forEach(function (b) { if (!btn && b.getAttribute('data-tab') === STATE.tab) btn = b; });
+    var gk = groupOfTab(STATE.tab).key;
+    $$('.tab').forEach(function (b) {
+      if (btn) return;
+      var key = b.getAttribute('data-group') || b.getAttribute('data-tab');
+      if (groupOfTab(key).key === gk) btn = b;
+    });
     if (!btn || typeof btn.offsetLeft !== 'number' || typeof btn.offsetWidth !== 'number') return;
     var left = btn.offsetLeft - (bar.clientWidth - btn.offsetWidth) / 2;
     if (!isFinite(left)) return;
@@ -603,12 +638,23 @@
 
   function switchTab(tab) {
     var prev = STATE.tab;
+    tab = normalizeTab(tab);
+    var g = groupOfTab(tab);
     STATE.tab = tab;
+    STATE.group = g.key;
     $$('.tab').forEach(function (b) {
+      var key = b.getAttribute('data-group') || b.getAttribute('data-tab');
+      var on = groupOfTab(key).key === g.key;
+      b.classList.toggle('is-active', on);
+      if (b.setAttribute) b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('.subtab').forEach(function (b) {
       var on = b.getAttribute('data-tab') === tab;
       b.classList.toggle('is-active', on);
       if (b.setAttribute) b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    // 하위 탭 줄은 그 묶음(2개 이상인 메뉴)이 열렸을 때만 보인다.
+    $$('.subnav').forEach(function (n) { n.hidden = n.getAttribute('data-group') !== g.key; });
     TAB_LIST.forEach(function (t) {
       var p = $('#panel-' + t);
       if (p) p.hidden = (t !== tab);
@@ -2175,16 +2221,16 @@
     var kind, text, dur, short;
     if (slope !== null && slope < -0.05) {
       kind = 'cool'; text = '경기둔화 신호 · 장기채 분할 매수'; short = '장기채 분할';
-      dur = '장단기 금리가 역전된 구간입니다. 경기가 둔화되면 금리가 내려 장기채 가격이 오르므로, 중·장기채를 나눠 담는 쪽이 유리합니다(단, 역전이 오래가면 경기 침체 신호로도 봅니다).';
+      dur = '중·장기채를 나눠 담는 쪽이 유리합니다';
     } else if ((us10 !== null && us10 >= 4.5) || (us30 !== null && us30 >= 5.2)) {
       kind = 'warn'; text = '장기금리 부담 · 단기채 우위'; short = '단기채 우위';
-      dur = '미국 10년 금리가 높은 수준입니다. 금리가 조금만 더 오르면 장기채 가격이 크게 흔들리므로 1~3년 단기채·CD·KOFR형으로 만기를 짧게 가져가는 편이 안전합니다.';
+      dur = '1~3년 단기채·CD·KOFR형으로 짧게 가져가는 편이 안전합니다';
     } else if (us10 !== null && us10 <= 3.6) {
       kind = 'good'; text = '금리 하락 여지 · 중·장기채 유리'; short = '중·장기채 우위';
-      dur = '금리가 낮은 구간이라 금리가 더 내려갈 때 장기채의 자본차익이 커집니다. 다만 이미 많이 올랐다면 분할로 담으세요.';
+      dur = '중·장기채를 분할로 담기 좋은 구간입니다';
     } else {
       kind = 'neutral'; text = '금리 중립 · 만기 짧게'; short = '만기 짧게';
-      dur = '금리가 중간 수준이라 방향 베팅보다 3~5년 중기채 중심의 만기 관리가 무난합니다.';
+      dur = '3~5년 중기채 중심이 무난합니다';
     }
     return { us2: us2, us10: us10, us30: us30, kr10: kr10, slope: slope,
              longSpread: longSpread, krUs: krUs, kind: kind, text: text, short: short, dur: dur };
@@ -2206,14 +2252,14 @@
       ' — ' + st.dur + '</span>';
     var line2 = '<b>환율·한미차</b><span>' + (st.krUs === null ? '한·미 10년 금리 비교 자료가 없습니다.' :
       '한미 10년 금리차 ' + (st.krUs > 0 ? '+' : '') + fmt(st.krUs, 2) + '%p — ' + (st.krUs < 0
-        ? '미국 금리가 더 높아 원화 자산에서 빠져나가기 쉬운 환경입니다. 미국채 ETF는 환노출(미국채)과 환해지(H) 상품을 구분하세요.'
-        : '한국 금리가 더 높아 원화 강세·외국인 자금 유입에 우호적인 환경입니다.')) + '</span>';
+        ? '미국 금리가 더 높아 원화 자산 이탈 압력'
+        : '한국 금리가 더 높아 원화 강세·외국인 유입에 우호적')) + '</span>';
     var line3 = '<b>주식시장</b><span>' + (bp10 === null ? '' :
       '10년 금리 전일 대비 ' + bpTxt(bp10) + ' — ' + (bp10 > 1
-        ? '금리 상승은 성장주(기술·바이오) 밸류에이션에 부담, 은행·보험·배당주에는 우호적입니다. 금리가 빠르게 오르면 지수도 흔들릴 수 있어 추격 매수는 조심하세요.'
+        ? '금리 상승은 성장주에 부담, 은행·보험·배당주에 우호적'
         : bp10 < -1
-          ? '금리 하락은 성장주·리츠에 우호적입니다. 다만 경기 둔화 때문이라면 지수 전체는 약할 수 있습니다.'
-          : '금리 변화가 작아 주식시장에 미치는 영향도 제한적입니다. 종목별 실적·수급을 더 중시하세요.')) + '</span>';
+          ? '금리 하락은 성장주·리츠에 우호적(경기 둔화라면 지수는 약할 수 있음)'
+          : '금리 변화가 작아 주식시장 영향도 제한적')) + '</span>';
 
     return '<div class="card bond-opinion ' + st.kind + '">' +
       '<div class="bo-head">' +
@@ -2283,24 +2329,12 @@
     pts.push('10년 ' + fmt(v10, 2) + '%');
     if (v30 !== null) pts.push('30년 ' + fmt(v30, 2) + '%');
     var line1 = pts.join(' → ') + ' — ' +
-      (hump ? '단기보다 중간(10년)이 낮고 장기(30년)가 다시 높은, 중간이 꺼진 모양입니다.'
-        : '오른쪽으로 갈수록 금리가 ' + (slope >= 0 ? '높아지는' : '낮아지는') + ' ' + shape + ' 곡선입니다.') +
-      ' 10Y−2Y ' + ciSigned(slope) + (longSp === null ? '' : ' · 30Y−10Y ' + ciSigned(longSp)) + '.';
+      (hump ? '중간(10년)이 꺼진 모양' : shape + ' 곡선') +
+      ' · 10Y−2Y ' + ciSigned(slope) + (longSp === null ? '' : ' · 30Y−10Y ' + ciSigned(longSp));
 
-    var line2;
-    if (slope < -0.05) {
-      line2 = '단기 금리가 더 높다는 건 시장이 곧 금리 인하(=경기 둔화)를 예상한다는 뜻입니다. 과거엔 역전 뒤 6~18개월에 둔화가 드러나는 경우가 많았습니다.';
-    } else if (slope <= 0.15) {
-      line2 = '곡선이 평평하다는 건 시장이 경기·금리 방향을 정하지 못했다는 뜻입니다. 연준의 다음 결정을 기다리는 모양입니다.';
-    } else if (longSp !== null && longSp >= 0.25) {
-      line2 = '만기가 길수록 금리가 높고, 특히 30년물에 기간 프리미엄(재정·물가 부담)이 붙었습니다. 성장 기대는 살아 있지만 장기금리가 더 오르면 주식 할인율이 올라갑니다.';
-    } else {
-      line2 = '만기가 길수록 금리가 높다는 건 성장·물가 기대가 살아 있다는 뜻입니다. 연준의 급한 인하 기대는 크지 않고, 경기 침체 신호(역전)도 아닌 구간입니다.';
-    }
-
-    var level = v10 >= 4.5 ? '밸류에이션에 부담스러운 높은 수준 — 성장주(기술·바이오)보다 은행·보험·배당주가 상대적으로 유리합니다.'
-      : (v10 <= 3.6 ? '낮은 수준이라 성장주·리츠에 우호적입니다. 다만 경기 둔화 때문에 내려온 금리라면 지수 전체는 약할 수 있습니다.'
-        : '중간 수준이라 금리만으로 주식 방향이 정해지지 않습니다. 종목별 실적·수급을 더 중시하세요.');
+    var level = v10 >= 4.5 ? '밸류에이션 부담 수준 — 은행·보험·배당주가 상대 우위'
+      : (v10 <= 3.6 ? '낮은 수준 — 성장주·리츠에 우호적'
+        : '중간 수준 — 주식 방향은 실적·수급이 결정');
     var bp = [];
     if (us2 && us2.bp !== null && us2.bp !== undefined) bp.push('2년 ' + bpTxt(us2.bp));
     if (us10 && us10.bp !== null && us10.bp !== undefined) bp.push('10년 ' + bpTxt(us10.bp));
@@ -2311,7 +2345,7 @@
 
     return ciHtml({
       title: '이 차트가 말하는 의미', tag: tag, tone: tone,
-      rows: [{ label: '곡선 모양', text: line1 }, { label: '경기·금리', text: line2 }, { label: '주식시장', text: line3 }],
+      rows: [{ label: '곡선 모양', text: line1 }, { label: '주식시장', text: line3 }],
       foot: (us10 && us10.asof ? '기준 ' + fmtDateTime(us10.asof) + ' · ' : '') +
         '미 국채 2·10·30년 CNBC(Tradeweb) 시장 호가 · 3개월물은 수집하지 않아 단기 기준을 2년으로 봅니다'
     });
@@ -2406,13 +2440,12 @@
     if (us30) pts.push({ label: '30년', v: us30.value });
     var st = bondStance();
     var curveState = st.slope === null ? '—'
-      : (st.slope > 0.05 ? '정상(우상향) — 경기 확장 기대가 유지되는 모습' :
-        (st.slope < -0.05 ? '역전(우하향) — 경기 둔화·금리 인하 기대' : '평탄화 — 방향을 기다리는 구간'));
+      : (st.slope > 0.05 ? '정상(우상향)' : (st.slope < -0.05 ? '역전(우하향)' : '평탄화'));
 
     var html = bondOpinionHtml();
 
     html += '<div class="panel-head"><h2>한·미 국채 금리</h2>' +
-      '<p class="hint">전일 대비 bp(0.01%p) 변동 · 카드를 누르면 30년 추이를 봅니다.</p></div>' +
+      '<p class="hint">전일 대비 bp(0.01%p)</p></div>' +
       '<div class="bond-rates">' + bondRateCard(us2) + bondRateCard(us10) + bondRateCard(us30) + bondRateCard(kr10) + '</div>';
 
     // 국고채금리·물가·유가·시총 장기 시계열 — 시계열이 도착하면 그 카드만 다시 그린다.
@@ -2423,7 +2456,7 @@
 
     var spreads = (b.spreads || []);
     if (spreads.length) {
-      html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드) — 만기·국가 사이의 온도차</div>' +
+      html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드)</div>' +
         '<div class="bond-spreads">' + spreads.map(function (sp) {
           var dir = sp.bp > 0 ? 'up' : (sp.bp < 0 ? 'down' : 'flat');
           return '<div class="bond-spread">' +
@@ -2439,8 +2472,6 @@
         curveState + '</span></div>' +
         '<div class="curve-wrap">' + yieldCurveSvg(pts) + '</div>' +
         yieldInsightHtml() +
-        '<p class="hint">곡선이 우상향이면 정상(장기물에 기간 프리미엄), 우하향이면 역전(경기 둔화 신호)입니다. ' +
-        '단기물(2년)은 정책금리 기대, 장기물(10·30년)은 성장·물가·재정 기대를 반영합니다.</p>' +
         '</div>';
     }
 
@@ -2473,7 +2504,6 @@
       '<div class="table-wrap"><table class="paper-table bond-etf-table">' +
       '<thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>NAV괴리</th><th>3개월</th><th>순자산</th><th></th></tr></thead>' +
       '<tbody>' + (rows || '<tr><td colspan="7">채권 ETF 목록이 없습니다.</td></tr>') + '</tbody></table></div>' +
-      '<p class="hint">TLT는 미국 20년 이상 장기채, ACE 미국30년국채액티브(H)는 환헤지형입니다. 듀레이션이 길수록 금리 변화에 민감합니다.</p>' +
       '</div>';
 
     html += foldNote('데이터 기준·한계', (b.note || '') +
@@ -2656,17 +2686,8 @@
     return out;
   }
 
-  /* 차익거래·비차익거래 뜻과 수급에서 읽는 법 — 접어 두는 참고 가이드. */
-  function supProgramGuideHtml() {
-    return '<div class="pg-guide">' +
-      '<div class="pg-item"><div class="pg-who">⚖️ 차익거래</div>' +
-        '<p>선물·현물 가격차(<b>베이시스</b>)를 노린 <b>기계적 매매</b>입니다. 시장이 좋아서 사는 게 아니며, ' +
-        '만기·베이시스가 바뀌면 <span class="down">언제든 반대 매물</span>로 나올 수 있는 단기 물량입니다.</p></div>' +
-      '<div class="pg-item"><div class="pg-who">💼 비차익거래</div>' +
-        '<p>선물과 무관하게 외국인·기관이 ETF·인덱스 등으로 <b>실제 주식을 사고파는 자금</b>입니다. ' +
-        '<b>진짜 시장 방향성</b>을 보여주는 핵심 지표로, 순매수가 강하면 대형주·지수를 받쳐 줍니다.</p></div>' +
-      '</div>';
-  }
+  /* 차익거래·비차익거래 뜻과 수급에서 읽는 법 — 접어 두는 참고 가이드. (화면 설명 다이어트로 제거)
+     2026-12-06: 교과서식 개념 설명은 걷어냈다. 판정 카드의 한 줄(line)이 그 역할을 한다. */
 
   function supActorCard(name, emoji, spotVal, futVal, spotDir, futDir, judge, unitNote) {
     return '<div class="sa-card ' + judge.kind + '">' +
@@ -2729,8 +2750,8 @@
       '</tbody></table>';
 
     return '<div class="sup-actors">' +
-      '<div class="sa-head">주체별 현물·선물 조합 <span class="hint">현물 = 코스피+코스닥 순매수(억원) · ' +
-        '선물 = 코스피200 순매수(계약) · 방향 폭 ±' + SUP_BAND.spot + '억/±' + SUP_BAND.fut + '계약 미만은 방향 없음</span></div>' +
+      '<div class="sa-head">주체별 현물·선물 조합 <span class="hint">현물 억원 · 선물 계약 · 방향 폭 ±' +
+        SUP_BAND.spot + '억/±' + SUP_BAND.fut + '계약 미만은 중립</span></div>' +
       '<div class="sa-grid">' +
       supActorCard('외국인', '🌐', spotF, futF, dF, fF, jF) +
       supActorCard('기관', '🏛️', spotI, futI, dI, fI, jI) +
@@ -2926,7 +2947,6 @@
           '<div class="hint" style="margin-top:8px">NAVER 금융 · 최신 확정 거래일</div>' +
         '</div>' +
       '</div>' +
-      foldNote('차익거래 vs 비차익거래 한눈에 보기', supProgramGuideHtml()) +
     '</div>';
 
     // 일별 이력
@@ -3086,7 +3106,6 @@
         (ratio.value >= 30 ? '(빚투 과열 주의)' : (ratio.value >= 25 ? '(조금 높은 편)' : '(양호)')) : '') +
       (m2 ? ' · M2 ' + fmt(m2.value, 1) + '조원 (' + pct(m2.change_pct, 2) + ', 전월)' : '') +
       '</span></li>' +
-      '<li><b>③ 대응 포인트</b><span>' + tip + '</span></li>' +
       '</ul>' +
       '</div>';
   }
@@ -4028,8 +4047,7 @@
       '<div class="mx-chart-wrap">' + mxSvg(shown, period) + '<div class="mx-tip" hidden></div></div>' +
       mxInsightHtml(shown, period) +
       '<div class="mx-legend" role="group" aria-label="지표 켜기/끄기">' + legend + '</div>' +
-      '<p class="hint mx-basis">왼쪽 축은 %(국고채 10년·물가), 오른쪽 두 축은 시가총액(조원)과 WTI 유가($/배럴)입니다. ' +
-      '범례를 누르면 그 선을 켜고 끕니다. 물가는 월 1회 발표 지표라 일·주 단위에서는 직전 발표치를 유지합니다.</p>' +
+      '<p class="hint mx-basis">왼쪽 %(국고10Y·물가) · 오른쪽 조원·$/배럴 · 범례 클릭으로 켜기 · 물가는 월 1회 발표(일·주는 직전값)</p>' +
       mxTableHtml(shown, period) +
       foldNote('시계열 기준·출처·한계', (M.note || '') +
         '<p class="mx-basis">' + (M.basis || '') + '</p>' +
@@ -4545,9 +4563,7 @@
     } else if (since !== null) {
       line1 = '10Y−2Y <b>' + ciSigned(s) + '</b> — 역전에서 풀려 플러스로 올라온 지 ' + since + unit + '째입니다(직전 역전 ' +
         usLabel(shown[lastNeg].d, period) + '). ' +
-        (since <= fresh ? '역전 해소 직후는 둔화가 실제로 드러나는 국면과 겹치는 경우가 많습니다.'
-          : '과거엔 역전이 풀린 뒤 6~18개월 안에 둔화가 드러난 경우가 많았습니다.') +
-        (chg === null ? '' : ' ' + usPrevWord(period) + ' 대비 ' + ciSigned(chg) + '.');
+        (chg === null ? '' : usPrevWord(period) + ' 대비 ' + ciSigned(chg) + '.');
     } else {
       line1 = '10Y−2Y <b>' + ciSigned(s) + '</b> — 표시 구간에서는 역전 없이 플러스가 이어졌습니다' +
         (chg === null ? '' : ' (' + usPrevWord(period) + ' 대비 ' + ciSigned(chg) + ' ' + (chg > 0 ? '확대' : '축소') + ')') + '. 표시 구간에 역전이 없어 해소 여부는 판단하지 않습니다.';
@@ -4589,14 +4605,11 @@
     if (pRet !== null) stocks.push('S&P 500 ' + ciSigned(pRet, 1, '%'));
     if (kRet !== null) stocks.push('코스피 ' + ciSigned(kRet, 1, '%'));
     var baseWord = (lastNeg >= 0 && s >= 0) ? '역전이 풀린 뒤' : '최근 ' + Math.max(1, n - 1 - baseI) + unit;
-    var line3 = (stocks.length ? baseWord + ' ' + stocks.join('·') + '. ' : '') +
-      (since !== null && s >= 0 && since <= fresh
-        ? '역전이 풀린 뒤에도 지수가 올랐다면 이익·수급이 금리 신호를 이긴 구간입니다. 다만 과거엔 신호보다 주가가 먼저 움직여, 둔화가 드러날 때 조정이 뒤따른 경우가 있었습니다.'
-        : (s < 0
-          ? '역전 중에도 주가가 오르는 경우가 많았습니다. 신호 자체보다 금리차가 0을 향해 올라오는지가 실제 둔화 시점의 단서입니다.'
-          : (chg !== null && chg < 0
-            ? '금리차가 좁혀지는 구간은 경기 기대가 약해지거나 단기 금리가 오르는 국면입니다. 주가는 그 신호보다 먼저 움직였습니다.'
-            : '금리차가 확대되는 구간은 경기 기대가 살아 있다는 뜻이지만, 장기 금리가 너무 빨리 오르면 주식 할인율이 올라 부담이 됩니다.')));
+    var line3 = (stocks.length ? baseWord + ' ' + stocks.join('·') + '.' : '') +
+      (since !== null && s >= 0 && since <= fresh ? ' 신호보다 주가가 먼저 움직인 구간입니다.'
+        : (s < 0 ? ' 금리차가 0을 향해 올라오는지가 둔화 시점의 단서입니다.'
+          : (chg !== null && chg < 0 ? ' 금리차 축소는 경기 기대 약화이거나 단기 금리 상승입니다.'
+            : ' 금리차 확대는 경기 기대가 살아 있다는 뜻입니다.')));
 
     var live = usLiveSpread();
     return ciHtml({
@@ -4655,12 +4668,7 @@
       '<div class="us-chart-wrap">' + usSvg(shown, period) + '<div class="us-tip" hidden></div></div>' +
       usInsightHtml(shown, period) +
       '<div class="us-legend" role="group" aria-label="계열 켜기/끄기">' + legend + '</div>' +
-      '<p class="hint us-basis">왼쪽 축은 미국 국채 10년−2년 금리차(%p, 점선 0.00 = 역전 경계), 오른쪽 축은 지수입니다. ' +
-      '붉은 띠가 역전 구간이고, 지수는 ' + (mode === 'base' ? '구간 시작=100 으로 맞춘 상대 흐름' : '실제 지수 값') +
-      '입니다. 범례를 누르면 그 선을 켜고 끕니다. 상태는 역전(&lt;0) · 축소(0~0.5%p) · 정상(0.5%p 이상)으로 나눕니다.</p>' +
-      '<p class="hint us-read">💡 금리차가 0 아래로 내려간 뒤 6~18개월쯤 지나 경기 둔화·금리 인하가 오는 경우가 많고, ' +
-      '역전이 풀려 0 위로 올라오는 시점은 둔화가 실제로 드러나는 국면과 겹치는 편입니다. ' +
-      '주가는 그 신호보다 먼저 움직이므로, 붉은 띠 안에서 지수가 어떻게 움직였는지 함께 보세요.</p>' +
+      '<p class="hint us-basis">왼쪽 미 10Y−2Y(%p, 0.00 = 역전 경계) · 오른쪽 지수 · 붉은 띠 = 역전 구간 · 범례 클릭으로 켜기</p>' +
       usTableHtml(shown, period) +
       foldNote('시계열 기준·출처·한계', (M.note || '') +
         '<p class="us-basis">' + (M.basis || '') + '</p>' +
@@ -6910,7 +6918,7 @@
         '<p>' + c.desc + '</p>' +
         (on ? '<span class="now">지금</span>' : '') + '</div>';
     }).join('') + '</div>' +
-      '<p class="tr-phase-note">배지 = 그 단계에 들어온 첫날 · 1차 선행은 초입, 2차 확인은 추세 확정 · 참고용 지표이며 투자 판단·책임은 본인에게 있습니다</p>';
+      '<p class="tr-phase-note">배지 = 그 단계 첫날 · 1차=초입, 2차=확정</p>';
   }
 
   function bindTrHistory(box, H) {
@@ -7098,8 +7106,7 @@
       }).join('') + '</tbody></table></div>' : '';
 
     var notice = cnt < 3
-      ? '<p class="tr-it-notice">⏳ 평일 장중 30분 갱신 때마다 시간대별 수급 꺾임이 여기에 자동 누적됩니다' +
-        ' (지금은 ' + cnt + '개 시각 기록). 09:00 → 10:00 → … → 16:00 순서로 점이 쌓입니다.</p>'
+      ? '<p class="tr-it-notice">⏳ 장중 30분 갱신마다 한 칸씩 쌓입니다 (지금 ' + cnt + '개 시각)</p>'
       : '';
 
     return '<article class="card tr-card tr-it-card">' +
@@ -7109,8 +7116,7 @@
       '<p class="tr-it-sum">' + deltaTxt + '<em>· ' + (T.cadence || '') + ' · 08:30~16:00</em></p>' +
       (cnt >= 2 ? '<div class="tr-it-wrap">' + trIntradaySvg(pts) + '</div>' : '') +
       tilesHtml + tableHtml + notice +
-      '<p class="tr-foot">' + (T.note || '') + ' 점수는 맨 위 종합 경보와 같은 기준(①~⑤ 가중 합산)이고, ' +
-        '수급 숫자는 그 시점의 최신 확정 거래일(외국인 현물·프로그램 비차익) 값입니다.</p>' +
+      '<p class="tr-foot">' + (T.note || '') + '</p>' +
       '</article>';
   }
 
@@ -7544,7 +7550,7 @@
              : '<div class="tr-empty">' + (N.summary || '뉴스 데이터가 없습니다.') + '</div>') +
       '<p class="tr-foot"><b>0점 = 악재 우위 · 100점 = 호재 우위</b> · ' + (N.source || '') +
         (N.asof ? ' · ' + String(N.asof).replace(/-/g, '.') : '') +
-        ' · 제목의 호재·악재 키워드만 세므로 문맥·반어법 오차가 있을 수 있습니다</p>' +
+        ' · 제목 키워드만 셈(문맥 오차 있음)</p>' +
       '</article>';
 
     // ⑤ 가이드 — 길게 풀어 쓴 설명은 'ⓘ 신호 읽는 법'으로 접어 둔다.
@@ -7693,7 +7699,7 @@
           (blk.types || []).forEach(function (t) { if (t.key === k) lbl = t.label; });
           return '<p><b>' + escHtml(lbl || k) + '</b> — ' + escHtml((blk.type_note || {})[k] || '') + '</p>';
         }).join('') : '') +
-        '<p>목표 = 현재가(눌림목은 VWAP) +3~5%, 손절 = -2% 또는 VWAP 이탈. 단타는 확률 게임이라 이 목록은 관찰 후보일 뿐입니다.</p>') +
+        '<p>목표 = 현재가(눌림목은 VWAP) +3~5%, 손절 = -2% 또는 VWAP 이탈.</p>') +
     '</article>';
   }
 
@@ -7713,8 +7719,7 @@
       return '<li><b>' + escHtml(s.time) + '</b> — ' + escHtml(s.care) + '</li>';
     }).join('');
     return '<article class="card dt-card">' +
-      '<div class="dt-card-head"><h3>③ 장 시간대별 단타 전략</h3>' +
-        '<small>시간대를 지키는 것만으로 손실의 절반을 줄입니다</small></div>' +
+      '<div class="dt-card-head"><h3>③ 장 시간대별 단타 전략</h3></div>' +
       '<div class="dt-sessions">' + sessions + '</div>' +
       (rules || careLines ? foldNote('5대 철칙·시간대 주의',
         (rules ? '<ol class="dt-rules">' + rules + '</ol>' : '') +
@@ -8210,8 +8215,7 @@
           : '지금 사면 버는 폭보다 잃는 폭이 더 커요 — 조금 더 좋은 자리를 기다리는 편이 안전해요.');
 
     return '<div class="card plan-card">' +
-      '<div class="block-title">② 언제 사고, 언제 팔까? <span class="hint" style="font-weight:400">' +
-      '가격 자리만 보면 됩니다</span></div>' +
+      '<div class="block-title">② 언제 사고, 언제 팔까?</div>' +
       '<div class="plan-grid">' +
       '<div class="plan-col buy"><div class="plan-h">' + triPill('buy', null, 'sm') + ' 나눠서 사는 자리</div>' +
       row(entry1, '1차', entryWhy1, 'buy') + row(entry2, '2차', entryWhy2, 'buy') + '</div>' +
@@ -8282,7 +8286,7 @@
         ') — 종목 발굴·보유종목 진단 기본 기준</span>';
     return '<div class="card" style="margin-bottom:12px">' +
       '<div class="block-title">④ 차트 분석 13대 기법 · 가중치 점수 <span class="hint" style="font-weight:400">' +
-      '기법별 0~100점에 가중치(합 100%)를 곱해 100점 만점으로 합산합니다. 카드를 누르면 그 지표를 차트에 켜고 끕니다.</span></div>' +
+      '가중치 합 100% · 카드를 누르면 지표 켜기</span></div>' +
       '<div class="c10-sum">' +
       '<div class="c10-sum-num ' + c10.kind + '">' + fmt(c10.score, 1) + '<i>점</i></div>' +
       '<div class="c10-sum-txt"><b>' + c10.verdict + '</b>' +
@@ -8678,8 +8682,7 @@
       verdictHeroHtml(o, cur.currency, isIndex, c10) +
       planHtml(o, cur.currency, isIndex) +
       (isIndex ? '' : newsEventsHtml(o)) +
-      '<div class="sec-title">③ 차트로 모양 확인하기 ' +
-        '<span class="hint">캔들 위에 마우스를 올리면 그날 시가·고가·저가·종가가 나옵니다</span></div>' +
+      '<div class="sec-title">③ 차트로 모양 확인하기</div>' +
       techToggleHtml() +
       '<div class="chart-grid">' +
         '<div class="chart-stack">' +
@@ -10022,7 +10025,7 @@
     if (!rows.length) {
       return '<div class="pf-empty card">' +
         '<div class="block-title">아직 보유종목이 없습니다</div>' +
-        '<p class="hint">종목·평균 매수가·수량을 넣으면 평가금액·수익률·비중과 보유자 관점의 매수/매도 타이밍을 계산합니다.</p>' +
+        '<p class="hint">종목·평균 매수가·수량을 넣으면 평가금액·수익률·비중과 매수/매도 타이밍을 계산합니다.</p>' +
         '<button class="btn-primary" data-pfsample="1">예시 포트폴리오 체험하기</button>' +
         '<span class="hint" style="margin-left:8px">예시는 실제 보유가 아니며 [예시]로 표시됩니다.</span></div>';
     }
@@ -10544,12 +10547,11 @@
             (it.weight ? '<span class="alert-w">비중 ' + fmt(it.weight, 1) + '%</span>' : '') +
             '<button class="chip" data-pfchart="' + it.code + '">차트</button></li>';
         }).join('') + '</ul>'
-      : '<div class="hint">목표가 도달·손절선 임박·차트 신호 전환·1차 매수 자리(±3%)에 해당하는 종목이 없습니다. ' +
-        '보유종목을 넣으면 매일 이 배너에서 먼저 알려 드립니다.</div>';
+      : '<div class="hint">오늘 알릴 종목이 없습니다 (목표가·손절선·차트 신호·1차 매수 자리 ±3%).</div>';
 
     return '<div class="card alert-banner">' +
       '<div class="alert-head"><div class="block-title" style="margin:0">🔔 오늘의 타이밍 알림 ' +
-        '<span class="hint" style="font-weight:400">보유종목 + ★관심종목 · 수집 시세 기준</span></div>' +
+        '<span class="hint" style="font-weight:400">보유 + ★관심 · 수집 시세</span></div>' +
         '<button class="chip" id="pfCopyBtn" data-pfcopy="1">내 보유·관심종목 목록 복사</button></div>' +
       '<div class="alert-chips">' + countHtml + '</div>' +
       listHtml +
@@ -10974,16 +10976,14 @@
 
     return '<div class="card" style="margin:12px 0">' +
       '<div class="block-title">⚖️ 팀별 차트 가중치 & 성과 비교표 ' +
-      '<span class="hint" style="font-weight:400">같은 13대 기법을 팀마다 다른 비중으로 적용합니다(합계 100%). 숫자는 그 팀의 가중치 %입니다.</span></div>' +
+      '<span class="hint" style="font-weight:400">13대 기법 · 가중치 %</span></div>' +
       '<div class="table-wrap"><table class="paper-table wperf"><thead><tr>' +
       '<th>팀 · 전략</th><th>수익률</th><th>승률</th><th>손익비</th><th>MDD</th><th>적용 가중치 TOP3</th>' +
       '</tr></thead><tbody>' + perf + '</tbody></table></div>' +
-      '<div class="paper-sec-h">13대 기법 가중치 분포 <span class="hint">굵은 칸일수록 그 기법에 무게를 둔 팀입니다</span></div>' +
+      '<div class="paper-sec-h">13대 기법 가중치 분포</div>' +
       '<div class="table-wrap"><table class="paper-table wmatrix no-mcards"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
       foldNote('가중치 비교 기준',
-        '각 팀은 13대 차트 기법 점수(0~100)를 자기 가중치로 가중평균한 팀 점수로 종목을 고릅니다. ' +
-        '표준 열은 차트·시그널 탭과 종목 발굴의 표준 가중치이고, A·B팀이 이 표준을 씁니다. ' +
-        '승률·손익비는 청산이 끝난 매매 기준이라 거래가 없으면 —로 표시합니다.') +
+        '팀 점수 = 13대 기법 점수(0~100)의 가중평균입니다. 표준 열은 차트·시그널·종목 발굴의 표준 가중치이고 A·B팀이 씁니다. 승률·손익비는 청산이 끝난 매매 기준입니다.') +
       '</div>';
   }
 
@@ -11016,8 +11016,8 @@
     var topCorr = items.slice(0, 3).filter(function (it) { return (it.corr_10d || 0) > 0; })
       .map(function (it) { return it.name + ' ' + (it.corr_10d >= 0 ? '+' : '') + fmt(it.corr_10d, 3); }).join(' · ');
     return '<div class="card" style="margin:12px 0">' +
-      '<div class="block-title">🔬 13대 차트 기법별 실제 수익 연관성 & 최적 가중치 분석 ' +
-      '<span class="hint" style="font-weight:400">기법 점수와 그 시점 이후 10영업일 수익률의 관계를 유니버스 전체에서 측정했습니다.</span></div>' +
+      '<div class="block-title">🔬 13대 차트 기법별 수익 연관성 · 추천 가중치 ' +
+      '<span class="hint" style="font-weight:400">기법 점수 ↔ 이후 10영업일 수익률 상관</span></div>' +
       '<div class="fa-kpis">' +
       '<div><span>분석 표본</span><b>' + fmt(fa.samples || 0, 0) + '구간</b><em>종목 ' + fmt(fa.stocks || 0, 0) + '개 · 5봉 간격</em></div>' +
       '<div><span>예측 구간</span><b>' + (fa.horizon_days || 10) + '영업일</b><em>점수 시점 → 이후 수익률</em></div>' +
@@ -11030,9 +11030,9 @@
         return t.name + ' <b>' + (rec[t.key] || 0) + '%</b>';
       }).join(' · ') + '</span>' +
       '<em>합계 ' + fmt(Object.keys(rec).reduce(function (a, k) { return a + (rec[k] || 0); }, 0), 0) + '% · 종목 발굴·보유종목 진단에 기본 적용</em></div>' +
-      '<p class="hint fa-sum">' + (fa.method || '') + ' ' + (fa.blend ? '표본 잡음으로 한 기법에 몰리지 않게 ' + (fa.blend.note || '') + '. ' : '') +
-      '모의투자 우승 가중치가 확정되기 전까지 이 추천 가중치가 종목 발굴·보유종목의 기본 기준으로 쓰이고, 데이터 갱신마다 최신 상관성에 따라 함께 고도화됩니다.</p>' +
-      foldNote('분석 방법·한계', (fa.note || '') + ' 상관계수는 표본이 클수록 작은 값도 유의해지므로, 0.05 전후의 차이는 큰 의미를 두지 않는 편이 좋습니다.' +
+      '<p class="hint fa-sum">' + (fa.method || '') + ' ' + (fa.blend ? '실증 60% + 표준 40% 혼합, 상한 22%' : '') +
+      ' · 추천 가중치는 종목 발굴·보유종목 진단의 기본 기준입니다.</p>' +
+      foldNote('분석 방법·한계', (fa.note || '') +
         ' 상위30% 평균수익·승률은 기법 점수 상위 30% 표본의 값입니다.') +
       '</div>';
   }
@@ -11084,7 +11084,7 @@
       '<div class="paper-banner">' +
         '<div class="pb-left"><b>🤖 원금 1억 원 · ' + teamLabel + ' 자동 모의투자 리그</b>' +
         '<span>' + (period.label || '') + ' · ' + (period.note || '') + '</span>' +
-        '<span class="hint">' + teamKeys.length + '팀이 13대 차트 기법 가중치를 달리 적용해 성과를 겨룹니다 · 마지막 갱신 ' + fmtDateTime(pt.updated_at) + ' · 달러/원 ' + fmt((pt.fx || {}).usdkrw, 2) +
+        '<span class="hint">마지막 갱신 ' + fmtDateTime(pt.updated_at) + ' · 달러/원 ' + fmt((pt.fx || {}).usdkrw, 2) +
         '원 · ' + (pt.note || '') + '</span></div>' +
         '<div class="pb-right"><span>벤치마크 ' + (bench.name || '코스피') + '</span>' +
         '<b class="' + cls(bench.return_pct) + '">' + pct(bench.return_pct, 2) + '</b>' +
@@ -11095,12 +11095,11 @@
         '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
         (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +
         '<span>' + ((pt.macro || {}).regime === 'defense'
-          ? '방어(Risk-Off) 국면 — A·B·D·E 팀의 신규 진입 기준 점수를 +' +
-            fmt((pt.macro || {}).entry_adj || 3, 0) + '점 올렸습니다(C팀은 현금 20% 조건으로 그대로).'
-          : '신규 진입 기준 점수는 그대로입니다. 방어(Risk-Off)로 내려가면 A·B·D·E 팀 기준이 +3점 올라갑니다.') +
+          ? '방어 국면 — A·B·D·E 진입 기준 +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(C팀 현금 20% 유지)'
+          : '진입 기준 그대로 (방어 국면이면 A·B·D·E +3점)') +
         (macroBlock().summary ? ' ' + macroBlock().summary : '') + '</span></div>' : '') +
       '<div class="card">' +
-        '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">총 평가자산·수익률·코스피 대비 초과수익 순으로 봅니다</span></div>' +
+        '<div class="block-title">🏆 실시간 리더보드</div>' +
         '<div class="table-wrap"><table class="paper-table leader"><thead><tr>' +
           '<th>순위</th><th>팀 · 전략</th><th>총 평가자산</th><th>수익률</th><th>실현/평가 손익</th>' +
           '<th>승률</th><th>손익비</th><th>MDD</th><th>코스피 대비</th><th>거래</th>' +
@@ -11111,15 +11110,8 @@
       paperTeamHtml(sel, teams[sel], pt) +
       paperFactorHtml(pt) +
       foldNote('모의투자 계산 기준',
-        '실제 주문이 아닌 가상 매매입니다. 각 팀은 원금 1억 원으로 시작해 평일 08:30·16:00 데이터 수집 때 ' +
-        '그 시장의 새 확정 종가로만 체결하고(장중 미확정 봉은 건너뛰고, 마감 전에 수집해 놓친 봉은 다음 수집에서 따라잡음), 같은 종가로 두 번 체결하지 않습니다. ' +
-        'A팀은 표준 가중치 13대 차트 점수 상위·거래량이 붙은 종목(레버리지 ETF 포함)을 익절 +10%·손절 -5%로, ' +
-        'B팀은 표준 가중치 점수 60 이상이면서 종합 우선순위가 높은 우량주를 익절 +15%·손절 -7%로, ' +
-        'C팀은 과열 억제 가중치로 대표 ETF와 저PER·고배당주를 현금 20% 이상 두고 익절 +12%·손절 -6%로 운용합니다. ' +
-        'D팀은 수급(OBV·VWAP·MFI)과 추세 힘(슈퍼트렌드·ADX)에 무게를 둔 가중치로, E팀은 과매도·반등 탄력(RSI·MFI·스토캐스틱·볼린저)에 무게를 둔 가중치로 ' +
-        '각각 팀 점수 62점·60점 이상인 종목을 익절 +12%·손절 -6%로 운용합니다. ' +
-        '첫날은 각 팀 기준에 맞는 상위 후보로 3~5종목을 나눠 담고, 이후에는 기준을 충족할 때만 채웁니다. ' +
-        '미국 종목은 수집한 원/달러 환율로 원화 환산하고, 수수료·세금·슬리피지는 반영하지 않습니다.');
+        '실제 주문이 아닌 가상 매매입니다. 평일 08:30·16:00 수집 때 그 시장의 새 확정 종가로만 체결하고(같은 종가로 두 번 체결하지 않음), ' +
+        '미국 종목은 수집한 달러/원으로 원화 환산합니다. 수수료·세금·슬리피지는 반영하지 않습니다.');
     $$('#paperBody [data-paperteam]').forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.paperTeam = b.getAttribute('data-paperteam');
@@ -11148,7 +11140,6 @@
     rows.forEach(function (r) { r.weight = (total && r.m.valueKrw) ? r.m.valueKrw / total * 100 : null; });
 
     box.innerHTML =
-      '<div class="panel-note hint">보유 평가 → 비중·리스크 건강검진 → 종목별 타이밍까지 한 화면에서 봅니다.</div>' +
       rtNote() +
       pfAlertsHtml(rows) +
       pfTransferHtml() +
@@ -12150,7 +12141,7 @@
           '<a href="https://finance.yahoo.com/quote/' + encodeURIComponent(miss.toUpperCase()) + '" target="_blank" rel="noopener">' +
           'Yahoo Finance에서 ' + miss.toUpperCase() + ' 보기</a>' : '') + '</div>';
     } else {
-      html += '<div class="note">상세 리포트 ' + list.length + '개사 · 전 상장사 ' + krxCount + '종목 검색. 종목명·코드 또는 위 칩을 누르세요.</div>';
+      html += '<div class="note">상세 리포트 ' + list.length + '개사 · 전 상장사 ' + krxCount + '종목 검색.</div>';
     }
 
     box.innerHTML = html;

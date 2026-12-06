@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Stock Insight · 개인투자용 시장 분석</title>
-<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·10대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·추세전환감지·오늘의 종목(거래대금·VWAP·변동성으로 고른 12종목)·성향별 포트폴리오 전략·A·B·C 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
+<meta name="description" content="지수·환율·수급·유동성·종목 발굴·매집 세력 포착(거래량 3배 폭증 대비 주가 눌림)·13대 차트 기법 가중치 점수·1년 신호 백테스트·증시 캘린더·보유종목 비중/리스크 진단·추세전환감지·오늘의 종목·A~E 자동 모의투자·기업분석(국내 DART·미국 SEC 공시와 월가 목표주가)을 한 화면에서 보는 개인투자용 시장 분석 대시보드" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" />
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261205-7" />
+<link rel="stylesheet" href="styles.css?v=20261206-1" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -50,25 +50,21 @@
   <span id="asofPill" class="pill">기준일 —</span>
 </header>
 
+<!-- 상단 메뉴 7개. 묶인 메뉴는 본문 맨 위의 하위 탭(.subnav)으로 나눈다. -->
 <nav class="tabs" role="tablist" aria-label="분석 메뉴">
-  <button class="tab is-active" id="tab-indices" role="tab" data-tab="indices" aria-controls="panel-indices" aria-selected="true"><span class="t-full">지수·시황</span><span class="t-short">지수·시황</span></button>
-  <button class="tab" id="tab-supply" role="tab" data-tab="supply" aria-controls="panel-supply" aria-selected="false"><span class="t-full">수급</span><span class="t-short">수급</span></button>
-  <button class="tab" id="tab-liquidity" role="tab" data-tab="liquidity" aria-controls="panel-liquidity" aria-selected="false"><span class="t-full">유동성</span><span class="t-short">유동성</span></button>
-  <button class="tab" id="tab-bonds" role="tab" data-tab="bonds" aria-controls="panel-bonds" aria-selected="false"><span class="t-ico" aria-hidden="true">🏦</span><span class="t-full">채권</span><span class="t-short">채권</span></button>
-  <button class="tab" id="tab-screener" role="tab" data-tab="screener" aria-controls="panel-screener" aria-selected="false"><span class="t-full">종목 발굴</span><span class="t-short">종목발굴</span></button>
-  <button class="tab" id="tab-rising" role="tab" data-tab="rising" aria-controls="panel-rising" aria-selected="false" aria-label="매집 세력 포착"><span class="t-ico" aria-hidden="true">🔥</span><span class="t-full">매집 포착</span><span class="t-short">매집포착</span></button>
-  <button class="tab" id="tab-chart" role="tab" data-tab="chart" aria-controls="panel-chart" aria-selected="false"><span class="t-full">차트·시그널</span><span class="t-short">차트분석</span></button>
-  <button class="tab" id="tab-portfolio" role="tab" data-tab="portfolio" aria-controls="panel-portfolio" aria-selected="false" aria-label="보유종목·실적"><span class="t-full">보유종목·실적</span><span class="t-short">보유종목</span></button>
-  <button class="tab" id="tab-company" role="tab" data-tab="company" aria-controls="panel-company" aria-selected="false"><span class="t-full">기업분석</span><span class="t-short">기업분석</span></button>
-  <button class="tab" id="tab-paper" role="tab" data-tab="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🤖</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
-  <button class="tab" id="tab-reversal" role="tab" data-tab="reversal" aria-controls="panel-reversal" aria-selected="false" aria-label="추세전환감지"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-full">추세전환감지</span><span class="t-short">추세전환감지</span></button>
-  <button class="tab" id="tab-daytrading" role="tab" data-tab="daytrading" aria-controls="panel-daytrading" aria-selected="false" aria-label="오늘의 종목"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">오늘의 종목</span><span class="t-short">오늘의 종목</span></button>
+  <button class="tab is-active" id="tab-indices" role="tab" data-group="indices" aria-controls="panel-indices" aria-selected="true"><span class="t-full">지수·시황</span><span class="t-short">지수</span></button>
+  <button class="tab" id="tab-trend" role="tab" data-group="trend" aria-controls="panel-reversal" aria-selected="false"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-full">추세·수급</span><span class="t-short">추세·수급</span></button>
+  <button class="tab" id="tab-macro" role="tab" data-group="macro" aria-controls="panel-liquidity" aria-selected="false"><span class="t-ico" aria-hidden="true">💧</span><span class="t-full">유동성·채권</span><span class="t-short">유동성</span></button>
+  <button class="tab" id="tab-discovery" role="tab" data-group="discovery" aria-controls="panel-screener" aria-selected="false"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">종목 발굴</span><span class="t-short">종목발굴</span></button>
+  <button class="tab" id="tab-analysis" role="tab" data-group="analysis" aria-controls="panel-chart" aria-selected="false"><span class="t-ico" aria-hidden="true">📊</span><span class="t-full">종목·차트분석</span><span class="t-short">차트분석</span></button>
+  <button class="tab" id="tab-portfolio" role="tab" data-group="portfolio" aria-controls="panel-portfolio" aria-selected="false"><span class="t-ico" aria-hidden="true">💼</span><span class="t-full">보유종목·실적</span><span class="t-short">보유종목</span></button>
+  <button class="tab" id="tab-paper" role="tab" data-group="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🏆</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
 </nav>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <main id="main">
-  <!-- 지수 -->
+  <!-- ① 지수·시황 -->
   <section class="panel" id="panel-indices" role="tabpanel" aria-labelledby="tab-indices">
     <div class="ov-top">
       <div id="marketStrip" class="market-strip"></div>
@@ -77,7 +73,6 @@
     <div id="macroRegime" class="macro-host"></div>
     <div class="panel-head">
       <h2>주요 지수</h2>
-      <p class="hint">카드를 누르면 차트·시그널 탭에서 자세히 봅니다.</p>
     </div>
     <div id="indexOpinion"></div>
     <div id="indexRegions" class="chips"></div>
@@ -87,8 +82,20 @@
     <div id="sectorThemes"></div>
   </section>
 
-  <!-- 수급 -->
-  <section class="panel" id="panel-supply" role="tabpanel" aria-labelledby="tab-supply" hidden>
+  <!-- ② ⚡ 추세·수급 (추세전환감지 + 수급) -->
+  <div class="subnav" data-group="trend" role="tablist" aria-label="추세·수급 하위 메뉴" hidden>
+    <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true">⚡ 추세전환감지</button>
+    <button class="subtab" data-tab="supply" role="tab" aria-selected="false">📊 수급·프로그램</button>
+  </div>
+  <section class="panel" id="panel-reversal" role="tabpanel" aria-labelledby="tab-trend" hidden>
+    <div class="panel-head">
+      <h2>⚡ 추세전환감지</h2>
+    </div>
+    <div id="trAlert"></div>
+    <div id="trLive" class="rt-live" hidden></div>
+    <div id="reversalBody"></div>
+  </section>
+  <section class="panel" id="panel-supply" role="tabpanel" aria-labelledby="tab-trend" hidden>
     <div class="panel-head">
       <h2>현물·선물 수급</h2>
       <p class="hint" id="supplyAsOf">기준일 —</p>
@@ -96,98 +103,85 @@
     <div id="supplyBody"></div>
   </section>
 
-  <!-- 유동성 -->
-  <section class="panel" id="panel-liquidity" role="tabpanel" aria-labelledby="tab-liquidity" hidden>
+  <!-- ③ 💧 유동성·채권 -->
+  <div class="subnav" data-group="macro" role="tablist" aria-label="유동성·채권 하위 메뉴" hidden>
+    <button class="subtab is-active" data-tab="liquidity" role="tab" aria-selected="true">💧 유동성·예탁금</button>
+    <button class="subtab" data-tab="bonds" role="tab" aria-selected="false">🏦 국채·금리차</button>
+  </div>
+  <section class="panel" id="panel-liquidity" role="tabpanel" aria-labelledby="tab-macro" hidden>
     <div class="panel-head">
       <h2>글로벌 유동성 대시보드</h2>
-      <p class="hint">금리·달러·변동성으로 보는 위험 선호와 국내 증시 자금입니다.</p>
     </div>
     <div id="liquidityBody"></div>
   </section>
-
-  <!-- 채권·금리 -->
-  <section class="panel" id="panel-bonds" role="tabpanel" aria-labelledby="tab-bonds" hidden>
+  <section class="panel" id="panel-bonds" role="tabpanel" aria-labelledby="tab-macro" hidden>
     <div class="panel-head">
       <h2>채권·금리 대시보드</h2>
-      <p class="hint">한·미 국채 금리와 수익률 곡선, 채권 ETF로 듀레이션과 금리 방향을 봅니다.</p>
     </div>
     <div id="bondsBody"></div>
   </section>
 
-  <!-- 스크리너 -->
-  <section class="panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-screener" hidden>
+  <!-- ④ 🎯 종목 발굴 (스크리너 + 오늘의 종목 + 매집 포착) -->
+  <div class="subnav" data-group="discovery" role="tablist" aria-label="종목 발굴 하위 메뉴" hidden>
+    <button class="subtab is-active" data-tab="screener" role="tab" aria-selected="true">🔍 종목 스크리너</button>
+    <button class="subtab" data-tab="daytrading" role="tab" aria-selected="false">🎯 오늘의 종목</button>
+    <button class="subtab" data-tab="rising" role="tab" aria-selected="false">🔥 매집 세력 포착</button>
+  </div>
+  <section class="panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-discovery" hidden>
     <div class="panel-head">
       <h2>종목 발굴 스크리너</h2>
-      <p class="hint">한국·미국·ETF를 ⚡1일단타 · 📈중기 · 🏦장기 보유 기준으로 나눠 봅니다.</p>
     </div>
     <div id="screenBody"></div>
   </section>
-
-  <!-- 매집 세력 포착 -->
-  <section class="panel" id="panel-rising" role="tabpanel" aria-labelledby="tab-rising" hidden>
-    <div class="panel-head">
-      <h2>🔥 매집 세력 포착</h2>
-      <p class="hint">5·10·20일 평균 거래량이 직전 60영업일의 3배↑인데 주가는 +3% 이하 — 매집 의심 종목.</p>
-    </div>
-    <div id="risingBody"></div>
-  </section>
-
-  <!-- 차트 -->
-  <section class="panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-chart" hidden>
-    <div class="panel-head">
-      <h2>차트 분석 &amp; 타이밍 시그널</h2>
-      <p class="hint">매수·중립·매도 판정 → 사고팔 가격 → 차트 → 근거 순서입니다.</p>
-    </div>
-    <div id="chartBody"></div>
-  </section>
-
-  <!-- 보유종목·실적 -->
-  <section class="panel" id="panel-portfolio" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
-    <div class="panel-head">
-      <h2>보유종목 · 실적 모니터링</h2>
-      <p class="hint">평가금액·수익률·비중과 보유자 관점 타이밍을 봅니다.</p>
-    </div>
-    <div id="portfolioBody"></div>
-  </section>
-
-  <!-- 기업분석 -->
-  <section class="panel" id="panel-company" role="tabpanel" aria-labelledby="tab-company" hidden>
-    <div class="panel-head">
-      <h2>기업분석 리포트</h2>
-      <p class="hint">종목명·코드로 찾고, 미국 종목은 SEC 공시·목표주가까지 봅니다.</p>
-    </div>
-    <div id="companyBody"></div>
-  </section>
-
-  <!-- 모의투자 -->
-  <section class="panel" id="panel-paper" role="tabpanel" aria-labelledby="tab-paper" hidden>
-    <div class="panel-head">
-      <h2>A~E 5팀 자동 모의투자</h2>
-      <p class="hint">원금 1억 원으로 다섯 팀이 경쟁합니다. 매일 장 마감 종가 기준으로 자동 매수·익절·손절합니다.</p>
-    </div>
-    <div id="paperBody"></div>
-  </section>
-
-  <!-- ⚡ 추세전환감지 -->
-  <section class="panel" id="panel-reversal" role="tabpanel" aria-labelledby="tab-reversal" hidden>
-    <div class="panel-head">
-      <h2>⚡ 추세전환감지</h2>
-      <p class="hint">맨 위 결론 → ①~④ 근거 순서 · 장중 30분·일봉 기준.</p>
-    </div>
-    <div id="trAlert"></div>
-    <div id="trLive" class="rt-live" hidden></div>
-    <div id="reversalBody"></div>
-  </section>
-
-  <!-- 🎯 오늘의 종목 -->
-  <section class="panel" id="panel-daytrading" role="tabpanel" aria-labelledby="tab-daytrading" hidden>
+  <section class="panel" id="panel-daytrading" role="tabpanel" aria-labelledby="tab-discovery" hidden>
     <div class="panel-head">
       <h2>🎯 오늘의 종목</h2>
-      <p class="hint">신호등 → 후보 → 시간대 전략 · 후보를 누르면 차트.</p>
     </div>
     <div id="dtEnv"></div>
     <div id="dtPicks"></div>
     <div id="dtGuide"></div>
+  </section>
+  <section class="panel" id="panel-rising" role="tabpanel" aria-labelledby="tab-discovery" hidden>
+    <div class="panel-head">
+      <h2>🔥 매집 세력 포착</h2>
+      <p class="hint">5·10·20일 거래량 3배↑ · 주가 +3% 이하</p>
+    </div>
+    <div id="risingBody"></div>
+  </section>
+
+  <!-- ⑤ 📊 종목·차트분석 (차트·시그널 + 기업분석) -->
+  <div class="subnav" data-group="analysis" role="tablist" aria-label="종목·차트분석 하위 메뉴" hidden>
+    <button class="subtab is-active" data-tab="chart" role="tab" aria-selected="true">📈 차트·13대 시그널</button>
+    <button class="subtab" data-tab="company" role="tab" aria-selected="false">🏢 기업분석·공시</button>
+  </div>
+  <section class="panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-analysis" hidden>
+    <div class="panel-head">
+      <h2>차트 분석 &amp; 타이밍 시그널</h2>
+    </div>
+    <div id="chartBody"></div>
+  </section>
+  <section class="panel" id="panel-company" role="tabpanel" aria-labelledby="tab-analysis" hidden>
+    <div class="panel-head">
+      <h2>기업분석 리포트</h2>
+    </div>
+    <div id="companyBody"></div>
+  </section>
+
+  <!-- ⑥ 💼 보유종목·실적 -->
+  <section class="panel" id="panel-portfolio" role="tabpanel" aria-labelledby="tab-portfolio" hidden>
+    <div class="panel-head">
+      <h2>보유종목 · 실적 모니터링</h2>
+    </div>
+    <div id="portfolioBody"></div>
+  </section>
+
+  <!-- ⑦ 🏆 모의투자 -->
+  <section class="panel" id="panel-paper" role="tabpanel" aria-labelledby="tab-paper" hidden>
+    <div class="panel-head">
+      <h2>A~E 5팀 자동 모의투자</h2>
+      <p class="hint">원금 1억 원 × 5팀 · 확정 종가 자동 체결</p>
+    </div>
+    <div id="paperBody"></div>
   </section>
 
   <section id="errorBox" class="error-box" hidden></section>
@@ -204,7 +198,7 @@
       <h3 id="rtModalTitle">⚡ 실시간 시세 연결</h3>
       <button id="rtClose" class="rt-x" type="button" aria-label="닫기">✕</button>
     </div>
-    <p class="rt-desc">Railway에 실시간 서버를 올린 뒤 주소를 넣으면 <b>장중 20초마다 자동으로</b> 지수·수급·종목 현재가가 갱신됩니다. 서버가 없으면 지금처럼 수집 데이터로 보입니다.</p>
+    <p class="rt-desc">Railway에 실시간 서버를 올린 뒤 주소를 넣으면 장중 20초마다 지수·수급·종목 현재가가 갱신됩니다.</p>
     <label class="rt-field" for="rtUrl">
       <span>실시간 서버 주소</span>
       <input id="rtUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
@@ -221,10 +215,10 @@
       <li>환경변수에 <code>KIS_APP_KEY</code>·<code>KIS_APP_SECRET</code>을 넣고 재배포합니다.</li>
       <li>발급된 <code>https://….up.railway.app</code> 주소를 위에 붙여 넣고 테스트합니다.</li>
     </ol>
-    <p class="rt-foot">주소는 이 브라우저에만 저장되고, 실시간 값은 화면에 덮어쓰기만 합니다. 연결을 해제하면 기존 수집 데이터로 돌아갑니다. 자세한 안내는 <code>realtime_server/README.md</code>.</p>
+    <p class="rt-foot">주소는 이 브라우저에만 저장됩니다. 안내는 <code>realtime_server/README.md</code>.</p>
   </div>
 </div>
 
-<script src="app.js?v=20261205-7"></script>
+<script src="app.js?v=20261206-1"></script>
 </body>
 </html>

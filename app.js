@@ -999,10 +999,11 @@
         : '환율과 변동성 모두 부담이 크지 않아요 — 위험자산을 보기 좋은 환경이에요.';
 
     var tip = kind === 'buy'
-      ? '오늘은 위험을 감수하는 쪽에 힘이 실려요. 다만 추격 매수보다 눌릴 때 나눠 담는 편이 안전해요.'
+      ? '오늘은 ' + hl('위험을 감수하는 쪽', 'bull') + '에 힘이 실려요. 다만 추격 매수보다 눌릴 때 나눠 담는 편이 안전해요.'
       : kind === 'sell'
-        ? '지수가 약하고 불안한 날이에요. 무리하게 사기보다 현금을 지키고, 갖고 있는 종목의 손절선을 다시 확인하세요.'
-        : '방향이 엇갈리는 날이에요. 성급한 추격 매수보다 보유 종목을 점검하고, 다음 방향이 확인될 때 움직이세요.';
+        ? '지수가 약하고 불안한 날이에요. 무리하게 사기보다 ' + hl('현금을 지키고', 'bear') +
+          ', 갖고 있는 종목의 손절선을 다시 확인하세요.'
+        : hl('방향이 엇갈리는 날', 'warn') + '이에요. 성급한 추격 매수보다 보유 종목을 점검하고, 다음 방향이 확인될 때 움직이세요.';
 
     return '<div class="card supply-opinion market-opinion ' + kind + '">' +
       '<div class="so-head">' +
@@ -1260,10 +1261,17 @@
         triPill(gl.kind, gl.short, 'sm') +
         '<span class="io-line">' + main + ' ' + where + rsiTxt +
         (st.sell ? ' · 매도 신호 ' + st.sell + '개' : '') +
-        ' → ' + gl.act + '</span>' +
+        ' → ' + hl(gl.act, gl.kind === 'buy' ? 'bull' : (gl.kind === 'sell' ? 'bear' : 'key')) +
+        '</span>' +
         '</li>';
     }).join('');
 
+    /* 지금 할 일 한 줄 — 결론 문장에서 방향(앞)과 행동(뒤)을 같은 색으로 강조한다. */
+    var tip2 = lv.kind === 'buy'
+      ? hlPhrase(hlPhrase(TIPS.buy, '장기 추세(MA200)가 살아 있어', 'bull'), '나눠 담으세요', 'bull')
+      : lv.kind === 'sell'
+        ? hlPhrase(hlPhrase(TIPS.sell, '장기 추세선(MA200) 아래', 'bear'), '현금 비중을 높이며', 'bear')
+        : hlPhrase(TIPS.neutral, '방향이 아직 정해지지 않았습니다', 'key');
     return '<div class="card io-box ' + lv.kind + '">' +
       '<div class="io-head">' +
       '<div><div class="vh-kicker">📊 주요 지수 투자의견 요약' +
@@ -1278,7 +1286,7 @@
       '<span class="io-chip">매도 신호 <b>' + all.sell + '</b></span>' +
       (all.rsi === null ? '' : '<span class="io-chip">평균 RSI <b>' + fmt(all.rsi, 1) + '</b></span>') +
       '</div>' +
-      '<p class="io-tip">' + TIPS[lv.kind] + '</p>' +
+      '<p class="io-tip">' + tip2 + '</p>' +
       '<ul class="io-regions">' + rows + '</ul>' +
       foldNote('계산 기준', '지수 판정은 <b>이동평균선(MA200·MA20)·RSI·기술적 신호 점수</b>를 함께 본 값입니다. ' +
         '등락률(오늘 하루)만으로 판단하지 않으므로 위쪽 <b>오늘의 시황</b>과 방향이 다를 수 있습니다. ' +
@@ -1625,6 +1633,22 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  /* ---------------------------------------------------------------- 핵심 내용 강조
+     글자 수는 그대로 두고 배경·굵기만 얹어 '결론·수치·행동 신호'를 눈에 띄게 한다.
+     hl(text, cls)     — 통짜로 감싼다.
+     hlPhrase(문장, 구절, cls) — 문장 안에서 그 구절만 감싼다. 구절이 없거나 문장이
+        비어 있으면 원문을 그대로 돌려주므로, 수집 데이터가 바뀌어 표현이 달라져도
+        문장이 깨지지 않는다(강조만 빠진다). */
+  function hl(text, cls) {
+    return '<span class="hl-' + (cls || 'key') + '">' + text + '</span>';
+  }
+  function hlPhrase(text, phrase, cls) {
+    if (!text || !phrase) return text || '';
+    var i = String(text).indexOf(phrase);
+    if (i < 0) return text;
+    return String(text).slice(0, i) + '<span class="hl-' + (cls || 'key') + '">' + phrase +
+      '</span>' + String(text).slice(i + phrase.length);
+  }
   /* 등락률 → 타일 색 단계(상승 4단계 · 보합 · 하락 4단계) */
   function hmClass(v) {
     if (v === null || v === undefined || !isFinite(v)) return 'hm-flat';
@@ -2248,19 +2272,21 @@
     var sp102 = bondSpreadByKey('US_10Y_2Y');
     var spKrUs = bondSpreadByKey('KR_US_10Y');
     var curve = st.slope === null ? '' : (st.slope > 0.05 ? '정상(우상향)' : (st.slope < -0.05 ? '역전(우하향)' : '평탄화'));
+    /* 투자의견 종류별 강조 색 — 장기금리 부담은 warn, 중·장기채 우위는 bull. */
+    var bHl = st.kind === 'good' ? 'bull' : (st.kind === 'warn' ? 'warn' : 'key');
 
     var line1 = '<b>듀레이션</b><span>미 10년 ' + fmt(st.us10, 2) + '% · ' + '국고 10년 ' + fmt(st.kr10, 2) + '%' +
       (st.slope === null ? '' : ' · 10Y-2Y ' + (st.slope > 0 ? '+' : '') + fmt(st.slope, 2) + '%p(' + curve + ')') +
-      ' — ' + st.dur + '</span>';
+      ' — ' + hl(st.dur, bHl) + '</span>';
     var line2 = '<b>환율·한미차</b><span>' + (st.krUs === null ? '한·미 10년 금리 비교 자료가 없습니다.' :
       '한미 10년 금리차 ' + (st.krUs > 0 ? '+' : '') + fmt(st.krUs, 2) + '%p — ' + (st.krUs < 0
-        ? '미국 금리가 더 높아 원화 자산 이탈 압력'
-        : '한국 금리가 더 높아 원화 강세·외국인 유입에 우호적')) + '</span>';
+        ? hl('미국 금리가 더 높아 원화 자산 이탈 압력', 'warn')
+        : hl('한국 금리가 더 높아 원화 강세·외국인 유입에 우호적', 'bull'))) + '</span>';
     var line3 = '<b>주식시장</b><span>' + (bp10 === null ? '' :
       '10년 금리 전일 대비 ' + bpTxt(bp10) + ' — ' + (bp10 > 1
-        ? '금리 상승은 성장주에 부담, 은행·보험·배당주에 우호적'
+        ? hl('금리 상승은 성장주에 부담', 'warn') + ', 은행·보험·배당주에 우호적'
         : bp10 < -1
-          ? '금리 하락은 성장주·리츠에 우호적(경기 둔화라면 지수는 약할 수 있음)'
+          ? hl('금리 하락은 성장주·리츠에 우호적', 'bull') + '(경기 둔화라면 지수는 약할 수 있음)'
           : '금리 변화가 작아 주식시장 영향도 제한적')) + '</span>';
 
     return '<div class="card bond-opinion ' + st.kind + '">' +
@@ -2813,10 +2839,10 @@
       sent2 = '코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) + ' (기관 ' + ctr(futI) + ').';
     } else if (sameDir) {
       sent2 = '코스피200 선물에서도 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
-        ' — 현물과 같은 방향이라 지수를 받쳐 주는 힘이 돼요.';
+        ' — ' + hl('현물과 같은 방향', 'bull') + '이라 지수를 받쳐 주는 힘이 돼요.';
     } else {
       sent2 = '다만 코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
-        ' — 현물과 방향이 엇갈려 단기 흔들림에 주의해야 해요.';
+        ' — ' + hl('현물과 방향이 엇갈려', 'warn') + ' 단기 흔들림에 주의해야 해요.';
     }
 
     // 3) 프로그램 + 의미 (차익/비차익 구성까지 한 줄로)
@@ -2835,10 +2861,13 @@
     }
 
     var tip = kind === 'buy'
-      ? '수급은 우호적이에요. 다만 하루치 숫자만 보고 따라가기보다, 외국인 순매수가 2~3일 이어지는지 확인하며 나눠서 대응하는 편이 안전해요.'
+      ? hlPhrase('수급은 우호적이에요. 다만 하루치 숫자만 보고 따라가기보다, 외국인 순매수가 2~3일 이어지는지 확인하며 나눠서 대응하는 편이 안전해요.',
+        '외국인 순매수가 2~3일 이어지는지', 'key')
       : kind === 'sell'
-        ? '수급은 무거운 편이에요. 반등이 나와도 추격 매수보다 비중을 줄이거나 현금을 확보하는 쪽이 유리할 수 있어요.'
-        : '수급은 서로 힘을 겨루는 중이에요. 방향이 한쪽으로 정리되기 전까지는 성급하게 베팅하지 않는 편이 좋아요.';
+        ? hlPhrase('수급은 무거운 편이에요. 반등이 나와도 추격 매수보다 비중을 줄이거나 현금을 확보하는 쪽이 유리할 수 있어요.',
+          '비중을 줄이거나 현금을 확보하는 쪽', 'bear')
+        : hlPhrase('수급은 서로 힘을 겨루는 중이에요. 방향이 한쪽으로 정리되기 전까지는 성급하게 베팅하지 않는 편이 좋아요.',
+          '성급하게 베팅하지 않는 편', 'warn');
 
     // 최근 흐름 (5거래일)
     var hist = s.history || [];
@@ -3078,10 +3107,11 @@
     // ③ 그래서 어떻게
     var tip = kind === 'buy'
       ? '돈이 마르지 않고 조금씩 풀리는 환경이에요. 다만 신용잔고 비율' + (ratio ? '(' + fmt(ratio.value, 1) + '%)' : '') +
-        '이 더 높아지면 조정이 커질 수 있으니, 빚을 늘리는 매매는 조심하세요.'
+        '이 더 높아지면 조정이 커질 수 있으니, ' + hl('빚을 늘리는 매매는 조심하세요', 'warn') + '.'
       : kind === 'sell'
-        ? '돈이 조여드는 쪽이에요. 주식 비중을 줄이고 현금·단기채 쪽을 늘려 두는 걸 고려할 자리예요.'
-        : '돈이 넉넉하지도 마르지도 않은 상태예요. 방향이 정해질 때까지 현금 비중을 남겨 두는 편이 좋아요.';
+        ? '돈이 조여드는 쪽이에요. ' + hl('주식 비중을 줄이고 현금·단기채', 'bear') + ' 쪽을 늘려 두는 걸 고려할 자리예요.'
+        : '돈이 넉넉하지도 마르지도 않은 상태예요. 방향이 정해질 때까지 ' +
+          hl('현금 비중을 남겨 두는 편', 'key') + '이 좋아요.';
 
     var bond = null;
     (((d || {}).bonds || {}).items || []).forEach(function (b) { if (b.key === 'US10Y') bond = b; });
@@ -3493,6 +3523,7 @@
       ? '대기 자금이 얇아 지수가 밀릴 때 받아 줄 여력이 크지 않습니다.'
       : (drPos > 0.65 ? '대기 자금이 두터워 하락을 받아 줄 여유가 있습니다.'
         : '대기 자금은 평균 정도로, 수급이 한쪽으로 쏠린 상태는 아닙니다.'));
+    drSay = hlPhrase(hlPhrase(drSay, '받아 줄 여력이 크지 않습니다', 'bear'), '하락을 받아 줄 여유가 있습니다', 'bull');
     var line1 = '시총 대비 예탁금 <b>' + krrNum(last.dr, 2) + '%</b> — 표시 구간 평균 ' +
       krrNum(drAvg, 2) + '%보다 ' + (drVsAvg === null ? '—' : Math.abs(drVsAvg).toFixed(2) + '%p ' +
         (drVsAvg >= 0 ? '높음' : '낮음')) +
@@ -3504,6 +3535,8 @@
         : '신용이 다시 늘고 있지만 아직 평균보다 낮아 과열로 단정하기는 이릅니다.')
       : (crChg < -step ? '빚투가 줄어 반대매매 압력이 완화되는 쪽입니다.'
         : '신용 비중은 큰 변화 없이 안정적입니다.'));
+    crSay = hlPhrase(hlPhrase(crSay, '반대매매(강제 청산) 위험이 커지는 쪽', 'bear'),
+      '반대매매 압력이 완화되는 쪽', 'bull');
     var line2 = '시총 대비 신용잔고 <b>' + krrNum(last.cr, 2) + '%</b> — ' +
       (ciWhere(last.cr, crMM[0], crMM[1]) === null ? '' : (crPos > 0.66 ? '기간 최고 쪽 · ' : (crPos < 0.34 ? '기간 최저 쪽 · ' : ''))) +
       (crChg === null ? '변화 —' : '최근 ' + recentN + unit + ' ' + ciSigned(crChg)) + '. ' + crSay;
@@ -3519,6 +3552,8 @@
             ? '예탁금이 신용보다 더 빠지고 있어 완충 여력이 줄어드는 구도 — 반등이 나와도 오래가기 어려울 수 있습니다.'
             : '신용이 예탁금보다 빨리 늘어 완충 여력이 줄어드는 구도 — 상승이 과열되면 조정 폭이 커질 수 있습니다.'))
         : '두 선이 나란히 움직여 수급 구조에 큰 변화가 없는 구간입니다.'));
+    gapSay = hlPhrase(hlPhrase(gapSay, '수급 탄력이 살아나는 신호', 'bull'),
+      '완충 여력이 줄어드는 구도', 'warn');
     var line3 = '예탁금−신용 격차 <b>' + krrNum(gap, 2) + '%p</b> — ' +
       (gapChg === null ? '변화 —' : '최근 ' + recentN + unit + ' ' + ciSigned(gapChg)) + '. ' + gapSay;
 
@@ -3985,6 +4020,8 @@
         : (real >= 2
           ? '물가를 빼도 이자가 남는 구간입니다. 예금·채권으로 구매력을 지킬 수 있어, 주식은 그보다 높은 이익 성장을 보여야 오릅니다.'
           : '물가를 빼면 이자가 조금 남는 정도입니다. 채권과 주식이 극단으로 쏠리지 않는 중립 구간입니다.'));
+    realSay = hlPhrase(hlPhrase(realSay, '실질 가치가 줄어드는 구간', 'warn'),
+      '예금·채권으로 구매력을 지킬 수 있어', 'bull');
     var line1 = '국고 10년 ' + fmt(last.y, 2) + '% − 물가 ' + fmt(last.c, 2) + '% = 실질금리 <b>' +
       (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2) + '%p') + '</b> — ' + realSay +
       ((has(dy) || has(dc)) ? ' (' + recent + ' 금리 ' + ciSigned(dy) + '·물가 ' + ciSigned(dc, 2, '%p') + ')' : '');
@@ -3993,6 +4030,8 @@
       : (dw >= 8 ? '유가가 올라 인플레 압력을 더하는 중입니다. 금리 인하 기대를 늦출 수 있어 성장주에 부담입니다.'
         : (dw <= -8 ? '유가가 내려 물가 부담을 덜었습니다. 금리와 주식 모두에 우호적인 방향입니다.'
           : '유가가 옆걸음이라 물가 압력은 중립입니다.'));
+    oilSay = hlPhrase(hlPhrase(oilSay, '인플레 압력을 더하는 중', 'warn'),
+      '물가 부담을 덜었습니다', 'bull');
     var line2 = 'WTI 유가 $' + fmt(last.w, 2) + ' — ' + recent + ' ' + ciSigned(dw, 1, '%') + '. ' + oilSay;
 
     var mcapSay = (dy === null || dm === null) ? '금리나 시총이 비어 동행·역행을 판단하지 못했습니다.'
@@ -4614,6 +4653,9 @@
             : ' 금리차 확대는 경기 기대가 살아 있다는 뜻입니다.')));
 
     var live = usLiveSpread();
+    line1 = hlPhrase(hlPhrase(line1, '역전이 더 깊어졌습니다', 'warn'), '역전이 조금 풀렸습니다', 'bull');
+    line2 = hlPhrase(line2, '성장주 밸류에이션에 부담', 'warn');
+    line3 = hlPhrase(line3, '금리차 확대는 경기 기대가 살아 있다는 뜻입니다', 'bull');
     return ciHtml({
       title: '이 차트가 말하는 의미', tag: tag, tone: tone,
       rows: [{ label: '금리차', text: line1 }, { label: '원인', text: line2 }, { label: '주가', text: line3 }],
@@ -5851,7 +5893,7 @@
         (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
         (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
-        '<td>' + triPill(kind, null, 'sm') + '</td>' +
+        '<td>' + triPill(kind, null, 'sm scr-sig') + '</td>' +
         '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
         (pwhy ? '<small class="per-why">' + escHtml(pwhy) + '</small>' : '') +
         (pbadge ? '<span class="strat-badge">' + pbadge + '</span>' : '') + '</td>' +
@@ -6570,8 +6612,9 @@
         (h.url ? '<a href="' + h.url + '" target="_blank" rel="noopener noreferrer">' + t + '</a>' : '<span>' + t + '</span>') +
         (h.time ? '<em>' + h.time + '</em>' : '') + '</li>';
     }).join('');
+    var nwCls = (nw.level === 0) ? ' nw-pos' : ((nw.level >= 2) ? ' nw-neg' : ' nw-mid');
     var newsDetail = (nw.summary || nwHead)
-      ? '<div class="tr-nw-briefbox"><b>⑤ 뉴스·이슈 감성 — ' + (nw.label || '—') + ' ' +
+      ? '<div class="tr-nw-briefbox' + nwCls + '"><b>⑤ 뉴스·이슈 감성 — ' + (nw.label || '—') + ' ' +
         (nw.score === undefined || nw.score === null ? '—' : nw.score + '점') + '</b>' +
         '<p>' + (nw.summary || '뉴스 데이터가 없습니다.') + '</p>' +
         (nwHead ? '<ul class="tr-nw-briefs">' + nwHead + '</ul>' : '') +
@@ -8111,6 +8154,7 @@
       neutral: '새로 사기보다 지켜보세요. ‘분할 매수 자리’까지 내려오거나 저항을 넘어서면 그때 움직이면 돼요.',
       sell: '갖고 있다면 ‘수익 실현’ 자리에서 일부를 팔아 이익을 챙기거나 비중을 줄이는 걸 생각해 볼 자리예요.'
     }[c10.kind];
+    act = hlPhrase(hlPhrase(hlPhrase(act, '분할 매수 자리', 'bull'), '수익 실현', 'bear'), '지켜보세요', 'warn');
     lines.push({ k: '그래서', v: act });
     return lines;
   }
@@ -8542,6 +8586,16 @@
 
     var tone = c10 && c10.kind === 'buy' ? 'buy' : (c10 && c10.kind === 'sell' ? 'sell' : 'neutral');
     var tag = c10 ? (c10.kind === 'buy' ? '매수 우위' : (c10.kind === 'sell' ? '매도 우위' : '중립·관망')) : '지표 계산 중';
+    /* 결론 문장의 핵심 어구만 강조 — 문장 길이는 그대로. */
+    line1 = hlPhrase(hlPhrase(line1, '정배열(MA20이 가장 위, MA200이 가장 아래)', 'bull'),
+      '역배열(MA20이 가장 아래, MA200이 가장 위)', 'bear');
+    line2 = hlPhrase(hlPhrase(hlPhrase(line2, '추세·구름·매수 평균가가 대체로 위쪽을 가리키는 자리입니다', 'bull'),
+      '반등이 추세 전환인지 확인이 필요한 자리입니다', 'warn'),
+      '서로 엇갈려 방향 확인이 필요한 자리입니다', 'key');
+    line3 = hlPhrase(hlPhrase(hlPhrase(hlPhrase(line3, '추세를 따라 분할 매수 쪽이 유리합니다', 'bull'),
+      '추격 매수는 위험합니다', 'bear'),
+      '돌파를 확인한 뒤 비중을 늘리는 편이 안전합니다', 'warn'),
+      '박스 상단 돌파나 하단 이탈을 기다리는 편이 낫습니다', 'key');
     var shownBars = (typeof c.time !== 'undefined' && STATE.period) ? Math.min(n, ((PERIODS.filter(function (p) {
       return p.key === STATE.period; })[0] || {}).bars || n)) : n;
     return ciHtml({
@@ -8659,13 +8713,13 @@
     var verdict, vkind;
     if (Math.abs(rel) <= 1) {
       vkind = 'neutral';
-      verdict = '현재가가 최대 매물대에 붙어 있어요 — 위로 벗어나면 지지, 아래로 밀리면 저항이 돼요.';
+      verdict = hl('현재가가 최대 매물대에 붙어 있어요', 'warn') + ' — 위로 벗어나면 지지, 아래로 밀리면 저항이 돼요.';
     } else if (rel > 0) {
       vkind = 'buy';
-      verdict = '현재가가 최대 매물대 위(+' + fmt(rel, 1) + '%) — 이 가격대가 지지선 역할을 해요.';
+      verdict = hl('현재가가 최대 매물대 위', 'bull') + '(+' + fmt(rel, 1) + '%) — 이 가격대가 지지선 역할을 해요.';
     } else {
       vkind = 'sell';
-      verdict = '현재가가 최대 매물대 아래(' + fmt(rel, 1) + '%) — 위쪽에 매물 ' +
+      verdict = hl('현재가가 최대 매물대 아래', 'bear') + '(' + fmt(rel, 1) + '%) — 위쪽에 매물 ' +
         fmt(vp.abovePct, 0) + '%가 남아 반등할 때 저항이 돼요.';
     }
     var wallTxt = vp.walls.map(function (w) {
@@ -8768,8 +8822,9 @@
     var mans = rs.mansfield === null ? '—' : signed(rs.mansfield, 1);
     var mansNote = rs.maWin === 200 ? '200일선 대비' : (rs.maWin === 60 ? '60일선 대비(200봉 미만)' : '계산 불가');
     var line = kind === 'buy'
-      ? '오를 때 지수보다 더 오르고 빠질 때 덜 빠지는 쪽이에요.'
-      : (kind === 'sell' ? '지수가 올라도 이 종목은 따라가지 못하고 있어요.' : '지수와 비슷하게 움직여 따로 실적을 내기 어려운 구간이에요.');
+      ? hlPhrase('오를 때 지수보다 더 오르고 빠질 때 덜 빠지는 쪽이에요.', '지수보다 더 오르고 빠질 때 덜 빠지는 쪽', 'bull')
+      : (kind === 'sell' ? hlPhrase('지수가 올라도 이 종목은 따라가지 못하고 있어요.', '따라가지 못하고', 'bear')
+        : hlPhrase('지수와 비슷하게 움직여 따로 실적을 내기 어려운 구간이에요.', '따로 실적을 내기 어려운 구간', 'warn'));
     var tail = '';
     if (isIndex) tail = '<p class="p3-sub">지수끼리 비교 — 기준 ' + bench.name + ' 대비 초과 등락</p>';
     return '<div class="p3-box">' + head +
@@ -10672,9 +10727,11 @@
     })[0];
     var parts = [];
     parts.push('총 ' + rows.length + '종목 · 평가금액 ' + fmt(mix.total, 0) + '원' +
-      (pnlPct === null || pnlPct === undefined ? '' : ' (평가손익 ' + pct(pnlPct, 2) + ')') + '입니다.');
+      (pnlPct === null || pnlPct === undefined ? '' :
+        ' (<span class="hl-num ' + (pnlPct >= 0 ? 'buy' : 'sell') + '">평가손익 ' + pct(pnlPct, 2) + '</span>)') + '입니다.');
     if (topPct >= 40) {
-      parts.push(top.h.name + ' 한 종목이 ' + fmt(topPct, 1) + '%로 절반 가까이 차지해 한 종목 리스크가 큽니다.');
+      parts.push(hlPhrase(top.h.name + ' 한 종목이 ' + fmt(topPct, 1) + '%로 절반 가까이 차지해 한 종목 리스크가 큽니다.',
+        '한 종목 리스크가 큽니다', 'warn'));
     } else if (topPct >= 25) {
       parts.push('가장 큰 비중은 ' + top.h.name + ' ' + fmt(topPct, 1) + '%로, 큰 쏠림은 없지만 상위 종목을 지켜볼 만합니다.');
     } else {

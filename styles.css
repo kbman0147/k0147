@@ -4262,3 +4262,199 @@ html[data-theme="light"] .dt-plan .target b { color: #1a7f3c; }
   /* 출처 링크는 글자 높이(11px)만큼만 눌리던 곳 — 위아래 여백을 줘 손가락으로 누를 수 있게 */
   .mn-src a { display: inline-block; padding: 5px 0; }
 }
+
+/* ================================================================
+   2026-12-06 · 핵심 내용 시각적 강조
+   설명문 다이어트로 짧아진 글 안에서 결론·수치·행동 신호가 묻히지 않도록
+   ① 인라인 하이라이트 유틸리티, ② 결론·행동 박스의 포인트 바·헤드라인 위계,
+   ③ 화면별 핵심 수치(점수·판정 배지) 대비를 강화한다. 글자 수는 늘리지 않는다.
+   라이트·다크 두 테마 모두에서 본문 대비 4.5:1 이상이 나오도록 색을 따로 잡았다.
+   ================================================================ */
+
+/* ① 하이라이트 색 토큰 — 같은 클래스가 테마에 따라 다른 농도를 쓴다. */
+:root {
+  --hl-key-bg: rgba(79, 140, 255, .26);
+  --hl-key-fg: #e4edff;
+  --hl-bull-bg: rgba(240, 68, 82, .26);
+  --hl-bull-fg: #ffd3d7;
+  --hl-bear-bg: rgba(59, 130, 246, .30);
+  --hl-bear-fg: #d7e5ff;
+  --hl-warn-bg: rgba(255, 176, 32, .26);
+  --hl-warn-fg: #ffe7bd;
+}
+html[data-theme="light"] {
+  --hl-key-bg: rgba(37, 99, 235, .14);
+  --hl-key-fg: #0d2d70;
+  --hl-bull-bg: rgba(217, 45, 75, .13);
+  --hl-bull-fg: #8f1024;
+  --hl-bear-bg: rgba(37, 99, 235, .14);
+  --hl-bear-fg: #0f3576;
+  --hl-warn-bg: rgba(180, 116, 7, .18);
+  --hl-warn-fg: #5c3800;
+}
+
+/* 인라인 하이라이트 — 은은한 틴트 배경 + 굵은 글씨. 줄이 바뀌어도 배경이 끊기지 않게 clone. */
+.hl-key, .hl-bull, .hl-bear, .hl-warn {
+  display: inline;
+  padding: .04em .3em .08em;
+  border-radius: 5px;
+  font-weight: 800;
+  color: var(--text);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: keep-all;
+}
+.hl-key { background: var(--hl-key-bg); color: var(--hl-key-fg); }
+.hl-bull { background: var(--hl-bull-bg); color: var(--hl-bull-fg); }
+.hl-bear { background: var(--hl-bear-bg); color: var(--hl-bear-fg); }
+.hl-warn { background: var(--hl-warn-bg); color: var(--hl-warn-fg); }
+
+/* 수치 강조 — 배경 없이 굵기·자간·색만으로 눈에 꽂히게(표 안에서도 안전). */
+.hl-num { font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.hl-num.buy { color: var(--buy); }
+.hl-num.sell { color: var(--sell); }
+.hl-num.warn { color: var(--warn); }
+
+/* ② 결론·행동 박스 — 왼쪽 포인트 바를 굵게 해 '여기가 결론'임을 먼저 보이게 한다. */
+.verdict-hero { border-left-width: 6px; }
+.supply-opinion, .bond-opinion, .io-box, .macro-card { border-left-width: 5px; }
+.chart-insight { border-left-width: 4px; }
+
+/* 결론 헤드라인 — 크기·굵기·자간을 올려 설명문과 확실히 분리(모바일은 따로 잡는다). */
+@media (min-width: 641px) {
+  .vh-verdict { font-size: 52px; }
+  .so-verdict { font-size: 34px; }
+  .io-verdict { font-size: 25px; }
+  .bo-verdict { font-size: 25px; }
+  .mg-verdict { font-size: 25px; }
+}
+@media (max-width: 640px) {
+  .vh-verdict { font-size: 40px; }
+  .so-verdict { font-size: 27px; }
+  .io-verdict { font-size: 21px; }
+  .bo-verdict { font-size: 21px; }
+  .mg-verdict { font-size: 21px; }
+}
+
+/* 차트 판정 카드 — 점수를 색이 있는 칩으로 묶어 한 덩어리로 읽히게. */
+.verdict-hero .vh-score {
+  display: inline-flex; align-items: baseline; gap: 7px;
+  margin-top: 10px; padding: 6px 12px 7px;
+  border: 1px solid var(--line); border-radius: 11px;
+  background: var(--bg-soft);
+}
+.verdict-hero .vh-score b { font-size: 30px; }
+.verdict-hero.buy .vh-score {
+  border-color: color-mix(in srgb, var(--buy) 38%, transparent);
+  background: color-mix(in srgb, var(--buy) 12%, var(--bg-soft));
+}
+.verdict-hero.sell .vh-score {
+  border-color: color-mix(in srgb, var(--sell) 38%, transparent);
+  background: color-mix(in srgb, var(--sell) 12%, var(--bg-soft));
+}
+
+/* '그래서 어떻게?' — 유동성·수급 카드의 행동 문단을 포인트 박스로. */
+.so-tip {
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 0 8px 8px 0;
+  padding: 8px 10px;
+}
+.supply-opinion.buy .so-tip { border-left-color: var(--buy); background: color-mix(in srgb, var(--buy) 9%, transparent); }
+.supply-opinion.sell .so-tip { border-left-color: var(--sell); background: color-mix(in srgb, var(--sell) 9%, transparent); }
+
+/* ③ ⚡ 추세전환감지 — 종합 점수와 오늘의 행동 배너를 화면에서 가장 먼저 읽히게. */
+.tr-alert { border-left-width: 6px; }
+.tr-lamp b { font-size: 19px; }
+.tr-lamp em {
+  padding: 2px 9px 3px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 800;
+  background: color-mix(in srgb, currentColor 17%, transparent);
+  color: inherit;
+}
+.tr-act { border-left-width: 6px; padding: 11px 14px 12px; margin-top: 11px; }
+.tr-act-t { font-size: 17.5px; }
+.tr-act-m { font-size: 11px; }
+.tr-dir { border-left: 4px solid transparent; }
+.tr-dir.down { border-left-color: rgba(255, 82, 82, .85); }
+.tr-dir.turn { border-left-color: rgba(255, 176, 32, .85); }
+.tr-dir.up { border-left-color: rgba(34, 197, 94, .8); }
+.tr-dir-label { font-size: 21px; }
+.tr-dir-score {
+  padding: 1px 8px 2px; border-radius: 999px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 11.5px; font-weight: 800; letter-spacing: -.01em;
+}
+.tr-dir.down .tr-dir-score { color: #ff7b7b; background: rgba(255, 82, 82, .16); }
+.tr-dir.turn .tr-dir-score { color: var(--warn); background: rgba(255, 176, 32, .16); }
+.tr-dir.up .tr-dir-score { color: #35c46a; background: rgba(34, 197, 94, .15); }
+html[data-theme="light"] .tr-dir.down .tr-dir-score { color: #c81e1e; background: rgba(255, 82, 82, .1); }
+html[data-theme="light"] .tr-dir.turn .tr-dir-score { color: #8a5a00; background: rgba(255, 176, 32, .16); }
+html[data-theme="light"] .tr-dir.up .tr-dir-score { color: #1a7f3c; background: rgba(34, 197, 94, .12); }
+/* ⑤ 뉴스·이슈 감성 — 판정 한 줄을 신호 색으로. */
+.tr-nw-briefbox > b { font-size: 13px; }
+.tr-nw-briefbox.nw-pos > b { color: #35c46a; }
+.tr-nw-briefbox.nw-mid > b { color: var(--warn); }
+html[data-theme="light"] .tr-nw-briefbox.nw-mid > b { color: #8a5a00; }
+.tr-nw-briefbox.nw-neg > b { color: #ff6b6b; }
+html[data-theme="light"] .tr-nw-briefbox.nw-pos > b { color: #1a7f3c; }
+html[data-theme="light"] .tr-nw-briefbox.nw-neg > b { color: #c81e1e; }
+
+@media (max-width: 640px) {
+  .tr-lamp b { font-size: 16.5px; }
+  .tr-act-t { font-size: 15.5px; }
+  .tr-dir { border-left-width: 3px; }
+  .tr-dir-label { font-size: 17px; }
+}
+
+/* ④ 차트 해석 박스 — 제목·핵심 수치를 키우고, 결론 줄을 한 단계 더 진하게. */
+.chart-insight .ci-title { font-size: 13px; }
+.chart-insight .ci-lines li > span { color: var(--text); }
+.chart-insight .ci-lines li > b { font-size: 12.5px; }
+.chart-insight .ci-tag { font-size: 11px; font-weight: 800; }
+.chart-insight .ci-tag.buy { font-size: 11.5px; }
+.chart-insight .ci-tag.sell { font-size: 11.5px; }
+.chart-insight .ci-tag.warn { font-size: 11.5px; }
+
+/* 매물대·상대강도·주봉 일치 — 결론 줄(p3-line)을 색 띠와 함께. */
+.p3-line {
+  padding: 7px 9px 8px;
+  border-left-width: 3px;
+  border-radius: 0 8px 8px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.p3-line.buy { background: color-mix(in srgb, var(--buy) 9%, transparent); }
+.p3-line.sell { background: color-mix(in srgb, var(--sell) 9%, transparent); }
+.p3-line.warn { background: color-mix(in srgb, var(--warn) 11%, transparent); }
+.p3-badge { font-weight: 800; }
+.mtf-badge b { font-size: 13.5px; }
+.p3-h b { font-size: 13px; }
+
+/* ⑤ 보유종목 — 총 평가손익·수익률을 키우고 건강검진 판정을 배너처럼. */
+.pf-sum-cell b { font-size: 17px; }
+.pf-sum-cell:nth-child(3) b, .pf-sum-cell:nth-child(4) b { font-size: 20px; }
+.pf-diag { border-left-width: 5px; padding: 11px 13px; font-size: 13px; line-height: 1.65; }
+.pf-diag > b { font-size: 14.5px; font-weight: 800; }
+
+/* ⑥ 모의투자 — 1위 팀과 벤치마크 수익률 대비를 한눈에. */
+.paper-table tr.leader td { background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.paper-table tr.leader td.name-cell, .paper-table tr.leader td.name-cell b { font-weight: 800; }
+.paper-table tr.leader td:nth-child(2) b { font-weight: 800; }
+.pb-right b { font-size: 23px; }
+.paper-banner .pb-left > b { font-size: 15px; }
+
+/* ⑦ 종목 발굴 — TOP 3 점수와 표 안 핵심 시그널 배지를 한눈에. */
+.pt-score { font-weight: 800; letter-spacing: -.02em; }
+.dt-score b { font-size: 19px; }
+.tri.scr-sig { font-weight: 800; font-size: 11px; padding: 3px 10px; }
+.tri.scr-sig.buy { background: color-mix(in srgb, var(--buy) 22%, transparent); }
+.tri.scr-sig.sell { background: color-mix(in srgb, var(--sell) 22%, transparent); }
+
+@media (max-width: 560px) {
+  .p3-line { font-size: 11.5px; padding: 6px 8px 7px; }
+  .pf-sum-cell b { font-size: 16px; }
+  .pf-sum-cell:nth-child(3) b, .pf-sum-cell:nth-child(4) b { font-size: 17.5px; }
+  .pb-right b { font-size: 20px; }
+}

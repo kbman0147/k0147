@@ -80,7 +80,7 @@ function elFor(sel) {
 }
 
 // 탭 버튼 12개
-['indices','supply','liquidity','bonds','screener','rising','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
+['indices','supply','liquidity','bonds','screener','rising','vcp','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -292,7 +292,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#vcpBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -2656,6 +2656,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         "screener": ("discovery", None),
         "daytrading": ("discovery", "daytrading"),
         "rising": ("discovery", "rising"),
+        "vcp": ("discovery", "vcp"),
         "chart": ("analysis", None),
         "company": ("analysis", "company"),
         "portfolio": ("portfolio", None),
@@ -3720,7 +3721,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ]
                 ctp.close()
 
-            # (4-b-2) 모바일 12개 화면 — 레이아웃 뷰포트 확장(가로 삐져나옴)·넘치는 표 전수 점검
+            # (4-b-2) 모바일 13개 화면 — 레이아웃 뷰포트 확장(가로 삐져나옴)·넘치는 표 전수 점검
             OVER_JS = """() => {
               const vw = innerWidth;
               const panel = document.querySelector('.panel:not([hidden])') || document.body;
@@ -3752,6 +3753,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                                           ("supply", "trend", "supply"), ("liquidity", "macro", None),
                                           ("bonds", "macro", "bonds"), ("screener", "discovery", None),
                                           ("daytrading", "discovery", "daytrading"), ("rising", "discovery", "rising"),
+                                          ("vcp", "discovery", "vcp"),
                                           ("chart", "analysis", None), ("company", "analysis", "company"),
                                           ("portfolio", "portfolio", None), ("paper", "paper", None)):
                     if not goto_view(pgm2, _view):
@@ -3763,7 +3765,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         _bad_view.append(f"{_view}:줌{_ov.get('vw')}")
                     elif _ov.get("wide") or _ov.get("tables"):
                         _bad_view.append(f"{_view}:넘침{( _ov.get('wide') or [])}{_ov.get('tables')}")
-                out.append((f"{_w}px 12개 화면 가로 넘침·레이아웃 확장 0건"
+                out.append((f"{_w}px 13개 화면 가로 넘침·레이아웃 확장 0건"
                             + (f" (문제 {_bad_view})" if _bad_view else ""), not _bad_view))
                 ctm.close()
 
@@ -4064,9 +4066,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 새로고침(데이터 재요청)",
                         any("market_data.json" in u and "t=" in u for u in reqs)))
 
-            # 2) 7개 메뉴 · 12개 화면 전환 (묶인 메뉴는 하위 탭까지)
+            # 2) 7개 메뉴 · 13개 화면 전환 (묶인 메뉴는 하위 탭까지)
             tab_ids = ["indices", "reversal", "supply", "liquidity", "bonds", "screener",
-                       "daytrading", "rising", "chart", "company", "portfolio", "paper"]
+                       "daytrading", "rising", "vcp", "chart", "company", "portfolio", "paper"]
             tab_ok = []
             for tid in tab_ids:
                 click_view(tid)
@@ -4081,7 +4083,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 tab_ok.append((tid, shown, active, length > 120))
             failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
                            for t, a, b, c in tab_ok if not (a and b and c)]
-            out.append(("버튼: 7개 메뉴 · 12개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+            out.append(("버튼: 7개 메뉴 · 13개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
                         all(a and b and c for _t, a, b, c in tab_ok)))
 
             # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식
@@ -5216,6 +5218,55 @@ fetch = function(){ return {
             and str((rise.get("fallback") or {}).get("cond2")) == str(_c5.get("cond2"))
             and (rise.get("fallback") or {}).get("rows") == _c5.get("cond1")
             and not (rise.get("fallback") or {}).get("bad")),
+    ]
+
+    # ---- 🚀 VCP 돌파 — 데이터에서 같은 식으로 다시 계산해 화면과 맞춘다 ----
+    _vbo, _vnear, _vuni = [], [], 0
+    for _s in (mdata.get("stocks") or []):
+        _cc = _s.get("candles") or {}
+        _cl, _ch, _clo, _cv = (_cc.get(k) or [] for k in ("close", "high", "low", "volume"))
+        _cn = min(len(_cl), len(_ch), len(_clo), len(_cv))
+        if _cn < 130:
+            continue
+        _vuni += 1
+        _piv = max(_ch[_cn - 120:_cn - 5])
+        _dist = (_cl[-1] / _piv - 1) * 100
+        _bo = next((_i for _i in range(_cn - 3, _cn) if _cl[_i] > _piv and _cl[_i - 1] <= _piv), -1)
+        _vm = None
+        if _bo >= 0:
+            _base = _cv[max(0, _bo - 20):_bo]
+            if _base and sum(_base) > 0:
+                _vm = _cv[_bo] / (sum(_base) / len(_base))
+        _dds = []
+        for _k in range(3):
+            _a = _cn - 90 + _k * 30
+            _peak, _mdd = _ch[_a], 0.0
+            for _i in range(_a, _a + 30):
+                _peak = max(_peak, _ch[_i])
+                _mdd = max(_mdd, (_peak - _clo[_i]) / _peak * 100)
+            _dds.append(_mdd)
+        _shrink = _dds[0] > _dds[1] > _dds[2]
+        if _bo >= 0 and _vm is not None and _vm >= 1.3 and _dist <= 10:
+            _vbo.append(_s)
+        elif -5 <= _dist <= 0 and _shrink:
+            _vnear.append(_s)
+    _vh = res["html"]["#vcpBody"]
+    _vkpi = re.findall(r'class="vcp-kpi[^"]*"><span>[^<]*</span><b>(\d+)</b>', _vh)
+    _vcards = _vh.count('class="vcp-card')
+    checks += [
+        ("🚀 VCP 하위 탭·패널·본문", 'data-tab="vcp"' in INDEX_HTML and 'id="panel-vcp"' in INDEX_HTML
+            and 'id="vcpBody"' in INDEX_HTML),
+        (f"🚀 VCP 카드 수 = 돌파 {len(_vbo)} + 임박 {len(_vnear)}", _vcards == len(_vbo) + len(_vnear)),
+        (f"🚀 VCP KPI(돌파·임박·검증) {_vkpi}", len(_vkpi) == 3 and int(_vkpi[0]) == len(_vbo)
+            and int(_vkpi[1]) == len(_vnear) and int(_vkpi[2]) == _vuni),
+        ("🚀 VCP 카드마다 미니 차트(전고점 점선·손절 점선·거래량)", _vcards >= 1
+            and _vh.count('class="vcp-svg"') == _vcards and _vh.count('class="vcp-piv"') == _vcards
+            and _vh.count('class="vcp-stop"') == _vcards and _vh.count('class="vcp-vol"') == _vcards),
+        ("🚀 VCP 카드 상태 배지·파동 칩·4칸 수치", _vh.count('class="vcp-state') == _vcards
+            and _vh.count('class="vcp-flow"') == _vcards and _vh.count('class="vcp-stats"') == _vcards
+            and _vh.count('vf-chip') >= _vcards * 3),
+        ("🚀 VCP 카드 → 차트 이동(data-target)", _vh.count('<article class="vcp-card') == _vcards
+            and _vh.count('data-target="stock:') >= _vcards),
     ]
 
     # ---- 검증 전략 4종(듀얼 모멘텀·가치+퀄리티·VCP·수급 정배열) ----

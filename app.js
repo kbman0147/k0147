@@ -52,6 +52,10 @@
     rising: 'cond1',         // 매집 세력 포착 — 보고 있는 조건(cond1/cond2)
     risingAsset: 'ALL',      // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
     risingPeriod: '5',       // 매집 세력 포착 — 평균 기간(5일/10일/20일)
+    vcpTab: 'all',           // VCP 돌파 — 상태 필터(all/bo/near)
+    vcpAsset: 'ALL',         // VCP 돌파 — 시장 필터(전체/한국/미국/ETF)
+    vcpShow: 12,             // VCP 돌파 — 카드로 보여 줄 종목 수(더 보기로 늘린다)
+    vcpCache: null,          // VCP 계산 캐시(데이터가 바뀌면 다시 계산)
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
@@ -436,7 +440,7 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'chart', 'portfolio', 'company', 'paper', 'reversal', 'daytrading'];
+  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'chart', 'portfolio', 'company', 'paper', 'reversal', 'daytrading'];
 
   /* 상단 메뉴 7개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds 등)을 그대로
      받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다. */
@@ -444,7 +448,7 @@
     { key: 'indices', views: ['indices'] },
     { key: 'trend', views: ['reversal', 'supply'] },
     { key: 'macro', views: ['liquidity', 'bonds'] },
-    { key: 'discovery', views: ['screener', 'daytrading', 'rising'] },
+    { key: 'discovery', views: ['screener', 'daytrading', 'rising', 'vcp'] },
     { key: 'analysis', views: ['chart', 'company'] },
     { key: 'portfolio', views: ['portfolio'] },
     { key: 'paper', views: ['paper'] }
@@ -579,7 +583,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#vcpBody', '#chartBody', '#portfolioBody', '#companyBody', '#paperBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -636,6 +640,21 @@
     else bar.scrollLeft = left;
   }
 
+  /* 모바일에서 하위 탭 줄이 가로로 넘칠 때(예: 종목 발굴 4개) 활성 하위 탭이 보이게 스크롤한다. */
+  function centerActiveSubtab() {
+    var nav = null;
+    $$('.subnav').forEach(function (n) { if (!nav && !n.hidden) nav = n; });
+    if (!nav || typeof nav.scrollWidth !== 'number' || typeof nav.clientWidth !== 'number') return;
+    if (nav.scrollWidth <= nav.clientWidth + 2) return;
+    var btn = nav.querySelector ? nav.querySelector('.subtab.is-active') : null;
+    if (!btn || typeof btn.offsetLeft !== 'number' || typeof btn.offsetWidth !== 'number') return;
+    var left = btn.offsetLeft - (nav.clientWidth - btn.offsetWidth) / 2;
+    if (!isFinite(left)) return;
+    left = Math.max(0, Math.min(left, nav.scrollWidth - nav.clientWidth));
+    if (nav.scrollTo) { try { nav.scrollTo({ left: left, behavior: 'smooth' }); } catch (e) { nav.scrollLeft = left; } }
+    else nav.scrollLeft = left;
+  }
+
   function switchTab(tab) {
     var prev = STATE.tab;
     // 이미 열린 메뉴를 다시 누르면 그 안에서 보던 화면(하위 탭)을 그대로 둔다.
@@ -662,6 +681,7 @@
       if (p) p.hidden = (t !== tab);
     });
     if (tab === 'rising' && STATE.data) renderRising();
+    if (tab === 'vcp' && STATE.data) renderVcp();
     if (tab === 'indices' && STATE.data) renderSectors();   // 숨은 동안 폭을 못 재고 못 그렸다면 여기서 그린다
     if (tab === 'bonds' && STATE.data) renderBonds();
     if (tab === 'chart' && STATE.data) renderChartTab();
@@ -672,6 +692,7 @@
     if (tab === 'company') { loadKrx(); renderCompany(); }
     fitCharts();
     centerActiveTab();
+    centerActiveSubtab();
     if (typeof decorateTables === 'function') decorateTables(document);
     scrollToPanelTop();   // 고정 헤더·탭 바 아래로 본문 첫 카드가 가려지지 않게
     if (tab !== prev) pushHistory();
@@ -788,6 +809,7 @@
     renderBonds();
     renderScreener();
     renderRising();
+    renderVcp();
     if (STATE.tab === 'chart') renderChartTab();
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
@@ -6402,6 +6424,399 @@
         if (e && e.stopPropagation) e.stopPropagation();
         openCompany(b.getAttribute('data-company-link'));
       });
+    });
+    bindTargetCards(box);
+  }
+
+  /* ---------------------------------------------------------------- 🚀 VCP 돌파
+     VCP(변동성 축소 패턴) — 파동이 점점 좁아지다 전고점을 거래량과 함께 뚫는 모양을
+     종목별 일봉(최대 250봉)에서 직접 계산한다. 수집 데이터에 새 필드를 요구하지 않는다.
+
+       전고점 = 최근 120봉 중 '직전 5봉'을 뺀 구간의 최고가(고가 기준)
+       돌파   = 최근 3봉 안에서 종가가 전고점을 처음 넘고, 그날 거래량 ≥ 직전 20봉 평균 × 1.3
+       임박   = 현재가가 전고점 대비 -5%~0% + 최근 90봉 3구간의 '구간 최대 조정 폭'이
+                -a → -b → -c 로 줄어드는 종목
+       손절   = 마지막 작은 저점(최근 10봉 최저가). 돌파형은 전고점 -3%와 겹쳐 더 가까운 쪽.
+
+     판정은 모두 확정 종가 기준이고, 조건에 맞는 종목이 없으면 임의로 채우지 않고
+     가장 가까운 수축 종목을 '조건 미충족'으로 따로 보여 준다. */
+  var VCP_MIN_BARS = 130;      // 120봉 전고점 + 최근 5봉 제외 + 구간 계산 여유
+  var VCP_WIN = 90;            // 미니 차트·파동 계산에 쓰는 최근 봉수(30봉 × 3구간)
+  var VCP_SEG = 30;
+  var VCP_VOL_MIN = 1.3;       // 돌파 거래량 배수 하한
+  var VCP_VOL_STRONG = 1.5;    // '강한 거래량' 강조 기준
+  var VCP_NEAR = 5;            // 임박 — 전고점 대비 -5% 이내
+
+  function vcpMean(a, from, to) {
+    var t = 0, c = 0, i;
+    for (i = from; i < to; i++) { t += a[i] || 0; c++; }
+    return c ? t / c : null;
+  }
+
+  function vcpAnalyze(s) {
+    var c = s && s.candles;
+    if (!c) return null;
+    var cl = c.close || [], hi = c.high || [], lo = c.low || [], vo = c.volume || [], tm = c.time || [];
+    var n = Math.min(cl.length, hi.length, lo.length, vo.length, tm.length);
+    if (n < VCP_MIN_BARS) return null;
+    var i;
+    // 1) 전고점 — 최근 120봉 중 직전 5봉을 뺀 구간의 최고가
+    var ws = n - 120, we = n - 5, piv = -Infinity, pi = ws;
+    for (i = ws; i < we; i++) { if (hi[i] > piv) { piv = hi[i]; pi = i; } }
+    var close = cl[n - 1];
+    if (!(piv > 0) || !(close > 0)) return null;
+    var dist = (close / piv - 1) * 100;
+    // 2) 돌파 — 최근 3봉 안에서 종가가 전고점을 처음 넘은 날
+    var bo = -1;
+    for (i = n - 3; i < n; i++) {
+      if (cl[i] > piv && cl[i - 1] <= piv) { bo = i; break; }
+    }
+    var vmult = null;
+    if (bo >= 0) {
+      var vb = vcpMean(vo, Math.max(0, bo - 20), bo);   // 그날을 뺀 직전 20봉 평균
+      if (vb > 0) vmult = vo[bo] / vb;
+    }
+    // 오늘 거래량 배수 — 임박 카드에 쓴다(직전 20봉 평균 대비)
+    var vn = vo[n - 1] || 0;
+    var vnBase = vcpMean(vo, n - 21, n - 1);
+    var vnow = (vnBase && vnBase > 0) ? vn / vnBase : null;
+    // 3) 파동 축소 — 최근 90봉 3구간의 '구간 최대 조정 폭'(고점 대비 저점, %)
+    var dds = [];
+    for (var k = 0; k < 3; k++) {
+      var a = n - VCP_WIN + k * VCP_SEG, z = a + VCP_SEG;
+      var peak = hi[a], mdd = 0;
+      for (i = a; i < z; i++) {
+        if (hi[i] > peak) peak = hi[i];
+        var dd = peak > 0 ? (peak - lo[i]) / peak * 100 : 0;
+        if (dd > mdd) mdd = dd;
+      }
+      dds.push(Math.round(mdd * 10) / 10);
+    }
+    var shrink = dds[0] > dds[1] && dds[1] > dds[2];
+    var tight = shrink && dds[2] <= dds[0] * 0.75;
+    // 4) 거래량 마름 — 최근 5봉 평균 ÷ 최근 50봉 평균(수축 구간의 특징)
+    var v5 = vcpMean(vo, n - 5, n), v50 = vcpMean(vo, n - 50, n);
+    var vdry = (v5 && v50) ? v5 / v50 : null;
+    // 5) 이동평균 배열 — 종가 > 50일선 > 150일선 또는 20일선 > 60일선
+    var ma50 = vcpMean(cl, n - 50, n), ma150 = n >= 150 ? vcpMean(cl, n - 150, n) : null;
+    var ma = s.ma || {};
+    var align50 = !!(ma50 && ma150 && close > ma50 && ma50 > ma150);
+    var align = align50 || !!(ma.ma20 && ma.ma60 && ma.ma20 > ma.ma60 && close > ma.ma60);
+    // 6) 손절 기준 — 마지막 작은 저점(최근 10봉 최저가). 돌파형은 전고점 -3%와 겹쳐 더 가까운 쪽
+    var low10 = Infinity;
+    for (i = n - 10; i < n; i++) if (lo[i] < low10) low10 = lo[i];
+    var stop = bo >= 0 ? Math.max(low10, piv * 0.97) : low10;
+    if (!(stop > 0) || stop >= close) stop = close * 0.95;
+    var status = 'none';
+    if (bo >= 0 && vmult !== null && vmult >= VCP_VOL_MIN && dist <= 10) status = 'bo';
+    else if (dist >= -VCP_NEAR && dist <= 0 && shrink) status = 'near';
+    return {
+      s: s, code: String(s.code), name: s.name || String(s.code),
+      market: s.market || 'KR', sector: s.sector || '', etf: isEtfAsset(s),
+      n: n, hi: hi, lo: lo, cl: cl, vo: vo,
+      piv: piv, pivIdx: pi, dist: dist, close: close,
+      bo: bo, boAgo: bo >= 0 ? n - 1 - bo : null, boDate: bo >= 0 ? kstDate(tm[bo]) : '',
+      vmult: vmult, vnow: vnow, dds: dds, shrink: shrink, tight: tight, vdry: vdry,
+      align: align, alignKind: align50 ? '50·150 정배열' : (align ? '20·60 정배열' : '혼조'),
+      stop: stop, stopGap: (stop / close - 1) * 100,
+      status: status, lastDate: kstDate(tm[n - 1])
+    };
+  }
+
+  function vcpList() {
+    var d = STATE.data;
+    if (!d || !d.stocks) return [];
+    if (STATE.vcpCache && STATE.vcpCache.src === d.stocks) return STATE.vcpCache.list;
+    var list = [];
+    d.stocks.forEach(function (s) {
+      var v = vcpAnalyze(s);
+      if (v) list.push(v);
+    });
+    STATE.vcpCache = { src: d.stocks, list: list };
+    return list;
+  }
+
+  function vcpAssetCount(list, id) {
+    var f = assetFilter(id);
+    return list.filter(function (v) { return f.test(v.s); }).length;
+  }
+
+  /* 미니 차트 — 최근 90봉 고저 밴드 + 종가선, 전고점(초록 점선)·손절선(빨간 점선),
+     돌파 지점 점, 아래쪽 거래량 막대를 한 장에 담는다. 좌표는 모두 viewBox 안에서 계산한다. */
+  function vcpSvg(v) {
+    var W = VCP_WIN, off = v.n - W;
+    var Wd = 320, Ht = 118, padL = 4, padR = 10, pTop = 4, pBot = 80, vTop = 88, vBot = 115;
+    var mx = -Infinity, mn = Infinity, i, val;
+    for (i = 0; i < W; i++) {
+      val = v.hi[off + i]; if (val > mx) mx = val;
+      val = v.lo[off + i]; if (val < mn) mn = val;
+    }
+    if (v.piv > mx) mx = v.piv;
+    if (v.stop < mn) mn = v.stop;
+    var span = mx - mn;
+    if (!(span > 0)) span = 1;
+    mx += span * 0.05; mn -= span * 0.05;
+    var X = function (k) { return padL + (k * (Wd - padL - padR)) / (W - 1); };
+    var Y = function (p) { return pBot - ((p - mn) / (mx - mn)) * (pBot - pTop); };
+    var up = [], dn = [], line = [];
+    for (i = 0; i < W; i++) {
+      up.push(X(i).toFixed(1) + ',' + Y(v.hi[off + i]).toFixed(1));
+      line.push(X(i).toFixed(1) + ',' + Y(v.cl[off + i]).toFixed(1));
+    }
+    for (i = W - 1; i >= 0; i--) dn.push(X(i).toFixed(1) + ',' + Y(v.lo[off + i]).toFixed(1));
+    var vmax = 0;
+    for (i = 0; i < W; i++) if ((v.vo[off + i] || 0) > vmax) vmax = v.vo[off + i];
+    if (!(vmax > 0)) vmax = 1;
+    var bw = Math.max(1.1, ((Wd - padL - padR) / W) * 0.6);
+    var bars = '';
+    for (i = 0; i < W; i++) {
+      var bh = Math.max(0.7, ((v.vo[off + i] || 0) / vmax) * (vBot - vTop));
+      var isB = v.bo >= 0 && (off + i) === v.bo;
+      bars += '<rect x="' + (X(i) - bw / 2).toFixed(1) + '" y="' + (vBot - bh).toFixed(1) +
+        '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '"' + (isB ? ' class="bo"' : '') + ' />';
+    }
+    var pivY = Y(v.piv), stopY = Y(v.stop);
+    // 마지막 수축 구간(최근 30봉)을 은은한 띠로 칠해 '지금 다지는 자리'를 표시한다
+    var zoneX = X(2 * VCP_SEG).toFixed(1);
+    var zone = '<rect class="vcp-zone" x="' + zoneX + '" y="' + pTop + '" width="' +
+      (Wd - padR - Number(zoneX)).toFixed(1) + '" height="' + (pBot - pTop) + '" />';
+    // 파동 3구간 경계 — 카드의 '-a% → -b% → -c%' 칩과 차트를 같은 세 칸으로 읽게 한다
+    var segs = '';
+    for (i = 1; i < 3; i++) {
+      var sx = X(i * VCP_SEG).toFixed(1);
+      segs += '<line class="vcp-seg" x1="' + sx + '" y1="' + pTop + '" x2="' + sx + '" y2="' + pBot + '" />';
+    }
+    var mark;
+    if (v.bo >= 0) {
+      var bx = X(v.bo - off).toFixed(1), by = Y(v.cl[v.bo]).toFixed(1);
+      mark = '<line class="vcp-bo-v" x1="' + bx + '" y1="' + pTop + '" x2="' + bx + '" y2="' + pBot + '" />' +
+        '<circle class="vcp-halo" cx="' + bx + '" cy="' + by + '" r="6.5" />' +
+        '<circle class="vcp-dot" cx="' + bx + '" cy="' + by + '" r="3.1" />';
+    } else {
+      mark = '<circle class="vcp-dot now" cx="' + X(W - 1).toFixed(1) + '" cy="' +
+        Y(v.close).toFixed(1) + '" r="2.8" />';
+    }
+    return '<svg class="vcp-svg" viewBox="0 0 ' + Wd + ' ' + Ht + '" role="img" aria-label="' +
+      escHtml('최근 90봉 주가와 거래량, 전고점·손절선 표시') + '">' +
+      '<polygon class="vcp-band" points="' + up.concat(dn).join(' ') + '" />' +
+      zone +
+      segs +
+      '<line class="vcp-piv" x1="' + padL + '" y1="' + pivY.toFixed(1) + '" x2="' + (Wd - padR) + '" y2="' + pivY.toFixed(1) + '" />' +
+      '<line class="vcp-stop" x1="' + padL + '" y1="' + stopY.toFixed(1) + '" x2="' + (Wd - padR) + '" y2="' + stopY.toFixed(1) + '" />' +
+      '<polyline class="vcp-line" points="' + line.join(' ') + '" />' +
+      '<g class="vcp-vol">' + bars + '</g>' +
+      mark +
+      '</svg>';
+  }
+
+  function vcpLegendHtml(v) {
+    var cur = v.market === 'US' ? 'USD' : 'KRW';
+    var isBo = v.status === 'bo';
+    return '<div class="vcp-legend">' +
+      '<span class="lg piv"><i></i>전고점 ' + fmtPrice(v.piv, cur) + '</span>' +
+      '<span class="lg stop"><i></i>손절 ' + fmtPrice(v.stop, cur) + '</span>' +
+      '<span class="lg ' + (isBo ? 'bo' : 'now') + '"><i></i>' + (isBo ? '돌파 지점' : '현재가') + '</span>' +
+      '</div>';
+  }
+
+  function vcpFlowHtml(v) {
+    var chips = v.dds.map(function (x, i) {
+      var end = i === v.dds.length - 1;
+      return '<span class="vf-chip' + (end && v.shrink ? ' end' : '') + '">-' + fmt(x, 1) + '%</span>' +
+        (end ? '' : '<span class="vf-arrow" aria-hidden="true">→</span>');
+    }).join('');
+    return '<div class="vcp-flow"><span class="vf-k">파동</span>' + chips +
+      '<span class="vf-tag ' + (v.shrink ? 'ok' : 'no') + '">' +
+      (v.shrink ? '수축 ' + (v.tight ? '완료' : '진행') : '수축 미확인') + '</span>' +
+      '</div>';
+  }
+
+  function vcpCardHtml(v) {
+    var cur = v.market === 'US' ? 'USD' : 'KRW';
+    var isBo = v.status === 'bo';
+    var strong = isBo && v.vmult !== null && v.vmult >= VCP_VOL_STRONG;
+    var volTxt = isBo ? (v.vmult === null ? '—' : fmt(v.vmult, 2) + '×')
+      : (v.vdry === null ? '—' : fmt(v.vdry, 2) + '×');
+    var volEm = isBo ? (strong ? '강한 거래량 · 20봉 평균' : '직전 20봉 평균 대비') : '5일 평균 · 50일 대비';
+    return '<article class="vcp-card ' + v.status + (strong ? ' strong' : '') + '" data-target="stock:' +
+      escHtml(v.code) + '" role="button" tabindex="0" aria-label="' + escHtml(v.name) + ' — 차트 분석 열기">' +
+      '<div class="vcp-top">' +
+        '<div class="vcp-id"><b>' + escHtml(v.name) + '</b><small>' + escHtml(v.code) + ' · ' +
+          (v.etf ? 'ETF' : (v.market === 'US' ? '미국' : '한국')) +
+          (v.sector ? ' · ' + escHtml(v.sector) : '') + '</small></div>' +
+        '<span class="vcp-state ' + (isBo ? 'bo' : 'near') + (strong ? ' strong' : '') + '">' +
+          (isBo ? '🚀 돌파 확정' : '⚡ 돌파 임박') + '</span>' +
+      '</div>' +
+      '<div class="vcp-chart">' + vcpSvg(v) + '</div>' +
+      vcpLegendHtml(v) +
+      vcpFlowHtml(v) +
+      '<div class="vcp-stats">' +
+        '<div class="vcp-v piv"><span>' + (isBo ? '전고점 대비' : '전고점까지') + '</span>' +
+          '<b class="' + (isBo ? 'hl-bull' : 'hl-key') + '">' + pct(v.dist, 1) + '</b>' +
+          '<em>' + (isBo ? (v.boAgo === 0 ? '오늘 종가 돌파' : v.boAgo + '일 전 돌파') : '전고점 바로 아래') + '</em></div>' +
+        '<div class="vcp-v vol"><span>' + (isBo ? '돌파 거래량' : '최근 거래량') + '</span>' +
+          '<b class="' + (strong ? 'hl-bull' : (isBo ? 'hl-key' : '')) + '">' + volTxt + '</b>' +
+          '<em>' + volEm + '</em></div>' +
+        '<div class="vcp-v stop"><span>손절 기준가</span><b>' + fmtPrice(v.stop, cur) + '</b>' +
+          '<em>현재가 대비 ' + pct(v.stopGap, 1) + '</em></div>' +
+        '<div class="vcp-v align"><span>이동평균</span><b class="' + (v.align ? 'up' : '') + '">' +
+          (v.align ? '정배열' : '혼조') + '</b><em>' + v.alignKind + '</em></div>' +
+      '</div>' +
+      '</article>';
+  }
+
+  /* 조건 미충족이지만 가장 가까운 종목 — 카드로 올리지 않고 '참고'로만 보여 준다(추정 금지). */
+  function vcpRefRows(list, asset) {
+    var out = [];
+    list.forEach(function (v) {
+      if (!asset.test(v.s) || v.status !== 'none') return;
+      if (v.bo >= 0 && v.vmult !== null && v.vmult >= VCP_VOL_MIN && v.dist > 10) {
+        out.push({ v: v, why: '돌파 후 +' + fmt(v.dist, 1) + '% 확장 (진입 구간 지남)', k: Math.abs(v.dist) });
+      } else if (v.bo >= 0 && v.vmult !== null && v.vmult < VCP_VOL_MIN) {
+        out.push({ v: v, why: '거래량 ' + fmt(v.vmult, 2) + '× (1.3× 미만)', k: 0 });
+      } else if (v.shrink && v.dist <= 0 && v.dist >= -15) {
+        out.push({ v: v, why: '전고점 -5% 밖', k: Math.abs(v.dist) });
+      }
+    });
+    out.sort(function (a, b) { return (a.k || 0) - (b.k || 0); });
+    return out.slice(0, 4);
+  }
+
+  function vcpFlowText(v) {
+    return '-' + fmt(v.dds[0], 1) + '% → -' + fmt(v.dds[1], 1) + '% → -' + fmt(v.dds[2], 1) + '%';
+  }
+
+  function vcpRefHtml(rows) {
+    if (!rows.length) return '';
+    return '<div class="vcp-ref">' +
+      '<div class="vcp-ref-head"><b>참고 · 조건 미충족 근접 종목</b>' +
+      '<span>조건을 낮춰 카드로 채우지 않고, 가장 가까운 ' + rows.length + '종목만 표시합니다</span></div>' +
+      rows.map(function (r) {
+        var v = r.v;
+        return '<button type="button" class="vcp-ref-row" data-target="stock:' + escHtml(v.code) + '">' +
+          '<span class="rf-name">' + escHtml(v.name) + '<small>' + escHtml(v.code) + ' · ' +
+            (v.etf ? 'ETF' : (v.market === 'US' ? '미국' : '한국')) + '</small></span>' +
+          '<span class="rf-dist">' + pct(v.dist, 1) + '</span>' +
+          '<span class="rf-flow">' + vcpFlowText(v) + '</span>' +
+          '<span class="rf-why">' + escHtml(r.why) + '</span>' +
+          '</button>';
+      }).join('') + '</div>';
+  }
+
+  function vcpEmptyHtml(tab, boN, nearN, uniN, refN) {
+    var what = tab === 'bo' ? '최근 3거래일 안 거래량 1.3배 돌파' :
+      (tab === 'near' ? '전고점 -5% 이내 파동 수축' : 'VCP 조건(돌파·임박)');
+    var hint;
+    if (!boN && !nearN) {
+      hint = '오늘 확정 종가 기준으로 조건 충족 종목이 0건입니다. ' +
+        (refN ? '기준을 임의로 낮춰 채우지 않고, 아래 참고 목록에서 가장 가까운 수축 종목만 보여 드립니다.'
+              : '가까운 수축 종목도 없습니다 — 시장 필터를 ‘전 시장’으로 넓혀 보세요.');
+    } else if (tab === 'bo') {
+      hint = '돌파 확정 0건 — 임박 ' + nearN + '건은 ⚡ 임박에서 볼 수 있습니다.';
+    } else {
+      hint = '임박 0건 — 돌파 ' + boN + '건은 🚀 돌파에서 볼 수 있습니다.';
+    }
+    return '<div class="vcp-empty"><b>' + what + ' 0건</b><p>' + hint + '</p>' +
+      '<p class="vcp-empty-n">검증 ' + uniN + '종목 · 기준일 확정 종가</p></div>';
+  }
+
+  function renderVcp() {
+    var box = $('#vcpBody');
+    if (!box) return;
+    if (!STATE.data) {
+      box.innerHTML = '<div class="skeleton">VCP 데이터를 불러오는 중 <span class="loading-dot"></span></div>';
+      return;
+    }
+    var list = vcpList();
+    if (!list.length) {
+      box.innerHTML = '<div class="vcp-empty"><b>VCP를 계산할 일봉이 부족합니다</b>' +
+        '<p>종목별 일봉이 ' + VCP_MIN_BARS + '봉 이상 있어야 전고점과 파동을 계산할 수 있습니다.</p></div>';
+      return;
+    }
+    if (!STATE.vcpAsset) STATE.vcpAsset = 'ALL';
+    if (['all', 'bo', 'near'].indexOf(STATE.vcpTab) < 0) STATE.vcpTab = 'all';
+    var asset = assetFilter(STATE.vcpAsset);
+    var inAsset = list.filter(function (v) { return asset.test(v.s); });
+    var bo = inAsset.filter(function (v) { return v.status === 'bo'; });
+    var near = inAsset.filter(function (v) { return v.status === 'near'; });
+    bo.sort(function (a, b) {
+      var d = (b.vmult || 0) - (a.vmult || 0);
+      return d !== 0 ? d : a.dist - b.dist;
+    });
+    near.sort(function (a, b) {
+      var d = b.dist - a.dist;              // 전고점에 가까운 순(-0.1% … -5%)
+      return d !== 0 ? d : (a.vdry || 9) - (b.vdry || 9);
+    });
+    var cards = STATE.vcpTab === 'bo' ? bo : (STATE.vcpTab === 'near' ? near : bo.concat(near));
+    var limit = Math.max(6, STATE.vcpShow || 12);
+    var shown = cards.slice(0, limit);
+    var asof = list[0].lastDate || asOfStamp((STATE.data.meta || {}));
+
+    var hero = '<div class="vcp-hero">' +
+      '<div class="vcp-kpi bo"><span>🚀 돌파 확정</span><b>' + bo.length + '</b><em>3일 내 종가 돌파 · 거래량 1.3×↑</em></div>' +
+      '<div class="vcp-kpi near"><span>⚡ 돌파 임박</span><b>' + near.length + '</b><em>전고점 -5% 이내 · 파동 수축</em></div>' +
+      '<div class="vcp-kpi"><span>검증 종목</span><b>' + inAsset.length + '</b><em>일봉 ' + VCP_MIN_BARS + '봉 이상</em></div>' +
+      '<div class="vcp-hero-asof">' + (asset.id === 'ALL' ? '전체' : asset.emoji + ' ' + asset.label) +
+        ' · 기준일 ' + asof + ' 종가</div>' +
+      '</div>';
+
+    var tabDefs = [['all', '전체', bo.length + near.length], ['bo', '🚀 돌파', bo.length], ['near', '⚡ 임박', near.length]];
+    var filters = '<div class="vcp-filters" role="tablist" aria-label="VCP 상태">' +
+      tabDefs.map(function (t) {
+        var on = STATE.vcpTab === t[0];
+        return '<button type="button" class="vcp-chip' + (t[0] === 'all' ? '' : ' ' + t[0]) + (on ? ' on' : '') +
+          '" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-vcp-tab="' + t[0] + '">' +
+          t[1] + '<span class="cnt">' + t[2] + '</span></button>';
+      }).join('') +
+      '<span class="vcp-fsep" aria-hidden="true"></span>' +
+      ASSET_FILTERS.map(function (a) {
+        var on = STATE.vcpAsset === a.id;
+        return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-vcp-asset="' + a.id +
+          '" title="' + escHtml(a.desc) + '">' + a.emoji + ' ' +
+          (a.id === 'ALL' ? '전 시장' : a.label.replace(' 주식', '')) +
+          '<span class="cnt">' + vcpAssetCount(list, a.id) + '</span></button>';
+      }).join('') +
+      '</div>';
+
+    var refRows = vcpRefRows(list, asset);
+    var grid = shown.length
+      ? '<div class="vcp-grid">' + shown.map(vcpCardHtml).join('') + '</div>' +
+        (cards.length > shown.length
+          ? '<button type="button" class="vcp-more" data-vcp-more="1">더 보기 (' + shown.length + ' / ' + cards.length + '종목)</button>'
+          : '')
+      : vcpEmptyHtml(STATE.vcpTab, bo.length, near.length, inAsset.length, refRows.length);
+
+    var ref = vcpRefHtml(refRows);
+    var note = foldNote('VCP 산출 기준',
+      '<p>전고점 = 최근 120봉 중 직전 5봉을 뺀 구간의 최고가. 돌파 = 최근 3봉 안에서 종가가 전고점을 처음 넘고 ' +
+      '그날 거래량이 직전 20봉 평균의 1.3배 이상(1.5배 이상은 강한 거래량으로 강조). ' +
+      '돌파 후 전고점 대비 +10%를 넘게 달아난 종목은 진입 구간을 지난 것으로 보고 카드에서 벌려 참고에 둡니다. ' +
+      '임박 = 현재가가 전고점 대비 -5% 이상 -0% 이하이고, 최근 90봉을 30봉씩 3구간으로 나눈 구간 최대 조정 폭이 ' +
+      '-a → -b → -c 로 줄어든 종목. 파동 축소 칩의 세 숫자는 그 세 구간의 고점 대비 최대 조정 폭입니다. ' +
+      '손절 기준가 = 최근 10봉 최저가(마지막 작은 저점), 돌파형은 전고점 -3%와 겹쳐 더 가까운 쪽. ' +
+      '모두 확정 종가·일봉 기준이라 장중 실시간과 다를 수 있고, 조건에 못 미친 종목은 카드로 올리지 않습니다. ' +
+      '기술적 패턴 참고용이며 매수·매도 권유가 아닙니다.</p>');
+
+    box.innerHTML = hero + filters + grid + ref + note;
+
+    $$('[data-vcp-tab]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.vcpTab = b.getAttribute('data-vcp-tab');
+        STATE.vcpShow = 12;
+        renderVcp();
+      });
+    });
+    $$('[data-vcp-asset]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.vcpAsset = b.getAttribute('data-vcp-asset');
+        STATE.vcpShow = 12;
+        renderVcp();
+      });
+    });
+    var more = $('[data-vcp-more]', box);
+    if (more) more.addEventListener('click', function () {
+      STATE.vcpShow = (STATE.vcpShow || 12) + 12;
+      renderVcp();
     });
     bindTargetCards(box);
   }

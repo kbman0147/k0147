@@ -365,6 +365,7 @@ def _evaluate(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "price": _round_price(nd["price"]),
         "change_pct": round(chg, 2),
         "value_eok": round(nd["value_eok"], 1),
+        "market_cap": s.get("market_cap"),
         "volume_ratio": round(nd["volume_ratio"], 2),
         "vwap": _round_price(nd["vwap"]),
         "atr_pct": round(nd["atr_pct"], 2) if nd["atr_pct"] else None,
@@ -625,12 +626,37 @@ def build(stocks: Optional[Sequence[Dict[str, Any]]],
 # CLI
 # --------------------------------------------------------------------------------------
 
+def with_pre(block: Optional[Dict[str, Any]], prev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """당일 첫 수집 스냅샷(pre)을 블록에 남긴다.
+
+    장전(08:30 첫 수집) 후보와 장중·장마감 후보를 나란히 비교하는 자료다.
+    같은 날짜의 pre 가 이미 있으면 그대로 두고, 날짜가 바뀌면 이번 블록으로 새로 잡는다.
+    """
+    blk = dict(block or {})
+    prev = prev or {}
+    stamp = str(blk.get("generated_at") or "")[:10].replace("-", "")
+    old = prev.get("pre") or {}
+    if old and str(old.get("day") or "") == stamp and (old.get("picks") or []):
+        blk["pre"] = old
+        return blk
+    picks = [{
+        "code": p.get("code"), "name": p.get("name"), "rank": p.get("rank"),
+        "score": p.get("score"), "price": p.get("price"), "change_pct": p.get("change_pct"),
+        "type": p.get("type"), "type_key": p.get("type_key"), "market_cap": p.get("market_cap"),
+    } for p in (blk.get("picks") or [])]
+    if picks:
+        blk["pre"] = {"day": stamp, "at": blk.get("generated_at"), "asof": blk.get("asof"),
+                      "env": (blk.get("env") or {}).get("label", ""), "picks": picks}
+    return blk
+
+
 def _rebuild(path: str) -> int:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     blk = build(stocks=data.get("stocks"), reversal=data.get("trend_reversal"),
                 supply=data.get("supply"),
                 warn=lambda m: print("  ! " + m, file=sys.stderr))
+    blk = with_pre(blk, data.get("daytrading"))
     data["daytrading"] = blk
     counts = data.setdefault("meta", {}).setdefault("counts", {})
     counts["daytrading_env"] = (blk.get("env") or {}).get("label")

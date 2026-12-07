@@ -6575,6 +6575,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _blk = _dt.build(stocks=prev_data.get("stocks"),
                              reversal=prev_data.get("trend_reversal"),
                              supply=prev_data.get("supply"), warn=warn)
+            _blk = _dt.with_pre(_blk, prev_data.get("daytrading"))
         except Exception as _e:                 # noqa: BLE001 — 부가 데이터라 기존 값을 그대로 둔다
             warn(f"오늘의 단타 생성 실패 — {_e}")
             return 1
@@ -6725,6 +6726,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     try:
         import daytrading as _dt
         daytrading = _dt.build(stocks=stocks, reversal=reversal, supply=supply, warn=warn)
+        daytrading = _dt.with_pre(daytrading, prev.get("daytrading"))
         _env = daytrading.get("env") or {}
         _first = (daytrading.get("picks") or [{}])[0].get("name")
         print("[fetch] 🎯 오늘의 단타 '{}' — 후보 {}종목 (1위 {})".format(

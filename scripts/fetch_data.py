@@ -5301,16 +5301,47 @@ DART_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, 
 # DART 공시검색이 인식하는 정식 상호 (약칭으로는 검색되지 않는 경우)
 DART_NAME_ALIAS = {"현대차": "현대자동차"}
 
+# DART 공개 페이지는 GitHub 러너에서 응답이 끊기거나 SSL 핸드셰이크·읽기가 타임아웃되는 일이 잦다.
+# 사업자등록번호·공시는 보조 정보이므로, 연속 실패가 쌓이거나 총 대기 시간이 예산을 넘으면
+# 이번 실행에서는 남은 DART 조회를 통째로 건너뛴다(워크플로 15분 제한 안에서 본 수집을 지키기 위함).
+DART_TIMEOUT = 8                    # 요청당 대기(초)
+DART_FAIL_LIMIT = 6                 # 연속 실패 허용 횟수
+DART_BUDGET_SECONDS = 120           # DART 조회에 쓸 수 있는 총 시간(초)
+_DART_STATE: Dict[str, Any] = {"fail_streak": 0, "disabled": False, "started": None}
+
+
+def _dart_skip() -> bool:
+    """DART 조회를 이번 실행에서 건너뛸지 판정한다(연속 실패 또는 시간 예산 초과)."""
+    st = _DART_STATE
+    if st["disabled"]:
+        return True
+    started = st["started"]
+    if started is not None and time.time() - started > DART_BUDGET_SECONDS:
+        st["disabled"] = True
+        warn(f"DART 조회 {DART_BUDGET_SECONDS}초 예산 초과 — 이번 실행의 남은 DART 조회를 건너뜁니다.")
+        return True
+    return False
+
 
 def _dart_get(url: str) -> Optional[str]:
     """DART 공개 페이지(HTML) 요청. 실패 시 None."""
+    st = _DART_STATE
+    if st["started"] is None:
+        st["started"] = time.time()
+    if _dart_skip():
+        return None
     req = urllib.request.Request(url, headers={"User-Agent": DART_UA, "Referer": "https://dart.fss.or.kr/"})
     try:
-        with urllib.request.urlopen(req, timeout=25) as r:
+        with urllib.request.urlopen(req, timeout=DART_TIMEOUT) as r:
             raw = r.read()
     except Exception as e:
+        st["fail_streak"] += 1
         warn(f"DART 요청 실패 {url} :: {e}")
+        if st["fail_streak"] >= DART_FAIL_LIMIT and not st["disabled"]:
+            st["disabled"] = True
+            warn(f"DART 연속 {st['fail_streak']}회 실패 — 이번 실행의 남은 DART 조회를 건너뜁니다.")
         return None
+    st["fail_streak"] = 0
     for enc in ("utf-8", "euc-kr", "cp949"):
         try:
             return raw.decode(enc)

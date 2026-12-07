@@ -2660,6 +2660,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         "etfall": ("discovery", "etfall"),
         "chart": ("analysis", None),
         "company": ("analysis", "company"),
+        "report": ("analysis", "report"),
         "portfolio": ("portfolio", None),
         "paper": ("paper", None),
     }
@@ -3722,7 +3723,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ]
                 ctp.close()
 
-            # (4-b-2) 모바일 13개 화면 — 레이아웃 뷰포트 확장(가로 삐져나옴)·넘치는 표 전수 점검
+            # (4-b-2) 모바일 15개 화면 — 레이아웃 뷰포트 확장(가로 삐져나옴)·넘치는 표 전수 점검
             OVER_JS = """() => {
               const vw = innerWidth;
               const panel = document.querySelector('.panel:not([hidden])') || document.body;
@@ -3756,6 +3757,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                                           ("daytrading", "discovery", "daytrading"), ("rising", "discovery", "rising"),
                                           ("vcp", "discovery", "vcp"),
                                           ("chart", "analysis", None), ("company", "analysis", "company"),
+                                          ("report", "analysis", "report"),
                                           ("portfolio", "portfolio", None), ("paper", "paper", None)):
                     if not goto_view(pgm2, _view):
                         _bad_view.append(_view + ":open")
@@ -3766,7 +3768,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         _bad_view.append(f"{_view}:줌{_ov.get('vw')}")
                     elif _ov.get("wide") or _ov.get("tables"):
                         _bad_view.append(f"{_view}:넘침{( _ov.get('wide') or [])}{_ov.get('tables')}")
-                out.append((f"{_w}px 13개 화면 가로 넘침·레이아웃 확장 0건"
+                out.append((f"{_w}px 15개 화면 가로 넘침·레이아웃 확장 0건"
                             + (f" (문제 {_bad_view})" if _bad_view else ""), not _bad_view))
                 ctm.close()
 
@@ -4069,7 +4071,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
 
             # 2) 7개 메뉴 · 13개 화면 전환 (묶인 메뉴는 하위 탭까지)
             tab_ids = ["indices", "reversal", "supply", "liquidity", "bonds", "screener",
-                       "daytrading", "rising", "vcp", "etfall", "chart", "company", "portfolio", "paper"]
+                       "daytrading", "rising", "vcp", "etfall", "chart", "company", "report", "portfolio", "paper"]
             tab_ok = []
             for tid in tab_ids:
                 click_view(tid)
@@ -4084,7 +4086,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 tab_ok.append((tid, shown, active, length > 120))
             failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
                            for t, a, b, c in tab_ok if not (a and b and c)]
-            out.append(("버튼: 7개 메뉴 · 14개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+            out.append(("버튼: 7개 메뉴 · 15개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
                         all(a and b and c for _t, a, b, c in tab_ok)))
 
             # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식
@@ -5069,21 +5071,30 @@ fetch = function(){ return {
     # ---- 📰 오늘의 주요 뉴스 (지수·시황 탭) ----
     news = res.get("news") or {}
     mn_data = mdata.get("market_news") or {}
-    mn_items = [it for c in (mn_data.get("categories") or []) for it in (c.get("items") or [])]
+    mn_cats = [c for c in (mn_data.get("categories") or []) if (c.get("items") or [])]
+    mn_items = [it for c in mn_cats for it in (c.get("items") or [])]
+    mn_auto = bool(mn_data.get("auto_curated"))     # RSS 자동 분류 카드는 요약이 없을 수 있다
     mn_bad_items = [it.get("headline") for it in mn_items
                     if not str(it.get("headline") or "").strip()
-                    or not str(it.get("summary") or "").strip()
+                    or (not mn_auto and not str(it.get("summary") or "").strip())
                     or not re.match(r"^https?://", str((it.get("sources") or [{}])[0].get("url") or ""))]
+    mn_src_n = sum(len(it.get("sources") or []) for it in mn_items)
+    mn_names = sorted({str(s.get("name") or "") for it in mn_items for s in (it.get("sources") or [])
+                       if str(s.get("name") or "").strip()})
+    _mn_html = str(news.get("html") or "")
+    _mn_name_miss = [n for n in mn_names if n not in _mn_html]
     _dd = str((mdata.get("meta") or {}).get("data_date") or "")
     # data_date 는 '20261203' 형식 — 뉴스 기준일(YYYY-MM-DD)과 같은 날인지 비교한다.
     _dd_iso = _dd if "-" in _dd else (f"{_dd[:4]}-{_dd[4:6]}-{_dd[6:8]}" if len(_dd) >= 8 else _dd)
     checks += [
         ("오늘의 주요 뉴스 카드", bool(news.get("card")) and bool(news.get("title"))),
         ("뉴스 기준일 표시(연.월.일)", str(news.get("asof") or "").startswith(mn_data.get("asof_label") or "x")),
-        ("뉴스 분류 4 · 기사 5건", news.get("cats") == 4 and news.get("items") == 5
-            and news.get("dataCats") == 4 and news.get("dataItems") == 5),
-        ("뉴스 제목 전부 원문 링크(새 창·noopener)", news.get("extLinks") == 5),
-        ("뉴스 출처 링크·출처명", (news.get("srcLinks") or 0) >= 5 and (news.get("srcNames") or 0) >= 4),
+        (f"뉴스 분류 {len(mn_cats)} · 기사 {len(mn_items)}건",
+         news.get("cats") == len(mn_cats) and news.get("items") == len(mn_items)
+            and news.get("dataCats") == len(mn_cats) and news.get("dataItems") == len(mn_items)),
+        (f"뉴스 제목 전부 원문 링크(새 창·noopener) {len(mn_items)}건", news.get("extLinks") == len(mn_items)),
+        (f"뉴스 출처 링크 {mn_src_n}개 · 출처명 {len(mn_names)}종 모두 표시",
+         (news.get("srcLinks") or 0) >= len(mn_items) and not _mn_name_miss),
         ("뉴스 기준일이 오늘이면 '지남' 배지 없음", news.get("stale") is False
             and bool(_dd_iso) and mn_data.get("asof") == _dd_iso),
         ("자동 수집 헤드라인 접힘", bool(news.get("auto"))),
@@ -5092,6 +5103,8 @@ fetch = function(){ return {
     ]
     if mn_bad_items:
         print("  !! 뉴스 항목 누락:", mn_bad_items)
+    if _mn_name_miss:
+        print("  !! 화면에 안 보이는 출처명:", _mn_name_miss)
 
     # ---- 🔥 매집 세력 포착 (기간 5·10·20일 × N일 평균 거래량 ≥ 3배 × N영업일 주가 ≤ +3%) ----
     rise = res.get("rise") or {}

@@ -13,6 +13,17 @@
   --text-faint: #66748c;
   --accent: #4f8cff;
   --accent-soft: rgba(79, 140, 255, .14);
+  /* 1차 메뉴(대메뉴) 전용 색 — 2차 밑줄 탭과 섞이지 않게 '채워진 세그먼트'로 그린다.
+     라이트는 진한 네이비, 다크는 어두운 배경에서도 도드라지는 선명한 블루. */
+  --nav-bg: #151b28;
+  --nav-border: #2b3648;
+  --nav-fg: #a5b2c8;
+  --nav-hover-bg: #1a2130;
+  --nav-hover-border: #3b4960;
+  --nav-hover-fg: #e8edf7;
+  --nav-active-bg: #2f6df6;
+  --nav-active-fg: #ffffff;
+  --nav-active-shadow: 0 5px 16px rgba(47, 109, 246, .34), inset 0 1px 0 rgba(255, 255, 255, .16);
   --up: #f04452;
   --down: #3b82f6;
   --warn: #ffb020;
@@ -39,6 +50,16 @@ html[data-theme="light"] {
   --text-faint: #8b97ab;
   --accent: #2563eb;
   --accent-soft: rgba(37, 99, 235, .1);
+  /* 라이트: 1차 메뉴 활성 = 진한 네이비(#0f172a)로 꽉 채운 세그먼트 */
+  --nav-bg: #ffffff;
+  --nav-border: #dbe2ef;
+  --nav-fg: #52607a;
+  --nav-hover-bg: #f1f5fd;
+  --nav-hover-border: #c2d0e8;
+  --nav-hover-fg: #0f1726;
+  --nav-active-bg: #0f172a;
+  --nav-active-fg: #ffffff;
+  --nav-active-shadow: 0 5px 14px rgba(15, 23, 42, .22), inset 0 1px 0 rgba(255, 255, 255, .09);
   --up: #d92d4b;
   --down: #2563eb;
   --warn: #b47407;
@@ -115,12 +136,14 @@ button { font-family: inherit; }
 .icon-btn:hover { color: var(--text); border-color: var(--accent); }
 .icon-btn:active { transform: scale(.96); }
 
-/* ---------- 탭 ----------
-   데스크톱: 7개 메뉴를 같은 폭의 한 줄로(가운데 정렬). 좁아지면 모바일 4+3 그리드. */
+/* ---------- 1차 메뉴(대메뉴) ----------
+   데스크톱: 7개 메뉴를 같은 폭의 한 줄로(가운데 정렬). 좁아지면 모바일 4+3 그리드.
+   모양은 알약이 아닌 '둥근 사각 세그먼트'(11px)로, 비활성은 카드 톤·활성은 꽉 채운 진한 색.
+   2차 하위 탭(.subnav)은 배경 없는 밑줄 탭이라 두 층이 한눈에 구분된다. */
 .tabs {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  gap: 5px;
   /* 본문(최대 1280px)과 같은 폭을 넘지 않게 좌우 여백을 넓혀 가운데 정렬한다. */
   padding: 7px max(18px, calc((100% - 1280px) / 2)) 8px;
   position: sticky; top: var(--topbar-h); z-index: 20;
@@ -129,47 +152,62 @@ button { font-family: inherit; }
   border-bottom: 1px solid var(--line-soft);
 }
 .tab {
-  min-width: 0; padding: 6px 4px; border-radius: 999px;
-  background: transparent; border: 1px solid transparent;
-  color: var(--text-dim); font-size: 12.5px; font-weight: 700; cursor: pointer;
-  transition: .15s; text-align: center; letter-spacing: -.02em;
+  min-width: 0; padding: 8px 5px; border-radius: 11px;
+  background: var(--nav-bg); border: 1px solid var(--nav-border);
+  color: var(--nav-fg); font-size: 13.5px; font-weight: 700; cursor: pointer;
+  transition: color .15s, background .15s, border-color .15s, box-shadow .15s;
+  text-align: center; letter-spacing: -.02em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   display: inline-grid; place-items: center;
 }
 .tab .t-ico { margin-right: 4px; }
 .tab .t-short { display: none; }
-.tab:hover { color: var(--text); background: var(--card); }
-.tab.is-active {
-  color: #fff; background: linear-gradient(135deg, var(--accent), #6b7dff);
+.tab:hover {
+  color: var(--nav-hover-fg); background: var(--nav-hover-bg);
+  border-color: var(--nav-hover-border);
+}
+.tab.is-active, .tab.is-active:hover {
+  color: var(--nav-active-fg); background: var(--nav-active-bg);
+  border-color: var(--nav-active-bg);
   font-weight: 800;
-  box-shadow: 0 4px 14px rgba(79, 140, 255, .3);
+  box-shadow: var(--nav-active-shadow);
 }
 html[data-theme="light"] .tab.is-active { color: #fff; }
 
-/* ---------- 하위 탭(묶인 메뉴 안에서 전환) ----------
-   상단 메뉴 바로 아래 본문 첫 줄에 놓고, 그 메뉴가 열려 있을 때만 보인다. */
+/* ---------- 2차 메뉴(하위 탭) ----------
+   상단 메뉴 바로 아래 본문 첫 줄에 놓고, 그 메뉴가 열려 있을 때만 보인다.
+   1차와 형태를 완전히 달리한 '밑줄 탭 바' — 배경·알약 테두리 없이 가벼운 텍스트만 두고,
+   활성 탭만 파란 볼드 + 하단 3px 파란 밑줄. 높이·글자도 1차보다 한 단계 작다. */
 .subnav {
-  display: flex; flex-wrap: wrap; gap: 6px;
-  margin: 0 0 12px; padding: 0 0 8px;
-  border-bottom: 1px solid var(--line-soft);
+  display: flex; flex-wrap: wrap; gap: 0 2px;
+  margin: 0 0 12px; padding: 0 2px;
+  border-bottom: 1px solid var(--line);
 }
 .subnav[hidden] { display: none !important; }
 .subtab {
-  padding: 6px 12px; border-radius: 999px;
-  background: var(--bg-soft); border: 1px solid var(--line);
-  color: var(--text-dim); font-size: 12.5px; font-weight: 700; cursor: pointer;
-  transition: .15s; white-space: nowrap; letter-spacing: -.02em;
+  position: relative;
+  padding: 5px 11px 9px; margin-bottom: -1px;
+  background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  color: var(--text-dim); font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: color .15s, border-color .15s; white-space: nowrap; letter-spacing: -.01em;
 }
-.subtab:hover { color: var(--text); border-color: var(--accent); }
-.subtab.is-active {
-  color: #fff; border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), #6b7dff);
-  box-shadow: 0 3px 10px rgba(79, 140, 255, .28);
+.subtab:hover { color: var(--text); border-bottom-color: var(--line); }
+.subtab .s-ico { margin-right: 1px; }
+.subtab.is-active, .subtab.is-active:hover {
+  color: var(--accent); font-weight: 700;
+  border-bottom-color: var(--accent);
+  background: none; box-shadow: none;
 }
-@media (max-width: 560px) {
-  .subnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+@media (max-width: 768px) {
+  /* 4개짜리 하위 탭(종목 발굴)도 한 줄에 담기게 글자·여백을 줄인다. 넘칠 때만 가로 스크롤(활성 탭 자동 중앙). */
+  .subnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0 1px; padding: 0; }
   .subnav::-webkit-scrollbar { display: none; }
-  .subtab { flex: 0 0 auto; padding: 6px 10px; font-size: 12px; }
+  .subtab { flex: 0 0 auto; padding: 5px 8px 8px; font-size: 12px; }
+}
+@media (max-width: 430px) {
+  /* 좁은 폰폭에서는 이모지를 빼고 여백을 조여 4개가 스크롤 없이 한 줄에 들어오게 한다(상단 메뉴와 같은 방식). */
+  .subtab { padding: 5px 6px 8px; font-size: 12px; letter-spacing: -.02em; }
+  .subtab .s-ico { display: none; }
 }
 
 main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
@@ -881,11 +919,8 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
   }
   .tab {
     display: grid; place-items: center;
-    padding: 7px 6px; font-size: 12px;
-    border-color: var(--line-soft);
-    background: color-mix(in srgb, var(--card) 55%, transparent);
+    padding: 8px 6px; font-size: 13px;
   }
-  .tab.is-active { border-color: transparent; }
   /* 태블릿은 두 줄이 되므로 이모지를 빼 높이를 줄인다(모바일과 같은 방식) */
   .tab .t-ico { display: none; }
 }
@@ -1047,7 +1082,7 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   .pill { font-size: 10px; padding: 4px 8px; }
   .icon-btn { width: 36px; height: 36px; font-size: 17px; border-radius: 10px; }
   .tabs { padding: 6px 9px 7px; gap: 5px; }
-  .tab { font-size: 11.5px; padding: 6px 11px; line-height: 1.3; }
+  .tab { font-size: 12.5px; padding: 7px 4px; line-height: 1.3; }
   main { padding: 12px 13px 32px; }
   .grid-cards { grid-template-columns: minmax(0, 1fr); }
   .price { font-size: 20px; }
@@ -1086,8 +1121,8 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
     display: grid; place-items: center;
     grid-column: span 3;
     width: 100%; min-width: 0; max-width: none;
-    margin: 0; padding: 7px 2px;
-    font-size: 11.5px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em;
+    margin: 0; padding: 8px 2px;
+    font-size: 12.5px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     border-radius: 10px;
   }
@@ -1098,10 +1133,10 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 }
 @media (max-width: 400px) {
   .tabs { gap: 4px; padding: 6px 7px 7px; }
-  .tab { padding: 7px 1px; font-size: 11px; border-radius: 9px; }
+  .tab { padding: 7px 1px; font-size: 12px; border-radius: 10px; }
 }
 @media (max-width: 340px) {
-  .tab { font-size: 10.5px; padding: 6px 1px; letter-spacing: -.03em; }
+  .tab { font-size: 11px; padding: 7px 1px; letter-spacing: -.03em; }
 }
 
 /* ---------- 지수·시황 첫 화면: 시황 스트립 + 오늘의 요약 2단 ---------- */

@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261207-1" />
+<link rel="stylesheet" href="styles.css?v=20261207-2" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -84,8 +84,8 @@
 
   <!-- ② ⚡ 추세·수급 (추세전환감지 + 수급) -->
   <div class="subnav" data-group="trend" role="tablist" aria-label="추세·수급 하위 메뉴" hidden>
-    <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true">⚡ 추세전환감지</button>
-    <button class="subtab" data-tab="supply" role="tab" aria-selected="false">📊 수급·프로그램</button>
+    <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">⚡ </span>추세전환감지</button>
+    <button class="subtab" data-tab="supply" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">📊 </span>수급·프로그램</button>
   </div>
   <section class="panel" id="panel-reversal" role="tabpanel" aria-labelledby="tab-trend" hidden>
     <div class="panel-head">
@@ -105,8 +105,8 @@
 
   <!-- ③ 💧 유동성·채권 -->
   <div class="subnav" data-group="macro" role="tablist" aria-label="유동성·채권 하위 메뉴" hidden>
-    <button class="subtab is-active" data-tab="liquidity" role="tab" aria-selected="true">💧 유동성·예탁금</button>
-    <button class="subtab" data-tab="bonds" role="tab" aria-selected="false">🏦 국채·금리차</button>
+    <button class="subtab is-active" data-tab="liquidity" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">💧 </span>유동성·예탁금</button>
+    <button class="subtab" data-tab="bonds" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🏦 </span>국채·금리차</button>
   </div>
   <section class="panel" id="panel-liquidity" role="tabpanel" aria-labelledby="tab-macro" hidden>
     <div class="panel-head">
@@ -123,10 +123,10 @@
 
   <!-- ④ 🎯 종목 발굴 (스크리너 + 오늘의 종목 + 매집 포착) -->
   <div class="subnav" data-group="discovery" role="tablist" aria-label="종목 발굴 하위 메뉴" hidden>
-    <button class="subtab is-active" data-tab="screener" role="tab" aria-selected="true">🔍 종목 스크리너</button>
-    <button class="subtab" data-tab="daytrading" role="tab" aria-selected="false">🎯 오늘의 종목</button>
-    <button class="subtab" data-tab="rising" role="tab" aria-selected="false">🔥 매집 세력 포착</button>
-    <button class="subtab" data-tab="vcp" role="tab" aria-selected="false">🚀 VCP 돌파</button>
+    <button class="subtab is-active" data-tab="screener" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">🔍 </span>종목 스크리너</button>
+    <button class="subtab" data-tab="daytrading" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🎯 </span>오늘의 종목</button>
+    <button class="subtab" data-tab="rising" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🔥 </span>매집 세력 포착</button>
+    <button class="subtab" data-tab="vcp" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🚀 </span>VCP 돌파</button>
   </div>
   <section class="panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-discovery" hidden>
     <div class="panel-head">
@@ -159,8 +159,8 @@
 
   <!-- ⑤ 📊 종목·차트분석 (차트·시그널 + 기업분석) -->
   <div class="subnav" data-group="analysis" role="tablist" aria-label="종목·차트분석 하위 메뉴" hidden>
-    <button class="subtab is-active" data-tab="chart" role="tab" aria-selected="true">📈 차트·13대 시그널</button>
-    <button class="subtab" data-tab="company" role="tab" aria-selected="false">🏢 기업분석·공시</button>
+    <button class="subtab is-active" data-tab="chart" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">📈 </span>차트·13대 시그널</button>
+    <button class="subtab" data-tab="company" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🏢 </span>기업분석·공시</button>
   </div>
   <section class="panel" id="panel-chart" role="tabpanel" aria-labelledby="tab-analysis" hidden>
     <div class="panel-head">
@@ -227,6 +227,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261207-1"></script>
+<script src="app.js?v=20261207-2"></script>
 </body>
 </html>

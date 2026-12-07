@@ -5161,7 +5161,7 @@ fetch = function(){ return {
         ("🔥 매집 세력 하위 탭·제목", 'data-group="discovery"' in INDEX_HTML
             and 'data-tab="rising"' in INDEX_HTML
             and 'id="panel-rising"' in INDEX_HTML
-            and '🔥 매집 세력 포착</button>' in INDEX_HTML     # 하위 탭 이름은 전체 이름
+            and '매집 세력 포착</button>' in INDEX_HTML          # 하위 탭 이름은 전체 이름(이모지는 <span class="s-ico">로 감싸 좁은 화면에서 숨긴다)
             and "🔥 매집 세력 포착" in INDEX_HTML),           # 화면 제목도 전체 이름
         ("매집 세력 기간 3종(5·10·20일)·직전 60영업일",
             set(vs_periods) == {"5", "10", "20"}

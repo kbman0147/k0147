@@ -1339,7 +1339,8 @@
       '<div><div class="vh-kicker">오늘의 주요 지수·시황 요약 <span>기준 ' +
       asOfStamp((d || {}).meta) + '</span></div>' +
       '<div class="so-verdict">' + verdict + '</div></div>' +
-      triPill(kind, verdict, 'lg') +
+      // 같은 말을 배지로 한 번 더 쓰지 않는다 — 판정은 제목·색으로 이미 분명하다.
+      '<span class="liq-kind ' + kind + '">' + (kind === 'buy' ? '우호' : (kind === 'sell' ? '경계' : '중립')) + '</span>' +
       '</div>' +
       '<p class="so-summary">' + [sent1, sent2, sent3].filter(Boolean).join(' ') + ' ' + tip + '</p>' +
       '<ul class="so-checks">' +
@@ -3245,7 +3246,8 @@
       '<div class="so-head">' +
       '<div><div class="vh-kicker">오늘의 현물·선물 수급 투자의견 <span>기준 ' + supplyStamp(s) + '</span></div>' +
       '<div class="so-verdict">' + verdict + '</div></div>' +
-      triPill(kind, verdict, 'lg') +
+      // 같은 말을 배지로 한 번 더 쓰지 않는다 — 판정은 제목·색으로 이미 분명하다.
+      '<span class="liq-kind ' + kind + '">' + (kind === 'buy' ? '우호' : (kind === 'sell' ? '경계' : '중립')) + '</span>' +
       '</div>' +
       '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + sent3 + '</p>' +
       supplyActorsHtml(s) +
@@ -3464,24 +3466,28 @@
       '<div class="so-head">' +
       '<div><div class="vh-kicker">오늘의 글로벌·국내 유동성 투자의견 <span>기준 ' +
       stampForDate((((d || {}).liquidity_kr || {}).asof || '').replace(/-/g, ''), (d || {}).meta) + '</span></div>' +      '<div class="so-verdict">' + verdict + '</div></div>' +
-      triPill(kind, verdict, 'lg') +
+      // 같은 말을 배지로 한 번 더 쓰지 않는다 — 판정은 제목·색으로 이미 분명하다.
+      '<span class="liq-kind ' + kind + '">' + (kind === 'buy' ? '우호' : (kind === 'sell' ? '경계' : '중립')) + '</span>' +
       '</div>' +
-      '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + tip + '</p>' +
+      // 결론 한 줄 → 핵심 수치 2줄 → 긴 설명은 접어 둔다.
+      '<p class="liq-line">' + tip + '</p>' +
       '<ul class="so-checks">' +
       '<li><b>① 글로벌</b><span>' +
       (dxy ? '달러 인덱스 ' + fmt(dxy.value, 1) + (dxy20 === null ? '' : ' (20일 ' + pct(dxy20, 1) + ')') : '') +
       (fx ? ' · 달러/원 ' + fmt(fx.value, 2) + '원 (' + pct(fx.change_pct, 1) + ')' : '') +
-      (us10 ? '<br>미 10년 금리 ' + fmt(us10.value, 3) + '% (' + us10bp + ')' : '') +
+      (us10 ? ' · 미 10년 금리 ' + fmt(us10.value, 3) + '% (' + us10bp + ')' : '') +
       (vix ? ' · VIX ' + fmt(vix.value, 2) + ' (' + pct(vix.change_pct, 1) + ')' : '') +
       '</span></li>' +
       '<li><b>② 국내 자금</b><span>' +
       (dep ? '고객예탁금 ' + jo(dep.value) + '조원 (' + pct(dep.change_pct, 2) + ')' : '') +
       (cre ? ' · 신용잔고 ' + jo(cre.value) + '조원 (' + pct(cre.change_pct, 2) + ')' : '') +
-      (ratio ? '<br>신용잔고/예탁금 ' + fmt(ratio.value, 1) + '% ' +
+      (ratio ? ' · 신용잔고/예탁금 ' + fmt(ratio.value, 1) + '% ' +
         (ratio.value >= 30 ? '(빚투 과열 주의)' : (ratio.value >= 25 ? '(조금 높은 편)' : '(양호)')) : '') +
       (m2 ? ' · M2 ' + fmt(m2.value, 1) + '조원 (' + pct(m2.change_pct, 2) + ', 전월)' : '') +
       '</span></li>' +
       '</ul>' +
+      '<details class="liq-why"><summary>왜 지금 이런 판단인가 — 문장으로 보기</summary>' +
+      '<p class="so-summary">' + sent1 + ' ' + sent2 + '</p></details>' +
       '</div>';
   }
 
@@ -3513,28 +3519,27 @@
       var chgTxt = isRate
         ? (x.change_20d === null ? '—' : signed(x.change_20d, 2) + '%p')
         : pct(x.change_20d, 2);
-      return '<div class="card">' +
+      return '<div class="card liq-ind">' +
         '<div class="card-top"><span class="card-name">' + x.name + '</span><span class="card-sym">' + x.symbol + '</span></div>' +
-        '<div class="price-row"><span class="price">' + fmt(x.value, x.digits === undefined ? 2 : x.digits) + '</span>' +
+        '<div class="price-row"><span class="price">' + fmt(x.value, x.digits === undefined ? 2 : x.digits) +
+        '<small class="unit">' + x.unit + '</small></span>' +
         '<span class="chg ' + cls(isRate ? x.change : x.change_pct) + '">' +
         (isRate ? (x.change === null || x.change === undefined ? '—' : signed(x.change, 3) + '%p') : pct(x.change_pct)) +
         '</span></div>' +
         sparkline(x.spark, cls(x.change_20d) === 'up' ? cssVar('--up') : cssVar('--down'), 32) +
-        '<div class="ma-list">' +
-        '<div><span>단위</span><b>' + x.unit + '</b><em></em></div>' +
-        '<div><span>20일 변화</span><b class="' + cls(x.change_20d) + '">' + chgTxt + '</b><em></em></div>' +
-        '</div>' +
+        '<div class="liq-meta"><span>20일 변화</span><b class="' + cls(x.change_20d) + '">' + chgTxt + '</b></div>' +
         '</div>';
     }).join('');
 
     $('#liquidityBody').innerHTML =
       liquidityOpinionHtml(STATE.data) +
-      '<div class="card" style="margin-bottom:12px">' + gauge + '</div>' +
-      '<div class="grid-cards">' + cards + '</div>' +
+      '<div class="card liq-temp">' + gauge + '</div>' +
+      '<div class="grid-cards liq-grid">' + cards + '</div>' +
       foldNote('유동성 온도 산식', L.note) +
       krLiquidityHtml() +
       '<div id="krrHost" style="margin-top:12px">' + krrCardHtml() + '</div>' +
-      '<div class="card" style="margin-top:12px">' + bondsHtml() + '</div>';
+      '<details class="liq-bonds"><summary>주요국 국채금리 · 금리차 해석 보기</summary>' +
+      '<div class="card">' + bondsHtml() + '</div></details>';
     drawKrLiquidityChart();
     krrLoad();
     bindKrr();
@@ -3574,9 +3579,8 @@
         '<div class="price-row"><span class="price">' + krValueText(x) + '</span>' +
         '<span class="chg ' + cls(x.change) + '">' + krChangeText(x) + '</span></div>' +
         sparkline(x.spark, cls(x.change) === 'up' ? cssVar('--up') : cssVar('--down'), 32) +
-        '<div class="ma-list"><div><span>' + freq + '</span><b class="' + cls(x.change) + '">' +
-        krChangeText(x) + '</b><em></em></div>' +
-        '<div><span>원천 단위</span><b>' + (x.unit === '억원' ? fmt(x.value, 0) + '억원' : (x.unit || '')) + '</b><em></em></div></div>' +
+        '<div class="liq-meta"><span>' + freq + '</span><b>' +
+        (x.unit === '억원' ? fmt(x.value, 0) + '억원' : '') + '</b></div>' +
         (x.derived ? '<div class="hint" style="margin-top:6px">' + x.derived + '</div>' : '') +
         '</div>';
     }).join('');
@@ -3584,7 +3588,7 @@
     var hasChart = items.some(function (x) { return x.key === 'DEPOSIT' || x.key === 'CREDIT'; });
     return '<div class="block-title" style="margin-top:18px">국내 증시 유동성 <span class="hint" style="font-weight:400">' +
         '고객예탁금·신용잔고(네이버 증시자금동향) · M2(한국은행 ECOS)</span></div>' +
-      '<div class="grid-cards">' + cards + '</div>' +
+      '<div class="grid-cards kr-liq-grid">' + cards + '</div>' +
       (hasChart ? '<div class="card" style="margin-top:12px"><div class="block-title">고객예탁금 · 신용잔고 추이' +
         ' <span class="hint" style="font-weight:400">단위 조원 · 최근 60영업일</span></div>' +
         '<div id="krLiqChart" style="height:210px"></div></div>' : '') +
@@ -4045,9 +4049,9 @@
     svg.addEventListener('touchend', leave);
   }
 
-  /* ================================================================ 국채금리·물가·유가·시총 장기 시계열
-     채권 탭 — 네 변수를 한 그래프에 겹쳐 본다.
-       · 왼쪽 % 축 : 국고채 10년 금리(%) + 소비자물가 상승률(%)
+  /* ================================================================ 한·미 금리·물가·유가·시총 장기 시계열
+     채권 탭 — 다섯 변수를 한 그래프에 겹쳐 본다.
+       · 왼쪽 % 축 : 국고채 10년(%) + 미국 국채 30년(%) + 소비자물가 상승률(%)
        · 오른쪽 축 : 국내 시가총액(조원, 영역) · WTI 유가($/배럴, 선)
      · 자료: data/macro_series.json (2002-05~월별 / 최근 3년 일별)
      · 일·주·월·연 네 단위로 묶어 본다. 물가는 월 1회 발표 지표라 일·주에서는 직전 발표치를 유지한다. */
@@ -4062,10 +4066,16 @@
   var MX_TABLE = { daily: 30, weekly: 26, monthly: 36, yearly: 9999 };
   var MX_DEFS = [
     { k: 'yield10', name: '국고채 10년', short: '금리', unit: '%', axis: 'pct', digits: 2 },
+    { k: 'us30', name: '미국 30년', short: '미30년', unit: '%', axis: 'pct', digits: 2 },
     { k: 'cpi_yoy', name: '소비자물가', short: '물가', unit: '%', axis: 'pct', digits: 2 },
     { k: 'wti', name: 'WTI 유가', short: '유가', unit: '$', axis: 'wti', digits: 2 },
     { k: 'mcap', name: '국내 시가총액', short: '시총', unit: '조', axis: 'mcap', digits: 0 }
   ];
+
+  /* 계열 키 → 한 글자 행 키. 예전 코드가 yield10→y, cpi_yoy→c, wti→w, mcap→m 로 삼항 연산을
+     이어 붙였는데, 계열이 다섯이 되면서 한 곳(mxKey)에서만 관리한다. */
+  var MX_ROWKEY = { yield10: 'y', us30: 'u', cpi_yoy: 'c', wti: 'w', mcap: 'm' };
+  function mxKey(k) { return MX_ROWKEY[k] || 'y'; }
 
   function mxDef(k) {
     for (var i = 0; i < MX_DEFS.length; i++) if (MX_DEFS[i].k === k) return MX_DEFS[i];
@@ -4079,15 +4089,15 @@
 
   function mxNum(v, d) { return (v === null || v === undefined) ? '—' : fmt(v, d); }
 
-  /* 기간별 행 만들기 — 모든 행은 {d:'YYYYMMDD', y, c, w, m} (없는 값은 null). */
+  /* 기간별 행 만들기 — 모든 행은 {d:'YYYYMMDD', y, u, c, w, m} (없는 값은 null). */
   function mxRows(period) {
     var M = STATE.mx || {};
     var out = [], i, r;
     if (period === 'daily' || period === 'weekly') {
       var d = M.daily || {}, dates = d.dates || [];
       for (i = 0; i < dates.length; i++) {
-        r = { d: String(dates[i]).replace(/-/g, ''), y: d.yield10[i], c: d.cpi_yoy[i], w: d.wti[i], m: d.mcap[i] };
-        if (r.y === null && r.c === null && r.w === null && r.m === null) continue;
+        r = { d: String(dates[i]).replace(/-/g, ''), y: d.yield10[i], u: (d.us30 || [])[i], c: d.cpi_yoy[i], w: d.wti[i], m: d.mcap[i] };
+        if (r.y === null && r.u === null && r.c === null && r.w === null && r.m === null) continue;
         out.push(r);
       }
       if (period === 'weekly') {
@@ -4106,10 +4116,11 @@
       var years = [], by = {};
       (s.months || []).forEach(function (mo, j) {
         var y = String(mo).slice(0, 4);
-        var row = { d: y + '0101', y: s.yield10[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
-        if (!by[y]) { by[y] = { d: y + '0101', ys: [], cs: [], ws: [], m: null }; years.push(y); }
+        var row = { d: y + '0101', y: s.yield10[j], u: (s.us30 || [])[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
+        if (!by[y]) { by[y] = { d: y + '0101', ys: [], us: [], cs: [], ws: [], m: null }; years.push(y); }
         var b = by[y];
         if (row.y !== null && row.y !== undefined) b.ys.push(row.y);
+        if (row.u !== null && row.u !== undefined) b.us.push(row.u);
         if (row.c !== null && row.c !== undefined) b.cs.push(row.c);
         if (row.w !== null && row.w !== undefined) b.ws.push(row.w);
         if (row.m !== null && row.m !== undefined) b.m = row.m;      // 연말 = 그 해 마지막 달 값
@@ -4117,12 +4128,12 @@
       var avg = function (a) { return a.length ? Math.round(a.reduce(function (x, y2) { return x + y2; }, 0) / a.length * 100) / 100 : null; };
       return years.map(function (y) {
         var b = by[y];
-        return { d: b.d, y: avg(b.ys), c: avg(b.cs), w: avg(b.ws), m: b.m };
+        return { d: b.d, y: avg(b.ys), u: avg(b.us), c: avg(b.cs), w: avg(b.ws), m: b.m };
       });
     }
     (s.months || []).forEach(function (mo, j) {
-      r = { d: String(mo).replace(/-/g, '') + '01', y: s.yield10[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
-      if (r.y === null && r.c === null && r.w === null && r.m === null) return;
+      r = { d: String(mo).replace(/-/g, '') + '01', y: s.yield10[j], u: (s.us30 || [])[j], c: s.cpi_yoy[j], w: s.wti[j], m: s.mcap[j] };
+      if (r.y === null && r.u === null && r.c === null && r.w === null && r.m === null) return;
       out.push(r);
     });
     return out;
@@ -4193,10 +4204,11 @@
     var px = function (i) { return L + plotW * (n === 1 ? 0.5 : i / (n - 1)); };
 
     var ys = rows.map(function (r) { return r.y; });
+    var us = rows.map(function (r) { return r.u; });
     var cs = rows.map(function (r) { return r.c; });
     var ws = rows.map(function (r) { return r.w; });
     var ms = rows.map(function (r) { return r.m; });
-    var pr = mxRange(ys.concat(cs));
+    var pr = mxRange(ys.concat(cs).concat(us));
     var wr = mxRange0(ws);
     var mr = mxRange0(ms);
     var pyP = function (v) { return T + plotH * (1 - (v - pr[0]) / (pr[1] - pr[0])); };
@@ -4235,6 +4247,7 @@
     var area = mxOn('mcap') ? '<path class="mx-area" d="' + mxAreaPath(ms, px, pyM, baseY) + '"/>' +
       '<path class="mx-line mcap" d="' + mxPath(ms, px, pyM) + '"/>' : '';
     var lineY = mxOn('yield10') ? '<path class="mx-line yield" d="' + mxPath(ys, px, pyP) + '"/>' : '';
+    var lineU = mxOn('us30') ? '<path class="mx-line us30" d="' + mxPath(us, px, pyP) + '"/>' : '';
     var lineC = mxOn('cpi_yoy') ? '<path class="mx-line cpi" d="' + mxPath(cs, px, pyP) + '"/>' : '';
     var lineW = mxOn('wti') ? '<path class="mx-line wti" d="' + mxPath(ws, px, pyW) + '"/>' : '';
 
@@ -4244,19 +4257,21 @@
     if (lastI >= 0) {
       var lst = rows[lastI];
       if (mxOn('yield10') && lst.y !== null) dots += '<circle class="mx-last yield" cx="' + px(lastI).toFixed(1) + '" cy="' + pyP(lst.y).toFixed(1) + '" r="3.4"/>';
+      if (mxOn('us30') && lst.u !== null && lst.u !== undefined) dots += '<circle class="mx-last us30" cx="' + px(lastI).toFixed(1) + '" cy="' + pyP(lst.u).toFixed(1) + '" r="3.4"/>';
       if (mxOn('cpi_yoy') && lst.c !== null) dots += '<circle class="mx-last cpi" cx="' + px(lastI).toFixed(1) + '" cy="' + pyP(lst.c).toFixed(1) + '" r="3.4"/>';
       if (mxOn('wti') && lst.w !== null) dots += '<circle class="mx-last wti" cx="' + px(lastI).toFixed(1) + '" cy="' + pyW(lst.w).toFixed(1) + '" r="3.4"/>';
     }
 
     return '<svg class="mx-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" ' +
-        'aria-label="국고채 10년 금리·소비자물가 상승률·WTI 유가·국내 시가총액 장기 시계열">' +
+        'aria-label="국고채 10년·미국 30년 금리·소비자물가 상승률·WTI 유가·국내 시가총액 장기 시계열">' +
       '<defs><linearGradient id="mxAreaGrad" x1="0" y1="0" x2="0" y2="1">' +
       '<stop offset="0%" stop-color="#4f8cff" stop-opacity="0.28"/>' +
       '<stop offset="100%" stop-color="#4f8cff" stop-opacity="0.02"/></linearGradient></defs>' +
-      grid + area + lineW + lineC + lineY + xlab + dots +
+      grid + area + lineW + lineC + lineY + lineU + xlab + dots +
       '<line class="mx-cross" x1="0" y1="' + T + '" x2="0" y2="' + baseY + '" stroke="var(--text-faint)" ' +
         'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
       '<circle class="mx-hdot yield" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="mx-hdot us30" cx="0" cy="0" r="3.2" opacity="0"/>' +
       '<circle class="mx-hdot cpi" cx="0" cy="0" r="3.2" opacity="0"/>' +
       '<circle class="mx-hdot wti" cx="0" cy="0" r="3.2" opacity="0"/>' +
       '<rect class="mx-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent"/>' +
@@ -4287,11 +4302,11 @@
     var rY = mxLastVal(rows, 'y'), rC = mxLastVal(rows, 'c');
     var real = (rY.v !== null && rC.v !== null) ? rY.v - rC.v : null;
     var cards = MX_DEFS.map(function (def) {
-      var key = def.k === 'yield10' ? 'y' : (def.k === 'cpi_yoy' ? 'c' : (def.k === 'wti' ? 'w' : 'm'));
+      var key = mxKey(def.k);
       var lv = mxLastVal(rows, key);
       var pv = lv.i > 0 ? mxPrevVal(rows, key, lv.i) : null;
       var chg = (pv === null || lv.v === null) ? null : lv.v - pv;
-      var unit = def.k === 'mcap' ? '조원' : (def.k === 'wti' ? '$' : '%');
+      var unit = def.k === 'mcap' ? '조원' : def.unit;
       var digits = def.k === 'mcap' ? 0 : 2;      var dp = def.k === 'mcap' ? 1 : 2;
       var stale = (lv.d && lastRow.d && lv.d !== lastRow.d)
         ? ' · ' + (period === 'monthly' ? Number(lv.d.slice(4, 6)) + '월' : mxLabel(lv.d, period)) : '';
@@ -4316,6 +4331,7 @@
       return '<tr>' +
         '<td class="mx-d">' + mxLabel(r.d, period) + '</td>' +
         '<td>' + mxNum(r.y, 2) + '</td>' +
+        '<td>' + mxNum(r.u, 2) + '</td>' +
         '<td>' + mxNum(r.c, 2) + '</td>' +
         '<td class="' + (real === null ? '' : cls(real)) + '"><b>' + (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2)) + '</b></td>' +
         '<td>' + mxNum(r.w, 2) + '</td>' +
@@ -4323,9 +4339,9 @@
         '</tr>';
     }).join('');
     return '<div class="table-wrap"><table class="mx-table">' +
-      '<thead><tr><th>기간</th><th>국고채 10년(%)</th><th>물가 상승률(%)</th><th>실질금리(%p)</th>' +
+      '<thead><tr><th>기간</th><th>국고채 10년(%)</th><th>미국 30년(%)</th><th>물가 상승률(%)</th><th>실질금리(%p)</th>' +
       '<th>WTI 유가($)</th><th>시가총액(조원)</th></tr></thead>' +
-      '<tbody>' + (body || '<tr><td colspan="6">표시할 값이 없습니다.</td></tr>') + '</tbody></table></div>' +
+      '<tbody>' + (body || '<tr><td colspan="7">표시할 값이 없습니다.</td></tr>') + '</tbody></table></div>' +
       '<div class="hint">최근 ' + shown.length + '개 표시 · 전체 ' + rows.length + '개 (' +
         (period === 'daily' || period === 'weekly' ? '일·주 단위는 최근 3년' : '2002년 5월부터') + ')</div>';
   }
@@ -4384,25 +4400,30 @@
             : '금리도 시총도 줄어 경기 둔화 우려가 금리 하락보다 크게 작용한 구간입니다.')));
     var line3 = recent + ' 시총 ' + ciSigned(dm, 1, '%') + '·국고 10년 ' + ciSigned(dy) + ' — ' + mcapSay;
 
+    // 한·미 금리 격차 — 미국 30년물이 함께 그려지므로 같은 시점의 차이를 함께 적는다.
+    var gap = (has(last.u) && has(last.y)) ? last.u - last.y : null;
+    var gapTxt = gap === null ? '' : ' · 미국 30년 ' + fmt(last.u, 2) + '% − 국고 10년 ' + fmt(last.y, 2) +
+      '% = ' + (gap > 0 ? '+' : '') + fmt(gap, 2) + '%p';
+
     return ciHtml({
       title: '이 차트가 말하는 의미', tag: tag, tone: tone,
       rows: [{ label: '실질금리', text: line1 }, { label: '유가·물가', text: line2 }, { label: '시총 동행', text: line3 }],
       foot: '표시 구간 ' + mxLabel(first.d, period) + '~' + mxLabel(last.d, period) + ' (' + n + unit +
-        ') · 변화는 최근 ' + rn + unit + ' 기준 · 실질금리 = 국고 10년 − 소비자물가(전년동월비)'
+        ') · 변화는 최근 ' + rn + unit + ' 기준 · 실질금리 = 국고 10년 − 소비자물가(전년동월비)' + gapTxt
     });
   }
 
   function mxCardHtml() {
     var M = STATE.mx;
     if (!M) {
-      return '<div class="card mx-card"><div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
+      return '<div class="card mx-card"><div class="block-title">📊 한·미 금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
         '<div class="note">시계열(data/macro_series.json)을 불러오는 중입니다.</div></div>';
     }
     var period = STATE.mxPeriod || 'monthly';
     var meta = mxPeriodMeta(period);
     var rows = mxRows(period);
     if (!rows.length) {
-      return '<div class="card mx-card"><div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
+      return '<div class="card mx-card"><div class="block-title">📊 한·미 금리 · 물가 · 유가 · 시가총액 장기 시계열</div>' +
         '<div class="note">시계열을 만들지 못했습니다. (원천: 한국은행 ECOS · FRED · Yahoo CL=F · 한국거래소)</div></div>';
     }
     var shown = rows.slice(-(MX_LIMIT[period] || rows.length));
@@ -4412,9 +4433,9 @@
     }).join('');
     var last = shown[shown.length - 1];
     var legend = MX_DEFS.map(function (def) {
-      var key = def.k === 'yield10' ? 'y' : (def.k === 'cpi_yoy' ? 'c' : (def.k === 'wti' ? 'w' : 'm'));
+      var key = mxKey(def.k);
       var lv = mxLastVal(shown, key);
-      var unit = def.k === 'mcap' ? '조' : (def.k === 'wti' ? '$' : '%');
+      var unit = def.unit === '$' ? '$' : (def.k === 'mcap' ? '조' : '%');
       return '<button type="button" class="mx-legend-item ' + def.k + (mxOn(def.k) ? '' : ' off') + '" data-mxleg="' + def.k +
         '" aria-pressed="' + (mxOn(def.k) ? 'true' : 'false') + '" title="눌러서 이 선을 켜고 끕니다">' +
         '<i class="mx-dot ' + def.k + '"></i><span>' + def.name + '</span> <b>' + mxNum(lv.v, def.k === 'mcap' ? 0 : 2) + unit + '</b></button>';
@@ -4422,7 +4443,7 @@
 
     return '<div class="card mx-card">' +
       '<div class="mx-head">' +
-      '<div class="block-title">📊 국고채금리 · 물가 · 유가 · 시가총액 장기 시계열' +
+      '<div class="block-title">📊 한·미 금리 · 물가 · 유가 · 시가총액 장기 시계열' +
       ' <span class="hint" style="font-weight:400">' + mxLabel(shown[0].d, period) + ' ~ ' +
       mxLabel(last.d, period) + ' · ' + meta.desc + '</span></div>' +
       '<div class="mx-seg" role="tablist" aria-label="집계 단위">' + seg + '</div>' +
@@ -4431,7 +4452,7 @@
       '<div class="mx-chart-wrap">' + mxSvg(shown, period) + '<div class="mx-tip" hidden></div></div>' +
       mxInsightHtml(shown, period) +
       '<div class="mx-legend" role="group" aria-label="지표 켜기/끄기">' + legend + '</div>' +
-      '<p class="hint mx-basis">왼쪽 %(국고10Y·물가) · 오른쪽 조원·$/배럴 · 범례 클릭으로 켜기 · 물가는 월 1회 발표(일·주는 직전값)</p>' +
+      '<p class="hint mx-basis">왼쪽 %(국고 10Y·미 30Y·물가) · 오른쪽 조원·$/배럴 · 범례 클릭으로 켜기 · 물가는 월 1회 발표(일·주는 직전값)</p>' +
       mxTableHtml(shown, period) +
       foldNote('시계열 기준·출처·한계', (M.note || '') +
         '<p class="mx-basis">' + (M.basis || '') + '</p>' +
@@ -4508,6 +4529,7 @@
     var px = function (idx) { return L + plotW * idx / (n - 1); };
     var cross = svg.querySelector('.mx-cross');
     var dotY = svg.querySelector('.mx-hdot.yield');
+    var dotU = svg.querySelector('.mx-hdot.us30');
     var dotC = svg.querySelector('.mx-hdot.cpi');
     var dotW = svg.querySelector('.mx-hdot.wti');
 
@@ -4530,12 +4552,14 @@
       var x = px(idx).toFixed(1);
       if (cross) { cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1'); }
       if (mxOn('yield10')) put(dotY, idx, r.y, pyP); else if (dotY) dotY.setAttribute('opacity', '0');
+      if (mxOn('us30')) put(dotU, idx, r.u, pyP); else if (dotU) dotU.setAttribute('opacity', '0');
       if (mxOn('cpi_yoy')) put(dotC, idx, r.c, pyP); else if (dotC) dotC.setAttribute('opacity', '0');
       if (mxOn('wti')) put(dotW, idx, r.w, pyW); else if (dotW) dotW.setAttribute('opacity', '0');
       var real = (r.y !== null && r.y !== undefined && r.c !== null && r.c !== undefined) ? r.y - r.c : null;
       tip.hidden = false;
       tip.innerHTML = '<b>' + mxLabel(r.d, period) + '</b>' +
         '<span class="yield">국고채 10년 <b>' + mxNum(r.y, 2) + '%</b></span>' +
+        '<span class="us30">미국 30년 <b>' + mxNum(r.u, 2) + '%</b></span>' +
         '<span class="cpi">물가 상승률 <b>' + mxNum(r.c, 2) + '%</b></span>' +
         '<span class="dim">실질금리 ' + (real === null ? '—' : (real > 0 ? '+' : '') + fmt(real, 2) + '%p') + '</span>' +
         '<span class="wti">WTI 유가 <b>' + (r.w === null ? '—' : '$' + fmt(r.w, 2)) + '</b></span>' +
@@ -4546,7 +4570,7 @@
     }
     function leave() {
       if (cross) cross.setAttribute('opacity', '0');
-      [dotY, dotC, dotW].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
+      [dotY, dotU, dotC, dotW].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
       tip.hidden = true;
     }
     svg.addEventListener('mousemove', move);
@@ -5874,8 +5898,9 @@
       }).join(' · ') + '</span>' +
       '<span class="hint">' + (fa.samples ? '10일 수익 연관성 ' + fmt(fa.samples, 0) + '구간' : '') +
         '</span>' +
-      '<button class="chip' + (on ? ' on' : '') + '" data-wmode="' + (on ? 'std' : 'opt') + '">' +
-        (on ? '표준 가중치로 보기' : '🎯 최적 가중치로 보기') + '</button></div>';
+      '<button class="chip' + (on ? ' on' : '') + '" data-wmode="' + (on ? 'std' : 'opt') + '" title="' +
+        (on ? '기준선(13대 기법 표준 가중치)으로 다시 보기' : '10일 수익률로 검증한 최적 가중치로 다시 보기') + '">' +
+        (on ? '표준으로' : '🎯 최적용') + '</button></div>';
   }
 
   // 선정 핵심 이유 — 점수에 가장 크게 기여한 축에서 쉬운 말로 1~2가지를 고른다.
@@ -6014,16 +6039,15 @@
     renderCompany();
   }
 
-  /* 종목 발굴 화면 맨 위 — 매집 세력 포착 탭으로 바로 가는 연결 안내 */
+  /* 종목 발굴 화면 상단 — 매집 세력 포착 탭으로 바로 가는 연결 (환경 띠에 한 칩으로 들어간다) */
   function riseLinkHtml() {
     var info = riseInfo();
     if (!info) return '';
     var c = info.counts || {};
     return '<div class="rise-link">' +
       '<span class="rl-emoji">🔥</span>' +
-      '<span class="rl-text"><b>매집 세력 포착</b> 5·10·20일 평균 거래량 3배↑ · 주가 +3% 이하 ' +
-      '<b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
-      '<small>' + (info.period || '5') + '일 기준 · 3배↑ 전체 ' + (c.cond1 || 0) + '개</small></span>' +
+      '<span class="rl-text"><b>매집 세력 포착</b> <b class="rl-num">' + (c.cond2 || 0) + '개</b>' +
+      '<small>' + (info.period || '5') + '일·3배↑ 전체 ' + (c.cond1 || 0) + '</small></span>' +
       '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
   }
 
@@ -6267,17 +6291,16 @@
     var filtOpen = (STATE.scrFilterOpen === undefined || STATE.scrFilterOpen === null) ? !isNarrow : STATE.scrFilterOpen;
     var applied = (STATE.timing !== 'ALL' ? 1 : 0) + STATE.filters.length + (STATE.preset ? 1 : 0);
 
+    // 화면 위쪽은 '① 시장·기간 → ② 투자 스타일 → ③ 지금 환경' 세 줄로 정돈한다.
+    //  예전에는 안내 배너·세그먼트·기간·프리셋·추세·가중치·매크로가 각각 상자로 쌓여
+    //  표가 첫 화면에 들어오지 않았다. 설명은 상자를 지우지 않고 한 줄 요약으로 줄였다.
     $('#screenBody').innerHTML =
-      riseLinkHtml() +
-      assetHtml +
-      periodHtml +
+      '<div class="scr-top">' + assetHtml + periodHtml + '</div>' +
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button>' +
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
       '</div>' +
-      stratTrendHtml() +
-      weightModeBarHtml() +
-      macroBarHtml() +
+      '<div class="env-strip">' + stratTrendHtml() + weightModeBarHtml() + macroBarHtml() + riseLinkHtml() + '</div>' +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
       '<div class="chip-groups">' +
@@ -8878,10 +8901,12 @@
         '<span><em>유지</em><b>' + keep + '</b></span>' +
         '<span class="new"><em>새 진입</em><b>' + add + '</b></span>' +
         '<span class="out"><em>빠짐</em><b>' + drop + '</b></span>' +
-        '<span class="env"><em>난이도</em><b>' + escHtml(preEnv || '—') + ' → ' + escHtml(nowEnv || '—') + '</b></span>' +
+        '<span class="env"><em>난이도</em><b>' + (preEnv && preEnv !== nowEnv
+          ? escHtml(preEnv) + ' → ' : '') + escHtml(nowEnv || preEnv || '—') + '</b></span>' +
       '</div>' +
+      '<details class="dtp-fold"><summary>종목별 순위 변화 ' + codes.length + '개 펼쳐 보기</summary>' +
       '<div class="dtp-head"><span>종목</span><span>순위(그때 → 지금)</span><span>변화</span><span>그때 대비</span></div>' +
-      '<div class="dtp-list">' + rows + '</div>' +
+      '<div class="dtp-list">' + rows + '</div></details>' +
       foldNote('비교 기준',
         '장전 스냅샷은 평일 08:30 첫 수집(장 시작 전 확정 일불 기준)의 후보 목록이고, ' +
         '지금 목록은 가장 최근 수집(장중이면 30분마다)의 후보입니다. 선정 조건(거래대금 100억 이상·상한가/투매 제외·점수 50점 이상)은 같지만 ' +

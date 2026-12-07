@@ -15,6 +15,7 @@
                                  과거(2000-10~)는 FRED `IRLTLT01KRM156N`(OECD, 월평균)
 · 소비자물가 상승률(%)         — ECOS `901Y009`(2020=100) 총지수에서 전년동월비 계산. 월 1회 발표라
                                  일·주 단위에서는 **직전 발표월 값을 그대로 유지**(forward-fill)한다.
+· 미국 국채 30년물 금리(%)     — 월별: FRED `GS30` 월평균 / 일별: FRED `DGS30` (최근 3년)
 · WTI 유가($/배럴)             — 일별: Yahoo `CL=F` 일봉 / 월별: FRED `WTISPLC` 월평균(최근 달은 일봉 평균)
 · 코스피+코스닥 시가총액(조원) — `data/liquidity_ratio.json` 의 일별 시총(억원). 월별은 그 달 마지막 거래일.
 
@@ -24,7 +25,8 @@
   (인증키 ECOS_API_KEY 가 있으면 한 번에 받는다). 2002년부터의 일별 금리는 이 방식으로는
   수백 번 호출이 필요해 월 단위로만 제공한다.
 · 소비자물가는 월 1회 발표 지표다. 일·주 단위 값은 새 발표가 나올 때까지 같은 값을 유지한다.
-· 미국 금리·물가는 넣지 않았다. 이 카드의 축은 '한국 금리 vs 한국 물가 vs 유가 vs 한국 시총'이다.
+· 미국 금리는 30년물만 넣었다. 이 카드의 축은 '한국 10년 vs 미국 30년 vs 한국 물가 vs 유가 vs 한국 시총'이고,
+  미국 2·10년은 채권 탭 위쪽 '한·미 국채 금리' 카드와 수익률 곡선에서 본다.
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}"
 # FRED 는 브라우저 UA 로 오는 요청을 봇으로 보고 응답하지 않는다(2026-12 확인). 앱 UA 로 부른다.
 FRED_HEADERS = {"User-Agent": "StockInsight/1.0 (semin0147@gmail.com)", "Accept": "text/csv,*/*"}
 KOREA_10Y = "IRLTLT01KRM156N"     # OECD 장기 국채(10년) 월평균, % (2000-10~)
+US_30Y_MONTHLY = "GS30"           # 미국 30년물 월평균, % (1977-04~)
+US_30Y_DAILY = "DGS30"            # 미국 30년물 일별, % (일별)
 WTI = "WTISPLC"                   # WTI 현물 월평균, $/배럴 (1946-01~)
 ECOS_CPI_URL = ("https://ecos.bok.or.kr/api/StatisticSearch/{key}/json/kr/1/{rows}/901Y009/M/"
                 "{start}/{end}/0")
@@ -98,6 +102,31 @@ def fred_monthly(series_id: str) -> Dict[str, float]:
         v = F.num(val)
         if len(day) >= 7 and v is not None:
             out[day[:7]] = v
+    return out
+
+
+def fred_daily(series_id: str, first: dt.date, last: dt.date) -> Dict[str, float]:
+    """FRED CSV(일별 계열) → {"YYYY-MM-DD": 값}. 범위 밖과 결측('.')은 뺀다.
+
+    GS30·DGS30 처럼 일별로 내려오는 계열은 fred_monthly 로 받으면 같은 달의 마지막 값만 남아
+    월 시계열로는 쓸 수 있지만 일별 그래프에는 쓸 수 없다. 그래서 날짜를 그대로 살린다.
+    """
+    raw = F.http_get(FRED_CSV.format(sid=series_id), timeout=60, retries=3, headers=FRED_HEADERS)
+    if not raw:
+        F.warn(f"FRED {series_id} 수집 실패")
+        return {}
+    a, b = _dstr(first), _dstr(last)
+    out: Dict[str, float] = {}
+    for i, line in enumerate(raw.decode("utf-8", "replace").splitlines()):
+        if i == 0 or "," not in line:
+            continue
+        day, val = line.split(",", 1)
+        day = day.strip()
+        if len(day) != 10 or day < a or day > b:
+            continue
+        v = F.num(val)
+        if v is not None:
+            out[day] = v
     return out
 
 
@@ -222,12 +251,14 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
 
     # ---- 수집
     y10_m = fred_monthly(KOREA_10Y)
+    u30_m = fred_monthly(US_30Y_MONTHLY)
     wti_m = fred_monthly(WTI)
     mc_d = mcap_daily(ratio_payload)
     mc_m = mcap_month_end(mc_d)
     cpi_idx = ecos_cpi_index(_shift(START_MONTH, 12), _mk(today.year, today.month))
     cpi_m = _cpi_yoy(cpi_idx)
     y10_d_ecos = ecos_yield_daily(daily_first, today)
+    u30_d = fred_daily(US_30Y_DAILY, daily_first, today)
     wti_d_yahoo = yahoo_daily("CL=F", f"{DAILY_YEARS + 1}y")
 
     # 최근 달은 FRED·ECOS 월별 공표가 늦으므로, 일별 값이 있으면 그 달 평균으로 채운다.
@@ -241,6 +272,7 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
         return monthly
 
     y10_m = fill_month_from_daily(y10_m, y10_d_ecos)
+    u30_m = fill_month_from_daily(u30_m, u30_d)
     wti_m = fill_month_from_daily(wti_m, wti_d_yahoo)
 
     months = _month_seq(START_MONTH, last_month)
@@ -251,6 +283,7 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
     series = {
         "months": months,
         "yield10": col(y10_m, 2),
+        "us30": col(u30_m, 2),
         "cpi_yoy": col(cpi_m, 2),
         "wti": col(wti_m, 2),
         "mcap": col(mc_m, 1),
@@ -259,7 +292,7 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
     # ---- 일별(최근 DAILY_YEARS 년): 축은 국내 거래일(시총 달력). 없으면 금리·유가 날짜를 더한다.
     day_keys = sorted(d for d in mc_d if _dstr(daily_first) <= d <= _dstr(today))
     extra = set()
-    for src in (y10_d_ecos, wti_d_yahoo):
+    for src in (y10_d_ecos, u30_d, wti_d_yahoo):
         extra.update(d for d in src if _dstr(daily_first) <= d <= _dstr(today))
     day_keys = sorted(set(day_keys) | extra)
 
@@ -275,6 +308,7 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
     daily = {
         "dates": day_keys,
         "yield10": [round(y10_d_ecos[d], 2) if d in y10_d_ecos else None for d in day_keys],
+        "us30": [round(u30_d[d], 2) if d in u30_d else None for d in day_keys],
         "cpi_yoy": [cpi_on(d) for d in day_keys],
         "wti": [round(wti_d_yahoo[d], 2) if d in wti_d_yahoo else None for d in day_keys],
         "mcap": [round(mc_d[d], 1) if d in mc_d else None for d in day_keys],
@@ -290,6 +324,8 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
     sources = [
         {"name": "한국은행 ECOS OpenAPI — 817Y002", "use": "국고채(10년) 일별 금리(%, 최근 3년)"},
         {"name": "FRED — IRLTLT01KRM156N (OECD MEI)", "use": "국고채 10년물 월평균 금리(%) · 2000-10~"},
+        {"name": "FRED — GS30", "use": "미국 30년물 국채금리 월평균(%) · 1977-04~"},
+        {"name": "FRED — DGS30", "use": "미국 30년물 국채금리 일별(%) · 최근 3년"},
         {"name": "한국은행 ECOS OpenAPI — 901Y009", "use": "소비자물가지수(2020=100) 총지수 → 전년동월비 계산"},
         {"name": "Yahoo Finance — CL=F", "use": "WTI 원유 일봉 종가($/배럴, 최근 3년)"},
         {"name": "FRED — WTISPLC", "use": "WTI 현물 월평균 유가($/배럴) · 최근 달은 일봉 평균"},
@@ -302,16 +338,17 @@ def build(ratio_payload: Optional[Dict[str, Any]], today: Optional[dt.date] = No
         "유가는 WTI 현물(CL=F·WTISPLC)입니다. 브렌트나 국내 정유사 고시가와는 다릅니다.",
         "시총은 코스피·코스닥 보통주 합계입니다(우선주·ETF·ETN·KONEX 제외).",
         "물가 지수는 매년 갱신되는 지수 개편(2020=100) 기준이라 아주 오래된 값의 수준 비교에는 주의가 필요합니다.",
+        "미국 30년물은 FRED GS30(월평균)·DGS30(일별)입니다. 장중 실시간 호가는 채권 탭 위쪽 '한·미 국채 금리' 카드(CNBC)에서 봅니다.",
     ]
-    note = ("국채금리와 물가는 같은 % 축에 놓아 실질금리(금리−물가)를 눈으로 읽을 수 있게 했고, "
+    note = ("국고채 10년·미국 30년·물가는 같은 % 축에 놓아 한·미 금리 격차와 실질금리(금리−물가)를 눈으로 읽을 수 있게 했고, "
             "유가($)와 시총(조원)은 각자의 축을 씁니다. 연 단위는 금리·물가·유가가 연평균, 시총이 연말 값입니다.")
 
     return {
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "asof": months[-1] if months else "",
         "asof_day": daily["dates"][-1] if daily["dates"] else "",
-        "unit": {"yield10": "%", "cpi_yoy": "%", "wti": "$/배럴", "mcap": "조원"},
-        "basis": "일·주: 국고채·유가·시총=그날 값, 물가=직전 발표월 유지 · 월: 금리·물가·유가=월평균(물가는 그 달 지수), 시총=월 마지막 거래일 · 연: 금리·물가·유가=연평균, 시총=연말",
+        "unit": {"yield10": "%", "us30": "%", "cpi_yoy": "%", "wti": "$/배럴", "mcap": "조원"},
+        "basis": "일·주: 국고채·미국 30년·유가·시총=그날 값, 물가=직전 발표월 유지 · 월: 금리·물가·유가=월평균(물가는 그 달 지수), 시총=월 마지막 거래일 · 연: 금리·물가·유가=연평균, 시총=연말",
         "series": series,
         "daily": daily,
         "count": len(months),

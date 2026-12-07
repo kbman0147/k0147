@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import os
 import re
 import time
@@ -25,7 +26,7 @@ from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 KST = timezone(timedelta(hours=9))
 
 PROD_BASE = "https://openapi.koreainvestment.com:9443"
@@ -59,6 +60,20 @@ TOKEN_COOLDOWN_SEC = 60         # 발급 실패 뒤 재시도 간격
 RATE_LIMIT_PER_SEC = 16.0       # KIS 초당 20건 제한보다 여유 있게
 
 CODE_RE = re.compile(r"^\d{6}$")
+# 국내 ETF는 2023년 이후 영문이 섞인 6자리 코드(예: 0167A0)도 쓰인다 — ETF 조회는 둘 다 받는다.
+ETF_CODE_RE = re.compile(r"^[0-9A-Z]{6}$")
+
+# ---------------------------------------------------------------- ETF 일봉(네이버 금융)
+# 국내 상장 ETF 1,194종 중 수집 데이터에 일봉이 없는 종목을 화면에서 바로 분석하려면
+# 종목코드만으로 일봉이 필요하다. 네이버 금융 차트 XML 은 키 없이 호출되고 EUC-KR 로 온다.
+NAVER_CHART_URL = "https://fchart.stock.naver.com/sise.nhn"
+ETF_BARS_DEFAULT = 260          # 약 1년치 일봉(주말·휴일 제외)
+ETF_BARS_MIN = 30
+ETF_BARS_MAX = 600
+ETF_CACHE_TTL_SEC = 600.0       # 같은 종목 재조회는 10분간 메모리에서 즉시 응답
+
+ETF_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 
 INDICES: List[Tuple[str, str, str]] = [("KOSPI", "코스피", "0001"), ("KOSDAQ", "코스닥", "1001")]
 # 시장별 투자자매매동향(시세) 파라미터: 시장코드 / 업종코드
@@ -219,6 +234,10 @@ class TokenManager:
 limiter = RateLimiter(RATE_LIMIT_PER_SEC)
 cache = TTLCache()
 tokens = TokenManager()
+
+# ETF 일봉 메모리 캐시 — 코드:봉수 → (만료 epoch, 응답 본문)
+_etf_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_ETF_SEM = asyncio.Semaphore(4)      # 네이버에 동시에 4건까지만(과도한 동시 요청 방지)
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -520,6 +539,7 @@ def root() -> Dict[str, Any]:
         "docs": "/docs",
         "health": "/health",
         "snapshot": "/api/realtime/snapshot?codes=005930,000660",
+        "etf_history": "/api/etf/history/069500",
     }
 
 
@@ -586,6 +606,145 @@ async def snapshot(codes: str = Query("", description="쉼표로 구분한 6자�
         warnings.append("KIS 가 빈 응답을 돌려줬습니다. 잠시 뒤 다시 시도해 주세요.")
     payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     return JSONResponse(payload)
+
+
+@app.get("/api/etf/history/{code}")
+async def etf_history(code: str, count: int = Query(0, ge=0, le=ETF_BARS_MAX)):
+    """국내 상장 ETF(6자리 코드)의 일봉 OHLCV 를 돌려준다. KIS 앱키 없이도 호출된다.
+
+    · 화면(정적 페이지)이 1,194종 중 수집 데이터에 없는 ETF 를 골랐을 때 바로 차트를 그리는 용도다.
+    · 응답은 {ok, code, name, count, bars:[{date,time,open,high,low,close,volume}], ...}.
+    · 실패해도 화면이 깨지지 않도록 ok:false 와 message 를 담아 돌려준다(캐시는 성공만).
+    """
+    code_s = str(code or "").strip().upper()
+    if not ETF_CODE_RE.match(code_s):
+        return JSONResponse(
+            {"ok": False, "code": code_s, "error": "BAD_CODE",
+             "message": "6자리 종목코드(숫자·영문)만 조회할 수 있습니다."},
+            status_code=400,
+        )
+    bars_n = int(count) if int(count or 0) >= ETF_BARS_MIN else ETF_BARS_DEFAULT
+    bars_n = min(bars_n, ETF_BARS_MAX)
+    cache_key = "%s:%d" % (code_s, bars_n)
+    hit = _etf_cache.get(cache_key)
+    if hit and hit[0] > time.time():
+        payload = dict(hit[1])
+        payload["cached"] = True
+        payload["cache_age_sec"] = round(max(0.0, ETF_CACHE_TTL_SEC - (hit[0] - time.time())), 1)
+        return JSONResponse(payload)
+
+    started = time.monotonic()
+    try:
+        payload = await fetch_etf_bars(code_s, bars_n)
+    except httpx.HTTPStatusError as exc:
+        return JSONResponse(
+            {"ok": False, "code": code_s, "error": "NAVER_HTTP_%s" % exc.response.status_code,
+             "message": "네이버 금융이 응답하지 않습니다. 잠시 뒤 다시 시도해 주세요."},
+            status_code=502,
+        )
+    except asyncio.TimeoutError:
+        return JSONResponse(
+            {"ok": False, "code": code_s, "error": "NAVER_TIMEOUT",
+             "message": "네이버 금융 응답이 늦어 조회를 멈췄습니다. 잠시 뒤 다시 시도해 주세요."},
+            status_code=504,
+        )
+    except httpx.HTTPError as exc:
+        return JSONResponse(
+            {"ok": False, "code": code_s, "error": "NAVER_NETWORK",
+             "message": "네이버 금융 연결에 실패했습니다(%s)." % type(exc).__name__},
+            status_code=502,
+        )
+
+    if payload.get("ok"):
+        _etf_cache[cache_key] = (time.time() + ETF_CACHE_TTL_SEC, dict(payload))
+        if len(_etf_cache) > 512:            # 무한히 쌓이지 않게 오래된 것부터 버린다
+            for k in list(_etf_cache.keys())[:128]:
+                if _etf_cache.get(k, (0, {}))[0] <= time.time():
+                    _etf_cache.pop(k, None)
+    payload["cached"] = False
+    payload["elapsed_ms"] = int((time.monotonic() - started) * 1000)
+    status = 200 if payload.get("ok") else 404
+    return JSONResponse(payload, status_code=status)
+
+
+async def fetch_etf_bars(code: str, bars_n: int) -> Dict[str, Any]:
+    """네이버 금융 차트 XML → 일봉 dict. 표준 라이브러리 파싱만 쓴다(새 패키지 없음)."""
+    params = {"symbol": code, "timeframe": "day", "count": str(bars_n), "requestType": "0"}
+    headers = {
+        "User-Agent": ETF_UA,
+        "Referer": "https://finance.naver.com/item/main.naver?code=%s" % code,
+        "Accept": "*/*",
+    }
+    timeout = httpx.Timeout(9.0, connect=5.0)
+    async with _ETF_SEM:
+        async with httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True) as client:
+            resp = await client.get(NAVER_CHART_URL, params=params)
+    resp.raise_for_status()
+    text = _decode_naver_xml(resp.content)
+
+    name_m = re.search(r"<chartdata[^>]*name=\"([^\"]*)\"", text)
+    name = html.unescape(name_m.group(1)).strip() if name_m else ""
+    rows = re.findall(r"<item data=\"([^\"]+)\"", text)
+
+    bars: List[Dict[str, Any]] = []
+    for row in rows:
+        parts = row.split("|")
+        if len(parts) < 6:
+            continue
+        date_s = parts[0].strip()
+        if len(date_s) != 8 or not date_s.isdigit():
+            continue
+        try:
+            day = datetime(int(date_s[:4]), int(date_s[4:6]), int(date_s[6:8]), tzinfo=timezone.utc)
+            open_p = float(parts[1])
+            high_p = float(parts[2])
+            low_p = float(parts[3])
+            close_p = float(parts[4])
+            vol = float(parts[5] or 0)
+        except (TypeError, ValueError):
+            continue
+        if close_p <= 0:
+            continue
+        bars.append({
+            "date": "%s-%s-%s" % (date_s[:4], date_s[4:6], date_s[6:8]),
+            "time": int(day.timestamp()),
+            "open": open_p, "high": high_p, "low": low_p, "close": close_p, "volume": vol,
+        })
+
+    if not bars:
+        return {"ok": False, "code": code, "name": name, "error": "NO_DATA",
+                "message": "이 코드의 일봉을 네이버 금융에서 찾지 못했습니다. ETF 코드가 맞는지 확인해 주세요."}
+
+    bars.sort(key=lambda b: b["time"])
+    if len(bars) > bars_n:
+        bars = bars[-bars_n:]
+    return {
+        "ok": True,
+        "code": code,
+        "name": name,
+        "market": "KR",
+        "asset_type": "ETF",
+        "timeframe": "day",
+        "count": len(bars),
+        "requested": bars_n,
+        "first_date": bars[0]["date"],
+        "last_date": bars[-1]["date"],
+        "bars": bars,
+        "source": "finance.naver.com (fchart XML)",
+        "ttl_sec": ETF_CACHE_TTL_SEC,
+        "fetched_at": now_kst().isoformat(timespec="seconds"),
+        "note": "당일 봉은 장중이면 잠정치입니다.",
+    }
+
+
+def _decode_naver_xml(raw: bytes) -> str:
+    """네이버 차트 XML 은 EUC-KR 로 오지만 UTF-8 로 오는 경우도 있어 둘 다 받는다."""
+    for enc in ("euc-kr", "cp949", "utf-8"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
 
 
 @app.get("/api/realtime/debug/{tr}")

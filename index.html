@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261207-2" />
+<link rel="stylesheet" href="styles.css?v=20261207-3" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -127,6 +127,7 @@
     <button class="subtab" data-tab="daytrading" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🎯 </span>오늘의 종목</button>
     <button class="subtab" data-tab="rising" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🔥 </span>매집 세력 포착</button>
     <button class="subtab" data-tab="vcp" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🚀 </span>VCP 돌파</button>
+    <button class="subtab" data-tab="etfall" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">📊 </span>전체 ETF</button>
   </div>
   <section class="panel" id="panel-screener" role="tabpanel" aria-labelledby="tab-discovery" hidden>
     <div class="panel-head">
@@ -155,6 +156,13 @@
       <p class="hint">파동 수축 → 전고점 돌파 · 최근 3거래일 · 거래량 1.3배↑</p>
     </div>
     <div id="vcpBody"></div>
+  </section>
+  <section class="panel etfall-wrap" id="panel-etfall" role="tabpanel" aria-labelledby="tab-discovery" hidden>
+    <div class="panel-head">
+      <h2>📊 전체 ETF <span class="hint" id="etfAllCount">국내 상장 1,194종</span></h2>
+      <p class="hint">검색·분류·정렬로 좁혀서 고르면, 일봉이 없는 ETF도 250봉 차트·13대 기법·매수/매도 자리를 바로 계산합니다.</p>
+    </div>
+    <div id="etfAllBody"></div>
   </section>
 
   <!-- ⑤ 📊 종목·차트분석 (차트·시그널 + 기업분석) -->
@@ -227,6 +235,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261207-2"></script>
+<script src="app.js?v=20261207-3"></script>
 </body>
 </html>

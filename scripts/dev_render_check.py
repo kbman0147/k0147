@@ -2657,6 +2657,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         "daytrading": ("discovery", "daytrading"),
         "rising": ("discovery", "rising"),
         "vcp": ("discovery", "vcp"),
+        "etfall": ("discovery", "etfall"),
         "chart": ("analysis", None),
         "company": ("analysis", "company"),
         "portfolio": ("portfolio", None),
@@ -4068,7 +4069,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
 
             # 2) 7개 메뉴 · 13개 화면 전환 (묶인 메뉴는 하위 탭까지)
             tab_ids = ["indices", "reversal", "supply", "liquidity", "bonds", "screener",
-                       "daytrading", "rising", "vcp", "chart", "company", "portfolio", "paper"]
+                       "daytrading", "rising", "vcp", "etfall", "chart", "company", "portfolio", "paper"]
             tab_ok = []
             for tid in tab_ids:
                 click_view(tid)
@@ -4083,7 +4084,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 tab_ok.append((tid, shown, active, length > 120))
             failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
                            for t, a, b, c in tab_ok if not (a and b and c)]
-            out.append(("버튼: 7개 메뉴 · 13개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+            out.append(("버튼: 7개 메뉴 · 14개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
                         all(a and b and c for _t, a, b, c in tab_ok)))
 
             # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식

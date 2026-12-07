@@ -70,7 +70,33 @@ curl "https://<발급받은-주소>/api/realtime/snapshot?codes=005930,000660,03
 |---|---|
 | `GET /health` | `{ok, kis_configured, env, token_valid, market_open, server_time_kst}` |
 | `GET /api/realtime/snapshot?codes=005930,...` | 지수 2개 + 시장별 투자자·프로그램 수급 + 종목 현재가(최대 30개) |
+| `GET /api/etf/history/069500` | 국내 ETF 일봉 250~260봉 OHLCV — **KIS 앱키 없이** 동작(네이버 금융, 10분 캐시) |
 | `GET /api/realtime/debug/investor?market=KOSPI` | (개발용) KIS 원본 응답 확인 |
+
+### ETF 일봉 API (KIS 키 불필요)
+
+국내 상장 ETF 1,194종 중 수집 데이터에 일봉이 없는 종목을 화면에서 바로 차트분석하기 위한 경로입니다.
+네이버 금융 차트 XML을 서버가 대신 받아 오므로 브라우저 CORS 문제가 없고, 앱키도 필요 없습니다.
+
+```bash
+curl -s https://<서버주소>/api/etf/history/069500      # 숫자 6자리
+curl -s https://<서버주소>/api/etf/history/0167A0      # 영문이 섞인 신형 코드도 조회
+```
+
+```json
+{
+  "ok": true, "code": "069500", "name": "KODEX 200", "market": "KR", "asset_type": "ETF",
+  "timeframe": "day", "count": 260, "requested": 260,
+  "first_date": "2025-11-14", "last_date": "2026-12-07",
+  "bars": [{"date": "2026-12-07", "time": 1796601600, "open": 84000, "high": 84130,
+            "low": 80450, "close": 81760, "volume": 21881788}],
+  "source": "finance.naver.com (fchart XML)", "ttl_sec": 600, "cached": false
+}
+```
+
+- 코드 형식이 아니면 `400 {ok:false, error:"BAD_CODE"}`, 네이버에 없는 코드면 `404 {ok:false, error:"NO_DATA"}`.
+- 같은 코드는 10분(`ETF_CACHE_TTL_SEC`) 메모리 캐시로 즉시 응답하고, 봉 수는 `?count=30~600`으로 조절합니다(기본 260).
+- 당일 봉은 장중이면 잠정치입니다.
 
 응답 예시(축약):
 

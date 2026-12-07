@@ -209,6 +209,13 @@ html[data-theme="light"] .tab.is-active { color: #fff; }
   .subtab { padding: 5px 6px 8px; font-size: 12px; letter-spacing: -.02em; }
   .subtab .s-ico { display: none; }
 }
+@media (max-width: 390px) {
+  /* 하위 탭이 5개(종목 발굴)가 되어도 360px 폰폭에서 한 줄에 담기게 여백·자간을 더 조인다. */
+  .subtab { padding: 5px 4px 8px; letter-spacing: -.035em; }
+}
+@media (max-width: 360px) {
+  .subtab { padding: 5px 3px 8px; }
+}
 
 main { padding: 16px 18px 40px; max-width: 1280px; margin: 0 auto; }
 .panel[hidden] { display: none !important; }
@@ -4653,4 +4660,79 @@ html[data-theme="light"] .vcp-wrap { --vcp-piv: #0c8f6c; --vcp-stop: #d92237; --
   .vcp-card { padding: 11px 11px 11px 14px; }
   .vcp-kpi b { font-size: 20px; }
   .vcp-kpi span { font-size: 10.5px; }
+}
+
+/* ================================================================
+   📊 전체 ETF (국내 상장 1,194종) — KPI · 칩 · 목록 · 즉석 조회 카드
+   ================================================================ */
+.etf-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0; padding: 12px 16px; margin: 0 0 12px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card); box-shadow: var(--shadow);
+}
+.etf-kpi { min-width: 0; padding: 0 14px; border-left: 1px solid var(--line-soft); }
+.etf-kpi:first-child { border-left: 0; padding-left: 0; }
+.etf-kpi span { display: block; font-size: 11.5px; font-weight: 800; color: var(--text-faint); letter-spacing: -.01em; }
+.etf-kpi b { display: block; font-size: 24px; font-weight: 900; line-height: 1.15; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.etf-kpi b i { font-style: normal; font-size: 15px; color: var(--text-faint); padding: 0 2px; }
+.etf-kpi em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 10.5px; color: var(--text-faint); }
+.etf-kpi.up b { color: var(--up); }
+.etf-kpi.down b { color: var(--down); }
+.etf-kpi.flat b { color: var(--text-dim); }
+
+.etf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.etf-toolbar select { min-width: 160px; }
+.etf-cats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }
+.etf-list-sum { font-size: 12px; color: var(--text-faint); margin: 0 0 8px; }
+.etf-list-sum b { color: var(--text); font-variant-numeric: tabular-nums; }
+.etf-ready { color: var(--buy); font-size: 9px; vertical-align: middle; }
+
+.etf-cat {
+  display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg-soft);
+  font-size: 10.5px; font-weight: 800; color: var(--text-dim); letter-spacing: -.02em; white-space: nowrap;
+}
+.etf-cat-kr { color: #7fb0ff; border-color: rgba(79, 140, 255, .35); }
+.etf-cat-ovs { color: #c084fc; border-color: rgba(192, 132, 252, .35); }
+.etf-cat-theme { color: #f0a04b; border-color: rgba(240, 160, 75, .35); }
+.etf-cat-div { color: var(--buy); border-color: var(--line); }
+.etf-cat-bond { color: #38bdf8; border-color: rgba(56, 189, 248, .35); }
+.etf-cat-lev { color: #f04452; border-color: rgba(240, 68, 82, .35); }
+.etf-cat-mix { color: var(--text-faint); }
+
+.etf-table { min-width: 940px; }
+.etf-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.etf-table td.num small { display: block; font-size: 10.5px; }
+.etf-table tbody tr { cursor: pointer; }
+.etf-table .scr-act { white-space: nowrap; }
+
+/* 즉석 조회 카드 — 대기·실패 안내 */
+.etf-inst-card { padding: 14px 16px; }
+.etf-inst-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.etf-inst-name { font-size: 17px; font-weight: 900; letter-spacing: -.03em; }
+.etf-inst-api { font-size: 11px; color: var(--text-faint); }
+.etf-inst-api b { color: var(--text-dim); font-weight: 700; }
+.etf-inst-state {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 12px 0 0; padding: 11px 13px; border-radius: 10px;
+  border: 1px dashed var(--line); background: var(--bg-soft);
+  font-size: 12.5px; color: var(--text-dim);
+}
+.etf-inst-state b { color: var(--text); font-size: 13px; }
+.etf-inst-state.err { border-style: solid; border-color: rgba(240, 68, 82, .35); background: rgba(240, 68, 82, .07); }
+.etf-inst-state .btn-primary { margin-left: auto; }
+.etf-inst-grid { margin-top: 12px; }
+.etf-inst-grid .mini-table { width: 100%; }
+
+@media (max-width: 720px) {
+  .etf-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 12px; }
+  .etf-kpi { border-left: 0; padding: 0; }
+  .etf-kpi b { font-size: 21px; }
+  .etf-toolbar select { flex: 1 1 140px; min-width: 0; }
+  .etf-toolbar .scr-search { flex-basis: 100%; max-width: none; }
+}
+@media (max-width: 430px) {
+  .etf-kpi b { font-size: 19px; }
+  .etf-kpi span { font-size: 10.5px; }
 }

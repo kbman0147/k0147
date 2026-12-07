@@ -515,7 +515,7 @@
       ['현재가', meta.price === undefined || meta.price === null ? '—' : fmtPrice(meta.price, 'KRW')],
       ['등락률', meta.change_pct === undefined || meta.change_pct === null ? '—' : pct(meta.change_pct, 2)],
       ['NAV', meta.nav === undefined || meta.nav === null ? '—' : fmtPrice(meta.nav, 'KRW')],
-      ['NAV 괴리율', meta.deviation_pct === undefined || meta.deviation_pct === null ? '—' : pct(meta.deviation_pct, 2)],
+      ['NAV 괴리율', etfDevPlain(meta, 2)],
       ['설정액(순자산)', meta.aum_krw ? capFmt(meta.aum_krw) + '원' : '—'],
       ['거래대금', meta.value_krw ? capFmt(meta.value_krw) + '원' : '—'],
       ['3개월 수익률', meta.return_3m === undefined || meta.return_3m === null ? '—' : pct(meta.return_3m, 2)],
@@ -523,7 +523,8 @@
       ['기준일', (etfBox() || {}).generated_at ? fmtDateTime((etfBox() || {}).generated_at) : '—']
     ];
     var cells = rows.map(function (r) {
-      var tone = r[0] === '등락률' || r[0] === 'NAV 괴리율' || r[0] === '3개월 수익률' ? ' class="' + cls(meta.change_pct) + '"' : '';
+      var tone = r[0] === '등락률' || r[0] === '3개월 수익률' ? ' class="' + cls(meta.change_pct) + '"' :
+        (r[0] === 'NAV 괴리율' ? ' class="' + ((etfDevOf(meta) && etfDevOf(meta).anomaly) ? 'flat' : cls(meta.deviation_pct)) + '"' : '');
       return '<tr><td>' + r[0] + '</td><td' + tone + '>' + r[1] + '</td></tr>';
     }).join('');
     var head = '<div class="etf-inst-head">' +
@@ -2767,6 +2768,15 @@
     STATE.target = { type: 'stock', key: code };
     switchTab('chart');
     return true;
+  }
+
+  /* 종목코드 하나로 📋 종합 투자 리포트를 연다 — 보유종목·카드에서 원클릭. */
+  function openReportFor(code) {
+    code = String(code || '');
+    if (!code) return;
+    STATE.reportCode = code;
+    STATE.target = { type: 'stock', key: code };
+    switchTab('report');
   }
 
   /* ETF 행 → 상세 차트가 있으면 차트 탭, 없으면 즉석 일봉이 있는 차트 탭(자동 조회). */
@@ -6477,12 +6487,39 @@
     return c ? c.short : 'ETF';
   }
 
+  /* NAV 괴리율 표기 — |괴리율| > 50% 는 오래된 NAV로 계산된 이상치(거래정지·상장폐지 예정 등)로 보고
+     숫자 대신 '이상치' 배지로 높인다. 정렬·평균에서도 빼서 전체 목록을 왜곡하지 않게 한다. */
+  var ETF_DEV_ANOMALY = 50;
+  function etfDevOf(e) {
+    var v = numOrNull(e && e.deviation_pct);
+    if (v === null) return null;
+    return { v: v, anomaly: Math.abs(v) > ETF_DEV_ANOMALY };
+  }
+  function etfDevPlain(e, digits) {
+    var d = etfDevOf(e);
+    if (!d) return '—';
+    if (d.anomaly) return '이상치';
+    return pct(d.v, digits === undefined ? 2 : digits);
+  }
+  function etfDevHtml(e, digits) {
+    var d = etfDevOf(e);
+    if (!d) return '—';
+    if (d.anomaly) {
+      return '<span class="dev-anomaly" title="NAV ' + fmtPrice(e.nav, 'KRW') +
+        ' 같은 오래된 기준가로 괴리율이 비정상으로 큽니다 — 거래정지·상장폐지 예정 ETF라 괴리율 해석이 어렵습니다">이상치</span>';
+    }
+    return '<span class="' + cls(d.v) + '">' + pct(d.v, digits === undefined ? 2 : digits) + '</span>';
+  }
+
   /* 정렬 기준 값 — 없는 값은 항상 뒤로 보낸다. */
   function etfSortVal(e, key) {
     if (key === 'ret3m') return e.return_3m === undefined ? null : e.return_3m;
     if (key === 'chgUp' || key === 'chgDown') return e.change_pct === undefined ? null : e.change_pct;
     if (key === 'aum') return e.aum_krw === undefined ? null : e.aum_krw;
-    if (key === 'dev') return (e.deviation_pct === undefined || e.deviation_pct === null) ? null : Math.abs(e.deviation_pct);
+    if (key === 'dev') {
+      var dd = etfDevOf(e);
+      return (!dd || dd.anomaly) ? null : Math.abs(dd.v);
+    }
     return e.value_krw === undefined ? null : e.value_krw;
   }
 
@@ -6557,8 +6594,10 @@
     var rows = shown.map(function (e) {
       var k = etfCatOf(e);
       var nav = (e.nav === undefined || e.nav === null) ? '—' : fmtPrice(e.nav, 'KRW');
-      var dev = (e.deviation_pct === undefined || e.deviation_pct === null) ? '' :
-        ' <small class="' + cls(e.deviation_pct) + '">' + pct(e.deviation_pct, 2) + '</small>';
+      var devD = etfDevOf(e);
+      var dev = !devD ? '' : (devD.anomaly
+        ? ' <span class="dev-anomaly" title="오래된 NAV 기준 — 거래정지·상장폐지 예정 ETF로 괴리율 해석 불가">이상치</span>'
+        : ' <small class="' + cls(e.deviation_pct) + '">' + pct(e.deviation_pct, 2) + '</small>');
       var ch = etfHistOf(e.code);
       var dot = (ch && ch.status === 'ok') ? '<span class="etf-ready" title="이 기기에서 일봉을 이미 받아 두었습니다">●</span>' : '';
       return '<tr data-etf="' + e.code + '">' +
@@ -8594,8 +8633,264 @@
     return (v === null || v === undefined) ? '—' : fmt(v, 0) + '원';
   }
 
-  function dtEnvCard(blk) {
-    var e = blk.env || {};
+  /* ================================================================
+     🎯 오늘의 종목 — 장 상태(한국·미국) · 시총/거래대금 필터 · 장전 vs 다른 시각 비교
+     ================================================================ */
+
+  /* 한국 시간(KST)의 요일·시·분 — 기기 시간대와 무관하게 KST 로 본다. */
+  function kstClockInfo() {
+    var now = new Date();
+    var t = new Date(now.getTime() + (now.getTimezoneOffset() + 540) * 60000);
+    return { dow: t.getDay(), min: t.getHours() * 60 + t.getMinutes(), hh: t.getHours(), mm: t.getMinutes(),
+      date: t.getFullYear() + '.' + pad2(t.getMonth() + 1) + '.' + pad2(t.getDate()),
+      wd: ['일', '월', '화', '수', '목', '금', '토'][t.getDay()] };
+  }
+
+  /* 뉴욕 현지 시각·서머타임 오프셋(시간) — 서머타임이면 -4, 표준시면 -5. Intl 이 없으면 -5 로 본다. */
+  function nyInfo() {
+    var out = { min: null, dow: -1, offset: -5 };
+    try {
+      var parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short',
+        hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'shortOffset' }).formatToParts(new Date());
+      var o = {};
+      parts.forEach(function (p) { o[p.type] = p.value; });
+      var hh = Number(o.hour) % 24, mm = Number(o.minute);
+      if (isFinite(hh) && isFinite(mm)) { out.min = hh * 60 + mm; }
+      var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(o.weekday);
+      if (wd >= 0) out.dow = wd;
+      var m = /GMT([+-]\d{1,2})(?::?(\d{2}))?/.exec(o.timeZoneName || '');
+      if (m) {
+        var h = Number(m[1]), mi = m[2] ? Number(m[2]) / 60 : 0;
+        out.offset = h < 0 ? h - mi : h + mi;
+      }
+    } catch (e) {}
+    if (out.min === null) {
+      /* Intl 이 없을 때의 폴백 — 한국시간에서 14시간(표준시)을 빼 뉴욕 시각을 어림한다. */
+      var k0 = kstClockInfo();
+      out.min = ((k0.min - 840) % 1440 + 1440) % 1440;
+      out.dow = k0.dow;
+      out.offset = -5;
+    }
+    return out;
+  }
+
+  /* 세션 구간(min 단위, 자정을 넘으면 to 가 from 보다 작음) 안의 위치를 찾는다. */
+  function dtSegHit(segs, min) {
+    for (var i = 0; i < segs.length; i++) {
+      var s = segs[i], f = s.from, t = s.to;
+      if (t <= f) t += 1440;
+      for (var k = 0; k < 2; k++) {
+        var m = min + k * 1440;
+        if (m >= f && m < t) return { seg: s, left: t - m };
+      }
+    }
+    return null;
+  }
+
+  function dtMins(v) { return pad2(Math.floor(v / 60) % 24) + ':' + pad2(v % 60); }
+
+  /* 한국: 동시호가 08:30~09:00 · 정규 09:00~15:30 · 시간외 단일가 15:30~18:00 (평일) */
+  var DT_KR_SEGS = [
+    { key: 'pre', label: '동시호가', from: 8 * 60 + 30, to: 9 * 60 },
+    { key: 'open', label: '정규장', from: 9 * 60, to: 15 * 60 + 30 },
+    { key: 'after', label: '시간외', from: 15 * 60 + 30, to: 18 * 60 }
+  ];
+  /* 미국(현지 시각 기준): 프리마켓 04:00~09:30 · 정규 09:30~16:00 · 애프터 16:00~20:00 */
+  var DT_US_SEGS = [
+    { key: 'pre', label: '프리마켓', from: 4 * 60, to: 9 * 60 + 30 },
+    { key: 'open', label: '정규장', from: 9 * 60 + 30, to: 16 * 60 },
+    { key: 'after', label: '애프터', from: 16 * 60, to: 20 * 60 }
+  ];
+
+  function dtSegsToKst(segs, nyOff) {
+    var shift = 540 - Math.round(nyOff * 60);      // ET 분 + shift = KST 분
+    return segs.map(function (s) {
+      return { key: s.key, label: s.label,
+        from: ((s.from + shift) % 1440 + 1440) % 1440, to: ((s.to + shift) % 1440 + 1440) % 1440 };
+    });
+  }
+
+  function dtHoursTrack(segs, nowMin) {
+    var parts = [];
+    segs.forEach(function (s) {
+      var f = s.from, t = s.to;
+      if (t <= f) { parts.push({ from: f, to: 1440, key: s.key }); parts.push({ from: 0, to: t, key: s.key }); }
+      else parts.push({ from: f, to: t, key: s.key });
+    });
+    return '<span class="dth-track">' + parts.map(function (p) {
+      return '<i class="dth-seg ' + p.key + '" style="left:' + (p.from / 1440 * 100).toFixed(2) + '%;width:' +
+        ((p.to - p.from) / 1440 * 100).toFixed(2) + '%"></i>';
+    }).join('') + '<i class="dth-now" style="left:' + (nowMin / 1440 * 100).toFixed(2) + '%"></i></span>' +
+      '<span class="dth-ticks"><em>00</em><em>06</em><em>12</em><em>18</em><em>24</em></span>';
+  }
+
+  function dtMarketCard() {
+    var k = kstClockInfo();
+    var ny = nyInfo();
+    var weekendKr = k.dow === 0 || k.dow === 6;
+    var krHit = weekendKr ? null : dtSegHit(DT_KR_SEGS, k.min);
+    var krState, krNote;
+    if (weekendKr) { krState = { k: 'closed', t: '주말 휴장' }; krNote = '다음 거래일(월) 08:30 동시호가부터 다시 열립니다.'; }
+    else if (krHit) {
+      krState = krHit.seg.key === 'open' ? { k: 'open', t: '정규장 진행 중' }
+        : (krHit.seg.key === 'pre' ? { k: 'pre', t: '장전 동시호가' } : { k: 'after', t: '시간외 단일가' });
+      krNote = krHit.seg.label + ' 종료까지 ' + Math.floor(krHit.left / 60) + '시간 ' + (krHit.left % 60) + '분';
+    } else {
+      var next = DT_KR_SEGS[0].from - k.min;
+      if (next <= 0) next += 1440;
+      krState = { k: 'closed', t: '장 마감' };
+      krNote = '개장(08:30 동시호가)까지 ' + Math.floor(next / 60) + '시간 ' + (next % 60) + '분';
+    }
+    var weekendUs = ny.dow === 0 || ny.dow === 6 || ny.dow < 0;
+    var usHit = weekendUs ? null : dtSegHit(DT_US_SEGS, ny.min === null ? 0 : ny.min);
+    var usState;
+    if (weekendUs) usState = { k: 'closed', t: '주말 휴장' };
+    else if (usHit) {
+      usState = usHit.seg.key === 'open' ? { k: 'open', t: '정규장 진행 중' }
+        : (usHit.seg.key === 'pre' ? { k: 'pre', t: '프리마켓' } : { k: 'after', t: '애프터마켓' });
+    } else {
+      var nextUs = DT_US_SEGS[0].from - (ny.min === null ? 0 : ny.min);
+      if (nextUs <= 0) nextUs += 1440;
+      usState = { k: 'closed', t: '장 마감' };
+    }
+    var usKst = dtSegsToKst(DT_US_SEGS, ny.offset);
+    var usLabel = usKst.map(function (s) { return s.label + ' ' + dtMins(s.from) + '~' + dtMins(s.to); }).join(' · ');
+    var dst = ny.offset === -4;
+    var usNote = (dst ? '서머타임 기간 — 한국시간 기준이 이렇게 1시간 앞당겨집니다. ' : '표준시 기간 기준입니다(서머타임에는 1시간 앞당김). ') +
+      '정규장 마감 뒤에는 한국시간 새벽에 애프터마켓·다음 거래일 프리마켓이 이어집니다.';
+
+    return '<article class="card dt-hours">' +
+      '<div class="dt-hours-head"><h3>🕒 지금 어느 장이 열려 있나</h3>' +
+        '<span>한국시간 ' + k.date + ' (' + k.wd + ') ' + pad2(k.hh) + ':' + pad2(k.mm) + '</span></div>' +
+      '<div class="dt-hours-grid">' +
+        '<div class="dth-box ' + krState.k + '">' +
+          '<div class="dth-top"><b>🇰🇷 한국</b><span class="dth-state ' + krState.k + '">' + krState.t + '</span></div>' +
+          '<div class="dth-time">정규 09:00~15:30 · 동시호가 08:30~09:00 · 시간외 15:30~18:00 (KST)</div>' +
+          dtHoursTrack(DT_KR_SEGS, k.min) +
+          '<p class="dth-note">' + escHtml(krNote) + '</p></div>' +
+        '<div class="dth-box ' + usState.k + '">' +
+          '<div class="dth-top"><b>🇺🇸 미국</b><span class="dth-state ' + usState.k + '">' + usState.t + '</span></div>' +
+          '<div class="dth-time">' + escHtml(usLabel) + ' (KST · ' + (dst ? '서머타임' : '표준시') + ')</div>' +
+          dtHoursTrack(usKst, k.min) +
+          '<p class="dth-note">' + escHtml(usNote) + '</p></div>' +
+      '</div>' +
+      '<p class="dt-hours-foot">가격은 한국 정규장 종목 기준(확정 일불·장중이면 장중 봉)이고, 실시간 연결을 하면 장중 현재가를 20초마다 받아 옵니다. ' +
+        '미국장 추천은 별도 목록을 만들지 않고 이 화면에서는 장 시간만 안내합니다.</p>' +
+      '</article>';
+  }
+
+  /* 시총·거래대금 필터 */
+  var DT_CAP = [
+    { key: 'all', label: '전체' },
+    { key: 'cap3000', label: '시총 3,000억+' },
+    { key: 'cap10000', label: '시총 1조+' },
+    { key: 'val1000', label: '거래대금 1,000억+' }
+  ];
+  function dtCapOf(p) {
+    var v = numOrNull(p && p.market_cap);
+    if (v === null) { var s = stockByCode((p || {}).code); v = s ? numOrNull(s.market_cap) : null; }
+    return v;
+  }
+  function dtCapPass(p, key) {
+    if (!key || key === 'all') return true;
+    var cap = dtCapOf(p), val = numOrNull(p && p.value_eok);
+    if (key === 'cap3000') return cap !== null && cap >= 3e11;
+    if (key === 'cap10000') return cap !== null && cap >= 1e12;
+    if (key === 'val1000') return val !== null && val >= 1000;
+    return true;
+  }
+
+  /* 장전(08:30 첫 수집) 스냅샷 — 데이터에 있으면 그것, 없으면 이 기기에서 오늘 처음 본 순간을 남긴다. */
+  function dtPreSnap() {
+    var blk = (STATE.data || {}).daytrading || {};
+    var pre = blk.pre || null;
+    if (pre && (pre.picks || []).length) return pre;
+    var key = 'si-dt-pre-' + todayKstStr();
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && (o.picks || []).length) return o;
+      }
+      var snap = { at: new Date().toISOString(), asof: blk.asof || '', device: true,
+        env: (blk.env || {}).label || '',
+        picks: (blk.picks || []).map(function (p) {
+          return { code: p.code, name: p.name, rank: p.rank, score: p.score, price: p.price,
+            change_pct: p.change_pct, type: p.type, type_key: p.type_key };
+        }) };
+      if (snap.picks.length) localStorage.setItem(key, JSON.stringify(snap));
+      return snap;
+    } catch (e) { return null; }
+  }
+
+  function dtPreClock(pre) {
+    var st = fmtStampKST(pre && pre.at) || '';
+    var m = /(\d{2}:\d{2})$/.exec(st);
+    if (m) return m[1];
+    if (pre && pre.at) {
+      var mm = /T(\d{2}:\d{2})/.exec(String(pre.at));
+      if (mm) return mm[1];
+    }
+    return '—';
+  }
+
+  function dtPreCard(blk) {
+    var pre = dtPreSnap();
+    if (!pre || !(pre.picks || []).length || !(blk.picks || []).length) return '';
+    var nowClock = (blk.generated_at || '').slice(11, 16) || rtClock().slice(0, 5);
+    var preClock = dtPreClock(pre);
+    var curMap = {}, preMap = {};
+    (blk.picks || []).forEach(function (p) { curMap[String(p.code)] = p; });
+    (pre.picks || []).forEach(function (p) { preMap[String(p.code)] = p; });
+    var codes = [];
+    (blk.picks || []).forEach(function (p) { if (codes.indexOf(String(p.code)) < 0) codes.push(String(p.code)); });
+    (pre.picks || []).forEach(function (p) { if (codes.indexOf(String(p.code)) < 0) codes.push(String(p.code)); });
+    var rows = codes.map(function (code) {
+      var c = curMap[code], b = preMap[code];
+      var move = (c && b) ? ((b.rank || 0) - (c.rank || 0)) : null;
+      var tag = !b ? '<span class="dtp-tag new">새</span>'
+        : (!c ? '<span class="dtp-tag out">빠짐</span>' : '');
+      var rankTxt = '<em>' + (b ? (b.rank || '—') + '위' : '—') + '</em> → <b>' + (c ? (c.rank || '—') + '위' : '—') + '</b>';
+      var pNow = c && numOrNull(c.price), pPre = b && numOrNull(b.price);
+      var since = (pNow !== null && pPre) ? (pNow / pPre - 1) * 100 : null;
+      var arrowTxt = move === null ? '' : (move > 0 ? '▲' + move : (move < 0 ? '▼' + Math.abs(move) : '–'));
+      return '<div class="dtp-row' + (!c ? ' out' : (!b ? ' new' : '')) + '">' +
+        '<span class="dtp-name">' + escHtml((c || b).name) + ' <small>' + escHtml(code) + '</small></span>' +
+        '<span class="dtp-rank">' + rankTxt + '</span>' +
+        '<span class="dtp-move ' + (tag ? (!b ? 'new' : 'out') : (move > 0 ? 'up' : (move < 0 ? 'down' : ''))) + '">' +
+          (tag || arrowTxt) + '</span>' +
+        '<span class="dtp-since ' + cls(since) + '">' + (since === null ? '—' : signed(since, 2) + '%') + '</span>' +
+        '</div>';
+    }).join('');
+    var keep = 0, add = 0, drop = 0;
+    codes.forEach(function (code) {
+      if (curMap[code] && preMap[code]) keep++;
+      else if (curMap[code]) add++;
+      else drop++;
+    });
+    var preEnv = pre.env || '';
+    var nowEnv = (blk.env || {}).label || '';
+    return '<article class="card dt-pre">' +
+      '<div class="dt-card-head"><h3>🔁 장전 ' + escHtml(preClock) + ' → 지금 ' + escHtml(nowClock) + ' 추천 비교</h3>' +
+        '<small>' + (pre.device ? '이 기기에서 오늘 처음 본 순간' : '당일 첫 수집 스냅샷') +
+        ' · 순위가 올라간 종목(▲)은 그사이 수급이 붙은 후보입니다</small></div>' +
+      '<div class="dtp-sum">' +
+        '<span><em>유지</em><b>' + keep + '</b></span>' +
+        '<span class="new"><em>새 진입</em><b>' + add + '</b></span>' +
+        '<span class="out"><em>빠짐</em><b>' + drop + '</b></span>' +
+        '<span class="env"><em>난이도</em><b>' + escHtml(preEnv || '—') + ' → ' + escHtml(nowEnv || '—') + '</b></span>' +
+      '</div>' +
+      '<div class="dtp-head"><span>종목</span><span>순위(그때 → 지금)</span><span>변화</span><span>그때 대비</span></div>' +
+      '<div class="dtp-list">' + rows + '</div>' +
+      foldNote('비교 기준',
+        '장전 스냅샷은 평일 08:30 첫 수집(장 시작 전 확정 일불 기준)의 후보 목록이고, ' +
+        '지금 목록은 가장 최근 수집(장중이면 30분마다)의 후보입니다. 선정 조건(거래대금 100억 이상·상한가/투매 제외·점수 50점 이상)은 같지만 ' +
+        '거래대금과 거래량 배수가 장중에 커지면 새 종목이 들어오고 빠집니다. 그때 대비 %는 두 시점의 현재가 차이입니다.' +
+        (pre.device ? ' 데이터에 장전 스냅샷이 없는 날은 이 기기에서 처음 본 순간을 저장해 비교합니다.' : '')) +
+      '</article>';
+  }
+
+  function dtEnvCard(blk) {    var e = blk.env || {};
     var lv = DT_TONE[e.key] === undefined ? 1 : DT_TONE[e.key];
     var lights = '<div class="dt-lights" aria-hidden="true"><i class="ok"></i><i class="warn"></i><i class="off"></i></div>';
     var ev = (e.evidence || []).map(function (x) {
@@ -8627,6 +8922,7 @@
     var px = live ? live.price : p.price;
     var chgPct = live ? live.change_pct : p.change_pct;
     var valueEok = (live && live.value_eok !== null && live.value_eok !== undefined) ? live.value_eok : p.value_eok;
+    var cap = dtCapOf(p);
     var tip = '점수 근거 — 유동성 ' + (parts.liquidity || 0) + ' · 거래량 ' + (parts.volume || 0) +
       ' · 자리 ' + (parts.place || 0) + ' · 리스크 ' + (parts.risk || 0) + '/100';
     var badge = p.is_etf ? '<span class="dt-etf">ETF</span>' : '';
@@ -8643,6 +8939,7 @@
           '<span class="px">' + dtPrice(px) + '</span>' +
           '<span class="' + cls(chgPct) + '">' + pct(chgPct, 2) + '</span>' +
           '<span>거래대금 <b>' + fmt(valueEok, 0) + '억</b></span>' +
+          (cap !== null ? '<span>시총 <b>' + capFmt(cap) + '</b></span>' : '') +
           '<span>거래량 <b>' + fmt(p.volume_ratio, 2) + '배</b></span>' +
           rtTag('stock:' + p.code) +
         '</div>' +
@@ -8662,15 +8959,30 @@
     var picks = blk.picks || [];
     var types = blk.types || [];
     var cur = STATE.dtFilter || 'all';
+    var capKey = STATE.dtCap || 'all';
     var chips = types.map(function (t) {
+      var n = picks.filter(function (p) {
+        return (t.key === 'all' || p.type_key === t.key) && dtCapPass(p, capKey);
+      }).length;
       return '<button type="button" class="dt-filter' + (t.key === cur ? ' on' : '') +
         '" data-dt-filter="' + escHtml(t.key) + '" aria-pressed="' + (t.key === cur ? 'true' : 'false') + '">' +
-        escHtml(t.label) + ' <b>' + (t.count || 0) + '</b></button>';
+        escHtml(t.label) + ' <b>' + n + '</b></button>';
     }).join('');
-    var rows = picks.filter(function (p) { return cur === 'all' || p.type_key === cur; });
+    var capChips = DT_CAP.map(function (c) {
+      var n = picks.filter(function (p) {
+        return (cur === 'all' || p.type_key === cur) && dtCapPass(p, c.key);
+      }).length;
+      return '<button type="button" class="dt-cap' + (c.key === capKey ? ' on' : '') +
+        '" data-dt-cap="' + c.key + '" aria-pressed="' + (c.key === capKey ? 'true' : 'false') + '">' +
+        escHtml(c.label) + ' <b>' + n + '</b></button>';
+    }).join('');
+    var rows = picks.filter(function (p) {
+      return (cur === 'all' || p.type_key === cur) && dtCapPass(p, capKey);
+    });
     var list = rows.length
       ? rows.map(dtPickRow).join('')
-      : '<p class="dt-empty">이 유형에 맞는 후보가 오늘은 없습니다. 다른 유형을 눌러 보세요.</p>';
+      : '<p class="dt-empty">이 조건에 맞는 후보가 오늘은 없습니다. 유형이나 시총·거래대금 필터를 바꿔 보세요.</p>';
+    var capLabel = (DT_CAP.filter(function (c) { return c.key === capKey; })[0] || {}).label || '전체';
     return '<article class="card dt-card">' +
       '<div class="dt-card-head"><h3>② 오늘의 종목 TOP 후보</h3>' +
         '<small>점수 높은 순 · 누르면 차트' +
@@ -8679,6 +8991,8 @@
           ? ' · 국내 ' + blk.universe.kr_total + '종목 중 ' + (blk.universe.candidates || 0) + '통과'
           : '') + '</small></div>' +
       '<div class="dt-filters">' + chips + '</div>' +
+      '<div class="dt-cap-row"><span class="dt-cap-lab">시총·거래대금</span><div class="dt-cap-chips">' + capChips + '</div>' +
+        '<span class="dt-cap-sum">' + escHtml(capLabel) + ' · <b>' + rows.length + '</b> / ' + picks.length + '종</span></div>' +
       '<div class="dt-list">' + list + '</div>' +
       foldNote('점수 기준·공략 유형',
         (blk.score_rule ? '<p><b>점수</b> — ' + escHtml(blk.score_rule.note || '') + '</p>' : '') +
@@ -8687,7 +9001,9 @@
           (blk.types || []).forEach(function (t) { if (t.key === k) lbl = t.label; });
           return '<p><b>' + escHtml(lbl || k) + '</b> — ' + escHtml((blk.type_note || {})[k] || '') + '</p>';
         }).join('') : '') +
-        '<p>목표 = 현재가(눌림목은 VWAP) +3~5%, 손절 = -2% 또는 VWAP 이탈.</p>') +
+        '<p>목표 = 현재가(눌림목은 VWAP) +3~5%, 손절 = -2% 또는 VWAP 이탈.</p>' +
+        '<p><b>시총·거래대금 필터</b> — 소형주·저유동성 노이즈를 걸러냅니다. 시총은 수집한 시가총액, ' +
+        '거래대금은 당일 거래대금(종가×거래량) 기준입니다.</p>') +
     '</article>';
   }
 
@@ -8729,12 +9045,18 @@
       guideBox.innerHTML = '';
       return;
     }
-    envBox.innerHTML = dtEnvCard(blk);
-    pickBox.innerHTML = dtPicksCard(blk);
+    envBox.innerHTML = dtMarketCard() + dtEnvCard(blk);
+    pickBox.innerHTML = dtPreCard(blk) + dtPicksCard(blk);
     guideBox.innerHTML = dtGuideCard(blk);
     $$('[data-dt-filter]', pickBox).forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.dtFilter = b.getAttribute('data-dt-filter');
+        renderDayTrading();
+      });
+    });
+    $$('[data-dt-cap]', pickBox).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.dtCap = b.getAttribute('data-dt-cap');
         renderDayTrading();
       });
     });
@@ -9966,6 +10288,9 @@
 
     var o = cur.obj;
     var isIndex = cur.kind === 'index';
+    /* 현재가·전일대비·등락률은 실시간 연결(장중) 중이면 KIS 값으로 따로 보여 준다. 점수·신호는 수집 데이터 그대로. */
+    var oDisp = isIndex ? o : rtDispObj(o);
+    var liveBadge = isIndex ? '' : rtLiveBadge(cur.code);
     var sig = o.signal || {};
     var levels = [
       ['저항 R2', (o.resistance || {}).r2], ['저항 R1', (o.resistance || {}).r1],
@@ -9982,8 +10307,8 @@
         (o.category ? '<tr><td>분류</td><td>' + o.category + '</td></tr>' : '') +
         (o.nav !== null && o.nav !== undefined
           ? '<tr><td>NAV</td><td>' + fmtPrice(o.nav, cur.currency) + '</td></tr>' : '') +
-        (o.deviation_pct !== null && o.deviation_pct !== undefined
-          ? '<tr><td>NAV 괴리율</td><td class="' + cls(o.deviation_pct) + '">' + pct(o.deviation_pct, 2) + '</td></tr>' : '') +
+        (etfDevOf(o)
+          ? '<tr><td>NAV 괴리율</td><td>' + etfDevHtml(o) + '</td></tr>' : '') +
         (o.aum_krw ? '<tr><td>순자산(설정액)</td><td>' + capFmt(o.aum_krw) + '원</td></tr>' : '') +
         (o.value_krw ? '<tr><td>거래대금</td><td>' + capFmt(o.value_krw) + '원</td></tr>' : '') +
         (o.return_3m !== null && o.return_3m !== undefined
@@ -10055,8 +10380,8 @@
         '<span class="pill">일봉 ' + periodInfo.label + ' · 보관 최대 1년(250봉)</span>' +
         '<span class="pill" id="rangeStats"></span>' +
       '</div>' +
-      verdictHeroHtml(o, cur.currency, isIndex, c10) +
-      planHtml(o, cur.currency, isIndex) +
+      verdictHeroHtml(oDisp, cur.currency, isIndex, c10) +
+      planHtml(oDisp, cur.currency, isIndex) +
       (isIndex ? '' : newsEventsHtml(o)) +
       '<div class="sec-title">③ 차트로 모양 확인하기</div>' +
       techToggleHtml() +
@@ -10071,8 +10396,8 @@
         '</div>' +
         '<div class="signal-card">' +
           '<div class="signal-head"><div><div class="hint">' + (c10 ? '13대 기법 가중치 종합' : '기술적 지표 종합') + '</div>' +
-          '<div class="signal-label">' + (isIndex ? fmt(o.close, 2) : fmtPrice(o.close, cur.currency)) +
-          ' <em class="chg ' + cls(o.change_pct) + '">' + pct(o.change_pct) + '</em></div></div>' +
+          '<div class="signal-label"><span id="rtPxNow">' + (isIndex ? fmt(oDisp.close, 2) : fmtPrice(oDisp.close, cur.currency)) +
+          ' <em class="chg ' + cls(oDisp.change_pct) + '">' + pct(oDisp.change_pct) + '</em></span>' + liveBadge + '</div></div>' +
           triPill(kind3, null, 'lg') + '</div>' +
           '<div class="hint" style="margin-top:6px">' + (TRI_HEAD[kind3] || '') + '</div>' +
           triBoardHtml(score100, kind3) +
@@ -10770,6 +11095,7 @@
     STATE.charts.forEach(function (c) { try { c.remove(); } catch (e) {} });
     STATE.charts = [];
     STATE.chartEls = [];
+    STATE.chartLive = null;
   }
 
   function chartBaseOptions(height) {
@@ -10842,6 +11168,17 @@
     var times = c.time.slice(start).map(kstDate);
     var closes = c.close.slice(start), highs = c.high.slice(start), lows = c.low.slice(start);
     var opens = c.open.slice(start), vols = (c.volume || []).slice(start);
+    /* 실시간(장중)이면 오늘 마지막 봉을 KIS 시·고·저·현재가로 바꿔 그린다 — 이후 갱신은 series.update 로만 반영. */
+    var liveBar = null;
+    try { liveBar = rtTodayBar(cur); } catch (e) { liveBar = null; }
+    if (liveBar && closes.length) {
+      var li0 = closes.length - 1;
+      opens[li0] = liveBar.open; highs[li0] = liveBar.high; lows[li0] = liveBar.low; closes[li0] = liveBar.close;
+      if (vols.length >= closes.length && liveBar.volume !== null) vols[li0] = liveBar.volume;
+    }
+    STATE.chartLive = liveBar ? { code: String(cur.code), time: times[times.length - 1],
+      prevClose: closes.length > 1 ? closes[closes.length - 2] : null,
+      digits: cur.currency === 'USD' ? 2 : 0, series: null } : null;
     var candles = times.map(function (t, i) {
       return { time: t, open: opens[i], high: highs[i], low: lows[i], close: closes[i] };
     });
@@ -10860,6 +11197,7 @@
       priceFormat: { type: 'price', precision: 2, minMove: 0.01 }
     });
     candleSeries.setData(candles);
+    if (STATE.chartLive) STATE.chartLive.series = candleSeries;
 
     // 전체 구간 지표 → 표시 구간으로 자름
     var ma5 = tail(sma(c.close, 5)), ma20 = tail(sma(c.close, 20));
@@ -11440,6 +11778,7 @@
         '<td class="num">' + (weight === null ? '—' : fmt(weight, 1) + '%') + '</td>' +
         '<td>' + timingCell + '</td>' +
         '<td class="pf-ops">' + (a.hasChart ? '<button class="chip" data-pfchart="' + h.code + '">차트</button>' : '') +
+          '<button class="chip pf-report" data-pfreport="' + h.code + '" title="' + escHtml(h.name) + ' 종합 투자 리포트 열기">📋 리포트</button>' +
           '<button class="chip" data-pfedit="' + h.code + '">수정</button>' +
           '<button class="chip ghost" data-pfdel="' + h.code + '">삭제</button></td></tr>';
     }).join('');
@@ -12628,6 +12967,12 @@
         STATE.company = null; STATE.companyBasic = krxByCode(code); STATE.companyQuery = code; switchTab('company');
       });
     });
+    $$('[data-pfreport]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        openReportFor(b.getAttribute('data-pfreport'));
+      });
+    });
     $$('[data-pfchart]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         var code = b.getAttribute('data-pfchart');
@@ -13533,7 +13878,7 @@
   }
 
   function rpContext(cur) {
-    var o = cur.obj;
+    var o = rtDispObj(cur.obj);      // 장중 실시간 연결 시 현재가·변동만 KIS 값으로(점수 계산은 같은 일봉)
     var c10 = chart10For(o);
     var pillars = rpPillars(o, cur, c10);
     var comp = rpComposite(pillars);
@@ -13545,13 +13890,22 @@
     var wk = null;
     try { wk = o.candles ? weekCalc(o.candles) : null; } catch (e) { wk = null; }
     var rep = companyByCode(o.code) || null;
+    /* 내 보유종목(기기 localStorage)에 있으면 평단가 기준 평가손익·목표/손절 상태를 같이 보여 준다. */
+    var hold = null;
+    if (cur.kind === 'stock') {
+      for (var hi = 0; hi < (STATE.portfolio || []).length; hi++) {
+        if (String(STATE.portfolio[hi].code) === String(o.code)) { hold = STATE.portfolio[hi]; break; }
+      }
+    }
     var ctx = {
       cur: cur, o: o, isEtf: isEtfAsset(o), c10: c10, pillars: pillars, comp: comp,
       opinion: rpOpinion(comp.score), lv: lv, close: o.close, bt: bt, rs: rs, rsInfo: rpRsInfo(rs),
       bench: bench, wk: wk, mk: rpMarketScore(),
       tr: (STATE.data || {}).trend_reversal || null, rep: rep,
+      live: !!(cur.kind === 'stock' && rtStockPx(o.code)), hold: hold,
       vcp: rpVcpInfo(o), accum: rpAccumInfo(o)
     };
+    ctx.holdInfo = rpHoldInfo(ctx);
     ctx.bullets = rpBullets(ctx);
     return ctx;
   }
@@ -13628,6 +13982,70 @@
     return { strength: strong, risk: risk, action: act };
   }
 
+  /* 내 보유종목 기준 총평 — 평단가 손익률·목표/손절 도달 상태와 가격 바 위치.
+     보유종목(localStorage)에 평단가와 함께 등록된 종목에서만 만든다. */
+  function rpHoldInfo(ctx) {
+    var h = ctx.hold;
+    if (!h || !(h.avg > 0)) return null;
+    var close = numOrNull(ctx.close);
+    if (close === null) return null;
+    var targetPct = Math.abs(h.targetPct === undefined || h.targetPct === null ? 15 : h.targetPct) || 15;
+    var stopPct = Math.abs(h.stopPct === undefined || h.stopPct === null ? 7 : h.stopPct) || 7;
+    var tp = h.avg * (1 + targetPct / 100), sp = h.avg * (1 - stopPct / 100);
+    var ret = (close / h.avg - 1) * 100;
+    var toTp = (tp / close - 1) * 100, toSp = (sp / close - 1) * 100;   // 목표·손절까지 남은 폭
+    var state;
+    if (close >= tp) state = { k: 'buy', t: '목표 도달', note: '내 목표 +' + fmt(targetPct, 0) + '%를 넘었습니다 — 분할 익절 자리' };
+    else if (close >= tp * 0.98) state = { k: 'buy', t: '목표 근접', note: '목표까지 ' + fmt(toTp, 1) + '% 남음' };
+    else if (close <= sp) state = { k: 'sell', t: '손절선 이탈', note: '내 손절 -' + fmt(stopPct, 0) + '%를 밑돗습니다 — 원칙대로 정리할 자리' };
+    else if (close <= sp * 1.02) state = { k: 'warn', t: '손절선 근접', note: '손절까지 ' + fmt(Math.abs(toSp), 1) + '% 여유' };
+    else state = { k: 'neutral', t: '진행 중', note: '목표까지 ' + fmt(toTp, 1) + '% · 손절까지 ' + fmt(Math.abs(toSp), 1) + '%' };
+    var lv = ctx.lv || {};
+    var rows = [];
+    function chartRow(label, box) {
+      var v = box && box.price;
+      if (!v) return;
+      var reach = close >= v;
+      var dist = (v / close - 1) * 100;
+      rows.push({ label: label, price: v, ok: reach, dist: dist, txt: label === '차트 손절' ? (reach ? '이탈' : '위') : (reach ? '도달' : '여유') });
+    }
+    chartRow('차트 손절', lv.stop);
+    chartRow('차트 1차 목표', lv.target1);
+    return { hold: h, ret: ret, targetPct: targetPct, stopPct: stopPct, tp: tp, sp: sp,
+      toTp: toTp, toSp: toSp, state: state, chart: rows };
+  }
+
+  function rpHoldHtml(ctx) {
+    var info = ctx.holdInfo;
+    if (!info) return '';
+    var cur = ctx.cur.currency, h = info.hold;
+    var value = (numOrNull(ctx.close) === null ? null : ctx.close * (h.qty || 0));
+    var pnl = value === null ? null : (ctx.close - h.avg) * (h.qty || 0);
+    function cell(label, main, sub, tone) {
+      return '<div class="rp-hold-cell' + (tone ? ' ' + tone : '') + '"><span>' + label + '</span><b>' + main + '</b><em>' + sub + '</em></div>';
+    }
+    var chartTxt = info.chart.map(function (r) {
+      return '<span class="rp-hold-chip ' + (r.label === '차트 손절' ? (r.ok ? 'sell' : 'neutral') : (r.ok ? 'buy' : 'neutral')) + '">' +
+        r.label + ' ' + rpMoney(r.price, cur) + ' · ' + r.txt + '</span>';
+    }).join('');
+    return '<div class="card rp-hold tone-' + info.state.k + '">' +
+      '<div class="rp-hold-head"><b>💼 내 보유종목 기준</b>' +
+        '<span class="rp-hold-state ' + info.state.k + '">' + info.state.t + '</span></div>' +
+      '<div class="rp-hold-grid">' +
+        cell('내 평단', rpMoney(h.avg, cur), (h.qty ? fmt(h.qty, h.qty % 1 ? 2 : 0) + '주' : '수량 미입력')) +
+        cell('내 손익률', pct(info.ret, 2), (pnl === null ? '—' : signed(pnl, cur === 'USD' ? 2 : 0) + (cur === 'USD' ? '$' : '원')),
+          cls(info.ret)) +
+        cell('내 목표 +' + fmt(info.targetPct, 0) + '%', rpMoney(info.tp, cur),
+          (numOrNull(ctx.close) === null ? '—' : (info.toTp > 0 ? '+' + fmt(info.toTp, 1) + '% 남음' : '달성')), 'buy') +
+        cell('내 손절 -' + fmt(info.stopPct, 0) + '%', rpMoney(info.sp, cur),
+          (numOrNull(ctx.close) === null ? '—' : (info.toSp < 0 ? '-' + fmt(Math.abs(info.toSp), 1) + '% 여유' : '이탈')), 'sell') +
+      '</div>' +
+      '<p class="rp-hold-note">' + escHtml(info.state.note) +
+        (value === null ? '' : ' · 평가금액 ' + rpMoney(value, cur)) + '</p>' +
+      (chartTxt ? '<div class="rp-hold-chart">' + chartTxt + '</div>' : '') +
+      '</div>';
+  }
+
   function rpScoreLineHtml(comp) {
     if (!comp.used.length) return '';
     return '<div class="rp-scoreline">' + comp.used.map(function (p) {
@@ -13652,6 +14070,7 @@
       '<span class="pill">기준 ' + escHtml(dateTxt) + '</span>' +
       (o.volume_ratio ? '<span class="pill">거래량 ' + fmt(o.volume_ratio, 2) + '배</span>' : '') + '</div>' +
       '<div class="rp-price"><b>' + rpMoney(o.close, cur.currency) + '</b>' +
+      (ctx.live ? rtLiveBadge(o.code) : '') +
       '<em class="chg ' + cls(o.change_pct) + '">' + arrow(o.change_pct) + ' ' + fmt(Math.abs(o.change_pct || 0), 2) + '%</em>' +
       '<small>' + (o.change === null || o.change === undefined ? '' : signed(o.change, o.market === 'US' ? 2 : 0)) + '</small></div>' +
       '</div>' +
@@ -13679,7 +14098,11 @@
       { k: 'cur', label: '현재가', price: close, cls: 'cur' },
       { k: 'target1', label: '1차 목표', price: lv.target1 && lv.target1.price, cls: 'goal' },
       { k: 'target2', label: '2차 목표', price: lv.target2 && lv.target2.price, cls: 'goal' }
-    ].filter(function (x) { return x.price !== null && x.price !== undefined && isFinite(x.price) && x.price > 0; });
+    ];
+    /* 보유종목이면 내 평단가를 가격 바 위에 함께 표시한다(가격 범위에도 내 평단을 포함). */
+    var myAvg = (ctx.hold && ctx.hold.avg > 0) ? ctx.hold.avg : null;
+    if (myAvg !== null) items.push({ k: 'me', label: '내 평단', price: myAvg, cls: 'me' });
+    items = items.filter(function (x) { return x.price !== null && x.price !== undefined && isFinite(x.price) && x.price > 0; });
     if (items.length < 3) {
       return '<div class="rp-empty">매수·목표 가격대를 계산할 만큼 일봉이 충분하지 않습니다.</div>';
     }
@@ -13712,6 +14135,19 @@
     }).join('');
     var cp = pos(close);
     var align = cp > 68 ? 'right' : (cp < 32 ? 'left' : 'mid');
+    /* 내 평단 표시 — 현재가 딱지와 겹치지 않게 반대편에 붙인다. */
+    var meHtml = '';
+    var meNote = '';
+    if (myAvg !== null) {
+      var mp = pos(myAvg);
+      var meAlign = Math.abs(mp - cp) < 18 ? (cp > 50 ? 'left' : 'right') : (mp > 68 ? 'right' : (mp < 32 ? 'left' : 'mid'));
+      meHtml = '<span class="rpl-me ' + meAlign + '" style="left:' + mp.toFixed(2) + '%"><b>내 평단 ' +
+        rpMoney(myAvg, cur) + '</b><i></i></span>';
+      meNote = '<div class="rpl-me-note">내 평단 ' + rpMoney(myAvg, cur) + ' 기준 ' +
+        '<b class="' + cls((close / myAvg - 1) * 100) + '">' + pct((close / myAvg - 1) * 100, 2) + '</b>' +
+        (ctx.holdInfo ? ' · <span class="rph-state ' + ctx.holdInfo.state.k + '">' + escHtml(ctx.holdInfo.state.t) + '</span>' : '') +
+        '</div>';
+    }
     var legend = sorted.map(function (x) {
       var d = close ? (x.price / close - 1) * 100 : null;
       var dTxt = (x.k === 'cur') ? '현재' : (d === null ? '—' : signed(d, 1) + '%');
@@ -13722,7 +14158,9 @@
       '<div class="rpl-track">' + zones +
       '<span class="rpl-axis"></span>' + dots +
       '<span class="rpl-cur ' + align + '" style="left:' + cp.toFixed(2) + '%"><b>' + rpMoney(close, cur) + '</b><i></i></span>' +
+      meHtml +
       '</div>' +
+      meNote +
       '<div class="rpl-legend">' + legend + '</div>' +
       '</div>';
   }
@@ -14072,7 +14510,7 @@
       ['현재가', meta.price === undefined || meta.price === null ? '—' : rpMoney(meta.price, 'KRW')],
       ['등락률', meta.change_pct === undefined || meta.change_pct === null ? '—' : pct(meta.change_pct, 2)],
       ['NAV', meta.nav === undefined || meta.nav === null ? '—' : rpMoney(meta.nav, 'KRW')],
-      ['NAV 괴리율', meta.deviation_pct === undefined || meta.deviation_pct === null ? '—' : pct(meta.deviation_pct, 2)],
+      ['NAV 괴리율', etfDevPlain(meta, 2)],
       ['설정액', meta.aum_krw ? capFmt(meta.aum_krw) + '원' : '—'],
       ['거래대금', meta.value_krw ? capFmt(meta.value_krw) + '원' : '—'],
       ['3개월 수익률', meta.return_3m === undefined || meta.return_3m === null ? '—' : pct(meta.return_3m, 2)],
@@ -14106,6 +14544,7 @@
   function reportDocHtml(cur) {
     var ctx = rpContext(cur);
     return rpHeroHtml(ctx) +
+      rpHoldHtml(ctx) +
       '<div class="card rp-lane-card">' +
       '<div class="rp-sec-title">가격 전략 <span>손절 → 분할 매수 → 목표</span></div>' +
       rpLaneHtml(ctx) + rpKpiHtml(ctx) + '</div>' +
@@ -14620,6 +15059,60 @@
     return '<span class="rt-tag" title="KIS 실시간 · ' + (rt.at || '') + ' 기준">실시간</span>';
   }
 
+  /* ── 차트·리포트 현재가 실시간 반영 ──
+     실시간 연결이 살아 있고 장중일 때만 표시 값(현재가·전일대비·등락률·오늘 봉)을 KIS 값으로 덮어쓴다.
+     장 마감·미연결·실패면 null 이라 수집 데이터의 종가·일봉이 그대로 쓰인다. 원본 객체는 건드리지 않는다. */
+  function rtLiveUi() {
+    var rt = STATE.rt;
+    return !!(rt && rt.on && rt.marketOpen);
+  }
+
+  function rtStockPx(code) {
+    if (!rtLiveUi()) return null;
+    var v = rtVal('stock:' + String(code || ''));
+    if (!v || v.price === null || v.price === undefined || !isFinite(v.price)) return null;
+    return v;
+  }
+
+  /* 수집 객체(o)의 현재가·전일대비·등락률만 실시간 값으로 바꾼 얕은 사본 — 점수·신호 계산은 원본 그대로 쓴다. */
+  function rtDispObj(o) {
+    var live = o ? rtStockPx(o.code) : null;
+    if (!live) return o;
+    var copy = {};
+    Object.keys(o).forEach(function (k) { copy[k] = o[k]; });
+    copy.close = live.price;
+    if (live.change !== null && live.change !== undefined && isFinite(live.change)) copy.change = live.change;
+    if (live.change_pct !== null && live.change_pct !== undefined && isFinite(live.change_pct)) copy.change_pct = live.change_pct;
+    return copy;
+  }
+
+  /* 현재가 옆의 자그마한 LIVE 배지 — 정적 종가와 구분한다. */
+  function rtLiveBadge(code) {
+    if (!rtStockPx(code)) return '';
+    var rt = rtState();
+    return '<span class="rt-live-badge" title="KIS 실시간 현재가 · ' + escHtml(rt.at || '') + ' 기준">LIVE</span>';
+  }
+
+  /* 오늘(KST) 마지막 봉을 KIS 시·고·저·현재가로 덮어쓸 값 — 오늘 봉이 없으면(휴장·다음 날) null. */
+  function rtTodayBar(cur) {
+    var live = (cur && cur.kind === 'stock') ? rtStockPx(cur.code) : null;
+    if (!live) return null;
+    var c = (cur.obj || {}).candles || {};
+    var n = (c.time || []).length;
+    if (!n || !c.open) return null;
+    if (String(kstDate(c.time[n - 1])) !== todayKstStr()) return null;
+    var px = numOrNull(live.price);
+    if (px === null) return null;
+    var open = numOrNull(live.open), high = numOrNull(live.high), low = numOrNull(live.low);
+    return {
+      open: (open && open > 0) ? open : numOrNull(c.open[n - 1]),
+      high: Math.max(px, high || 0),
+      low: Math.min(px, (low && low > 0) ? low : px),
+      close: px,
+      volume: numOrNull(live.volume)
+    };
+  }
+
   function rtNote() {
     var rt = STATE.rt;
     if (!rt || !rt.on) return '';
@@ -14633,13 +15126,49 @@
     return (v > 0 ? '+' : '') + fmt(v, 0) + '억';
   }
 
-  /* 실시간으로 덮어쓴 값을 화면에 반영한다. 차트(캔들)는 수집 데이터 그대로 둔다. */
+  /* 실시간으로 덮어쓴 값을 화면에 반영한다. 차트는 다시 그리지 않고 오늘 봉만 갈아 끼운다(확대·스크롤 유지). */
   function rtRerender() {
     if (!STATE.data) return;
     renderIndices();
     if (STATE.tab === 'daytrading') renderDayTrading();
     if (STATE.tab === 'portfolio' && rtFormSafe('#portfolioBody')) renderPortfolio();
+    if (STATE.tab === 'chart') rtPatchChart();
+    if (STATE.tab === 'report' && rtFormSafe('#reportBody')) renderReportTab();
     if (STATE.tab === 'reversal') renderRtLive();
+  }
+
+  /* 차트 탭 — 시리즈를 통째로 다시 그리지 않고 현재가 글자와 오늘 마지막 봉만 update 로 바꾼다. */
+  function rtPatchChart() {
+    var cur = (typeof currentSeries === 'function') ? currentSeries() : null;
+    if (!cur || cur.kind !== 'stock') return;
+    var live = rtStockPx(cur.code);
+    if (!live) return;
+    var box = $('#rtPxNow');
+    if (box) {
+      box.innerHTML = fmtPrice(live.price, cur.currency) +
+        ' <em class="chg ' + cls(live.change_pct) + '">' + pct(live.change_pct) + '</em>' + rtLiveBadge(cur.code);
+    }
+    var refs = STATE.chartLive;
+    if (!refs || String(refs.code) !== String(cur.code) || !refs.series) {
+      /* 실시간 연결 전에 그린 차트면 오늘 봉을 실시간으로 맞추기 위해 한 번만 다시 그린다. */
+      if (STATE.rtChartDrawnFor !== String(cur.code)) {
+        STATE.rtChartDrawnFor = String(cur.code);
+        renderChartTab();
+      }
+      return;
+    }
+    var bar = rtTodayBar(cur);
+    if (!bar) return;
+    try {
+      refs.series.update({ time: refs.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close });
+    } catch (e) { return; }
+    var rd = $('#ohlcNow');
+    if (rd) {
+      var chg = refs.prevClose ? (bar.close / refs.prevClose - 1) * 100 : null;
+      rd.textContent = refs.time + '  시 ' + fmt(bar.open, refs.digits) + ' · 고 ' + fmt(bar.high, refs.digits) +
+        ' · 저 ' + fmt(bar.low, refs.digits) + ' · 종 ' + fmt(bar.close, refs.digits) + ' (' + pct(chg, 1) + ')' +
+        (bar.volume !== null ? '  ·  거래량 ' + volText(bar.volume) : '') + '  ·  LIVE';
+    }
   }
 
   /* 입력 중인 폼이 있으면 다시 그리지 않는다(타이핑이 날아가지 않게). */
@@ -14811,6 +15340,7 @@
         if (rt.fails >= 3) {
           rt.on = false;
           rt.px = {};
+          STATE.rtChartDrawnFor = '';
           rtStopTimer();
           rtPaint();
           rtRerender();
@@ -14886,6 +15416,7 @@
   function rtDisconnect() {
     var rt = rtState();
     rt.on = false;
+    STATE.rtChartDrawnFor = '';
     rt.last = null;
     rt.px = {};
     rt.idx = {};

@@ -4515,6 +4515,186 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 ]
                 ctx3.close()
 
+            # (6) 2026-12-07 보완 4종 — 차트·리포트 LIVE · 보유종목 리포트 연동 · 오늘의 종목 고도화 · ETF 이상치
+            _pf_seed = ("localStorage.setItem('si-portfolio', JSON.stringify(["
+                        "{code:'005930',name:'삼성전자',market:'KR',avg:186000,qty:40,targetPct:15,stopPct:7},"
+                        "{code:'000660',name:'SK하이닉스',market:'KR',avg:280000,qty:5,targetPct:12,stopPct:8}]));")
+            RT_JS = r"""() => { const c = window.__siCalc;
+              c.rt.apply({ok:true, kis_configured:true, market_open:true,
+                server_time_kst:'2026-12-07T14:05:11+09:00',
+                indices:{KOSPI:{key:'KOSPI',name:'코스피',price:4100.55,change:12.3,change_pct:0.3}},
+                supply:{KOSPI:{foreign_eok:-9888,institution_eok:4577,individual_eok:5210,
+                  program:{arb_eok:-120,nonarb_eok:-12530,total_eok:-12650}}},
+                stocks:[{code:'005930',price:186900,change:900,change_pct:0.48,open:186000,high:187400,
+                  low:185600,volume:12000000,value_eok:4200}], warnings:[]});
+              return {on: c.rt.state().on, open: c.rt.state().marketOpen}; }"""
+            _ctx6 = browser.new_context(viewport={"width": 1440, "height": 950})
+            _ctx6.add_init_script(_pf_seed)
+            _pg6 = _ctx6.new_page()
+            _e6 = []
+            _pg6.on("pageerror", lambda e: _e6.append(str(e)))
+            _pg6.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+            _pg6.wait_for_timeout(600)
+
+            # ① 차트 · 리포트 현재가 LIVE
+            goto_view(_pg6, "chart")
+            _pg6.select_option("#symbolSelect", "stock:005930")
+            _pg6.wait_for_timeout(500)
+            _rt_in = _pg6.evaluate(RT_JS)
+            _pg6.wait_for_timeout(600)
+            _chart = _pg6.evaluate(r"""() => ({ px: ((document.querySelector('#rtPxNow')||{}).innerText||'').replace(/\s+/g,' ').trim(),
+              live: !!document.querySelector('#rtPxNow .rt-live-badge, .rt-live-badge'),
+              ohlc: ((document.querySelector('#ohlcNow')||{}).textContent||'').slice(0, 90),
+              cand: !!document.querySelector('#priceChart') })""")
+            out.append(("실시간(장중) 연결 → 차트 현재가·등락률에 KIS 값·LIVE 배지 "
+                        f"'{_chart['px']}'", _rt_in.get("on") and _rt_in.get("open")
+                        and "186,900" in _chart["px"] and _chart["live"]))
+            out.append((f"실시간(장중) → 차트 오늘 마지막 봉(OHLC)을 KIS 시·고·저로 갱신 '{_chart['ohlc'][:64]}'",
+                        "시 186,000" in _chart["ohlc"] and "종 186,900" in _chart["ohlc"]))
+
+            goto_view(_pg6, "report")
+            _pg6.wait_for_timeout(500)
+            _pg6.fill("#reportQuery", "005930")
+            _pg6.keyboard.press("Enter")
+            _pg6.wait_for_timeout(700)
+            _rp = _pg6.evaluate(r"""() => { const b = document.querySelector('#reportBody');
+              return { name: ((b.querySelector('.rp-title b')||{}).textContent||''),
+                price: ((b.querySelector('.rp-price b')||{}).textContent||''),
+                live: !!b.querySelector('.rt-live-badge'),
+                hold: b.querySelectorAll('.rp-hold-cell').length,
+                state: ((b.querySelector('.rp-hold-state')||{}).textContent||'').trim(),
+                me: !!b.querySelector('.rpl-me'),
+                meNote: ((b.querySelector('.rpl-me-note')||{}).innerText||'').replace(/\s+/g,' ').trim(),
+                chips: b.querySelectorAll('.rp-hold-chip').length,
+                bad: /undefined|NaN/.test(b.innerText||'') }; }""")
+            out.append((f"리포트 현재가 LIVE '{_rp['name']} {_rp['price']}' · 배지 {_rp['live']}",
+                        "186,900" in _rp["price"] and _rp["live"] and not _rp["bad"]))
+            out.append((f"리포트 '내 보유종목 기준' 카드 4칸 · 상태 '{_rp['state']}' · 가격 바 내 평단 마커 {_rp['me']}",
+                        _rp["name"] == "삼성전자" and _rp["hold"] == 4 and _rp["me"] and _rp["chips"] >= 1
+                        and "내 평단 186,000원" in _rp["meNote"]))
+
+            # ② 보유종목 → [📋 리포트] 원클릭
+            goto_view(_pg6, "portfolio")
+            _pg6.wait_for_timeout(600)
+            _pf = _pg6.evaluate(r"""() => ({ hold: document.querySelectorAll('#portfolioBody table.pf-table tbody [data-pfedit]').length,
+              rows: document.querySelectorAll('#portfolioBody table.pf-table tbody tr').length,
+              btns: document.querySelectorAll('#portfolioBody [data-pfreport]').length,
+              label: ((document.querySelector('#portfolioBody [data-pfreport]')||{}).textContent||'').trim() })""")
+            _pg6.locator('#portfolioBody [data-pfreport="000660"]').first.click()
+            _pg6.wait_for_timeout(800)
+            _pf2 = _pg6.evaluate(r"""() => ({ panel: !document.querySelector('#panel-report').hidden,
+              name: ((document.querySelector('#reportBody .rp-title b')||{}).textContent||''),
+              hold: document.querySelectorAll('#reportBody .rp-hold-cell').length })""")
+            out.append((f"보유종목 행마다 [📋 리포트] 버튼 {_pf['btns']}개(보유 행 {_pf['hold']}·표 행 {_pf['rows']}) · 라벨 '{_pf['label']}'",
+                        _pf["btns"] == 2 and _pf["hold"] == 2 and "리포트" in _pf["label"]))
+            out.append((f"보유종목 [📋 리포트] 클릭 → 리포트 탭 '{_pf2['name']}' · 내 보유 카드 {_pf2['hold']}칸",
+                        _pf2["panel"] and _pf2["name"] == "SK하이닉스" and _pf2["hold"] == 4))
+
+            # ③ 오늘의 종목 — 장 시간·시총/거래대금 필터·장전 비교
+            goto_view(_pg6, "daytrading")
+            _pg6.wait_for_timeout(900)
+            _dt = _pg6.evaluate(r"""() => { const e = document.querySelector('#dtEnv'), k = document.querySelector('#dtPicks');
+              const boxes = [...e.querySelectorAll('.dth-box')];
+              return { hours: !!e.querySelector('.dt-hours'), n: boxes.length,
+                kr: boxes[0] ? boxes[0].innerText.replace(/\s+/g,' ').trim().slice(0, 60) : '',
+                us: boxes[1] ? boxes[1].innerText.replace(/\s+/g,' ').trim().slice(0, 60) : '',
+                segs: e.querySelectorAll('.dth-seg').length,
+                capChips: k.querySelectorAll('[data-dt-cap]').length,
+                pre: !!k.querySelector('.dt-pre'), preRows: k.querySelectorAll('.dtp-row').length,
+                preSum: [...k.querySelectorAll('.dtp-sum span')].map(x => x.innerText.replace(/\s+/g,' ').trim()).join(' | '),
+                picks: k.querySelectorAll('.dt-row').length,
+                caps: /시총/.test(k.innerText || ''),
+                bad: /undefined|NaN/.test(e.innerText + k.innerText) }; }""")
+            out.append((f"오늘의 종목 장 시간 카드 — 한국/미국 {_dt['n']}칸 · 세션 바 {_dt['segs']}개 "
+                        f"'{_dt['kr'][:28]}' / '{_dt['us'][:28]}'",
+                        _dt["hours"] and _dt["n"] == 2 and _dt["segs"] >= 3
+                        and "한국" in _dt["kr"] and "미국" in _dt["us"]))
+            out.append((f"오늘의 종목 시총·거래대금 필터 칩 {_dt['capChips']}개 · 후보 행에 시총 표시 {_dt['caps']}",
+                        _dt["capChips"] == 4 and _dt["caps"]))
+            _pg6.locator('#dtPicks [data-dt-cap="cap10000"]').first.click()
+            _pg6.wait_for_timeout(500)
+            _dtf = _pg6.evaluate(r"""() => ({ picks: document.querySelectorAll('#dtPicks .dt-row').length,
+              sum: ((document.querySelector('#dtPicks .dt-cap-sum')||{}).innerText||'').replace(/\s+/g,' ').trim(),
+              on: ((document.querySelector('#dtPicks [data-dt-cap].on')||{}).innerText||'').replace(/\s+/g,' ').trim() })""")
+            out.append((f"시총 1조+ 필터 → 후보 {_dtf['picks']}종 '{_dtf['sum']}' (전체 {_dt['picks']}종)",
+                        _dtf["picks"] < _dt["picks"] and "1조" in _dtf["on"] and "/" in _dtf["sum"]))
+            out.append((f"장전(08:30 첫 수집)→지금 추천 비교 카드 · {_dt['preRows']}행 · '{_dt['preSum'][:40]}'",
+                        _dt["pre"] and _dt["preRows"] >= 10 and "유지" in _dt["preSum"] and "새 진입" in _dt["preSum"]))
+            out.append((f"오늘의 종목 undefined/NaN {_dt['bad']} · JS 오류 {len(_e6)}", not _dt["bad"] and not _e6))
+
+            # ④ ETF 괴리율 이상치
+            goto_view(_pg6, "etfall")
+            _pg6.wait_for_timeout(500)
+            _pg6.fill("#etfAllQuery", "265690")
+            _pg6.wait_for_timeout(600)
+            _etf = _pg6.evaluate(r"""() => { const b = document.querySelector('#etfAllBody');
+              const tr = b.querySelector('tbody tr');
+              return { row: tr ? tr.innerText.replace(/\s+/g,' ').trim().slice(0, 80) : '',
+                badge: b.querySelectorAll('.dev-anomaly').length,
+                big: /17,318|17318/.test(b.innerText || '') }; }""")
+            out.append((f"ETF 괴리율 이상치 — '이상치' 배지 {_etf['badge']}개 · 원수치 표기 {_etf['big']} '{_etf['row'][:52]}'",
+                        _etf["badge"] >= 1 and not _etf["big"]))
+            _pg6.fill("#etfAllQuery", "")
+            _pg6.wait_for_timeout(500)
+            _pg6.select_option("#etfAllSort", "dev")
+            _pg6.wait_for_timeout(600)
+            _etf2 = _pg6.evaluate(r"""() => { const rows = [...document.querySelectorAll('#etfAllBody tbody tr')].slice(0, 3);
+              const dev = r => { const c = r.cells[4]; return c ? c.innerText.replace(/\s+/g,' ').trim() : ''; };
+              const nums = rows.map(r => { const m = /(-?[\d,]+\.\d+)%/.exec(dev(r)); return m ? Math.abs(parseFloat(m[1].replace(/,/g,''))) : null; });
+              return { nums: nums, devs: rows.map(dev) }; }""")
+            _n = [x for x in _etf2["nums"] if x is not None]
+            out.append((f"ETF 괴리율순 정렬 — 앞 3종 |괴리율| {_n} (내림차순·이상치 제외)",
+                        len(_n) == 3 and _n[0] >= _n[1] >= _n[2] and _n[0] < 50))
+            _ctx6.close()
+
+            # 모바일 390·360 — 문서 폭 == 화면 폭, 리더보드 카드형
+            for _w6, _h6 in ((390, 844), (360, 800)):
+                _c6 = browser.new_context(viewport={"width": _w6, "height": _h6}, is_mobile=True,
+                                          has_touch=True, device_scale_factor=2)
+                _c6.add_init_script(_pf_seed)
+                _p6 = _c6.new_page()
+                _er6 = []
+                _p6.on("pageerror", lambda e: _er6.append(str(e)))
+                _p6.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
+                goto_view(_p6, "paper")
+                _p6.wait_for_timeout(900)
+                _lb = _p6.evaluate(r"""() => { const t = document.querySelector('#paperBody table.paper-table.leader');
+                  const w = t ? t.closest('.table-wrap') : null;
+                  const r = t ? t.querySelector('tbody tr') : null;
+                  return { docW: document.documentElement.scrollWidth, vw: innerWidth,
+                    cards: t ? t.classList.contains('m-cards') : false,
+                    over: w ? w.scrollWidth - w.clientWidth : -1,
+                    rowW: r ? Math.round(r.getBoundingClientRect().width) : 0,
+                    cols: r ? r.cells.length : 0 }; }""")
+                out.append((f"{_w6}px 모의투자 리더보드 — 문서 폭 {_lb['docW']} == {_lb['vw']} · 카드형 {_lb['cards']} "
+                            f"· 표 넘침 {_lb['over']}px · {_lb['cols']}열 행 폭 {_lb['rowW']}",
+                            _lb["docW"] <= _lb["vw"] + 1 and _lb["cards"] and _lb["over"] <= 2
+                            and _lb["cols"] == 10))
+                goto_view(_p6, "daytrading")
+                _p6.wait_for_timeout(800)
+                _dtm = _p6.evaluate(r"""() => ({ docW: document.documentElement.scrollWidth, vw: innerWidth,
+                  hours: !!document.querySelector('#dtEnv .dt-hours'),
+                  pre: !!document.querySelector('#dtPicks .dt-pre'),
+                  over: [...document.querySelectorAll('#dtEnv .dt-hours, #dtPicks .dt-pre, #dtPicks .dt-card')]
+                        .filter(c => c.scrollWidth > c.clientWidth + 1).length })""")
+                out.append((f"{_w6}px 오늘의 종목 — 문서 폭 {_dtm['docW']} == {_dtm['vw']} · 장 시간 {_dtm['hours']} "
+                            f"· 장전 비교 {_dtm['pre']} · 카드 넘침 {_dtm['over']}",
+                            _dtm["docW"] <= _dtm["vw"] + 1 and _dtm["hours"] and _dtm["pre"] and _dtm["over"] == 0))
+                goto_view(_p6, "report")
+                _p6.wait_for_timeout(700)
+                _rpm = _p6.evaluate(r"""() => ({ docW: document.documentElement.scrollWidth, vw: innerWidth,
+                  hold: document.querySelectorAll('#reportBody .rp-hold-cell').length,
+                  me: !!document.querySelector('#reportBody .rpl-me'),
+                  over: [...document.querySelectorAll('#reportBody .rp-hold, #reportBody .rp-lane-card')]
+                        .filter(c => c.scrollWidth > c.clientWidth + 1).length,
+                  bad: /undefined|NaN/.test((document.querySelector('#reportBody')||{}).innerText || '') })""")
+                out.append((f"{_w6}px 리포트 내 보유 카드 {_rpm['hold']}칸 · 내 평단 마커 {_rpm['me']} "
+                            f"· 문서 폭 {_rpm['docW']} == {_rpm['vw']} · 넘침 {_rpm['over']}",
+                            _rpm["hold"] == 4 and _rpm["me"] and _rpm["docW"] <= _rpm["vw"] + 1
+                            and _rpm["over"] == 0 and not _rpm["bad"]))
+                out.append((f"{_w6}px 20261207-5 화면 JS 오류 {len(_er6)}", not _er6))
+                _c6.close()
+
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
         import traceback as _tb; print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}"); print(_tb.format_exc()[-1800:])

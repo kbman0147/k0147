@@ -7317,10 +7317,10 @@
       var usSub = [];
       if (us2 && decNum(us2.value) !== null) usSub.push('2년 ' + fmt(us2.value, 2) + '%');
       if (us30 && decNum(us30.value) !== null) usSub.push('30년 ' + fmt(us30.value, 2) + '%');
-      k += decKpi({ l: '미 국채 10년', v: fmt(us10.value, 3) + '%', t: cls(-(us10.bp || 0)),
+      k += decKpi({ l: '미 국채 10년', v: fmt(us10.value, 3) + '%', t: cls(us10.bp || 0),
         s: usSub.join(' · ') || '금리 상승은 주식 밸류에이션에 부담' });
     }
-    if (kr10) k += decKpi({ l: '국고채 10년', v: fmt(kr10.value, 3) + '%', t: cls(-(kr10.bp || 0)),
+    if (kr10) k += decKpi({ l: '국고채 10년', v: fmt(kr10.value, 3) + '%', t: cls(kr10.bp || 0),
       s: (kr10.bp === null || kr10.bp === undefined) ? '' : signed(kr10.bp, 1) + 'bp' });
     if (sp102) {
       k += decKpi({ l: '미 10Y−2Y 금리차', v: (sp102.value > 0 ? '+' : '') + fmt(sp102.value, 3) + '%p',

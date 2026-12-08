@@ -62,6 +62,7 @@
     vcpAsset: 'ALL',         // VCP 돌파 — 시장 필터(전체/한국/미국/ETF)
     vcpShow: 12,             // VCP 돌파 — 카드로 보여 줄 종목 수(더 보기로 늘린다)
     vcpCache: null,          // VCP 계산 캐시(데이터가 바뀌면 다시 계산)
+    decPickCache: null,      // 🧭 오늘의 투자판단 — 4단계 후보 계산 캐시(데이터가 바뀌면 다시 계산)
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
@@ -742,12 +743,13 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'reversal', 'daytrading'];
+  var TAB_LIST = ['indices', 'decision', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'reversal', 'daytrading'];
 
   /* 상단 메뉴 7개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds 등)을 그대로
      받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다. */
   var TAB_GROUPS = [
     { key: 'indices', views: ['indices'] },
+    { key: 'decision', views: ['decision'] },
     { key: 'trend', views: ['reversal', 'supply'] },
     { key: 'macro', views: ['liquidity', 'bonds'] },
     { key: 'discovery', views: ['screener', 'daytrading', 'rising', 'vcp', 'etfall'] },
@@ -993,6 +995,7 @@
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
     if (tab === 'reversal' && STATE.data) renderReversal();
+    if (tab === 'decision' && STATE.data) renderDecision();
     if (tab === 'daytrading' && STATE.data) renderDayTrading();
     if (tab === 'company') { loadKrx(); renderCompany(); }
     if (tab === 'report' && STATE.data) { loadKrx(); renderReportTab(); }
@@ -1120,6 +1123,7 @@
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
     if (STATE.tab === 'reversal') renderReversal();
+    if (STATE.tab === 'decision') renderDecision();
     if (STATE.tab === 'daytrading') renderDayTrading();
     if (STATE.tab === 'company') renderCompany();
     if (STATE.tab === 'report') renderReportTab();
@@ -7063,6 +7067,556 @@
       });
     });
     bindTargetCards(box);
+  }
+
+  /* ---------------------------------------------------------------- 🧭 오늘의 투자판단
+     '무엇을 어떤 순서로 짚을까'를 매뉴얼로 두고, 단계마다 오늘 수집 데이터를 그대로 꽂는다.
+     숫자는 data/market_data.json(추세전환·매크로·수급·채권·종목)과 클라이언트 VCP 계산에서만
+     가져오고, 값이 없으면 '—'로 남긴다(빈칸을 임의 값으로 채우지 않는다). */
+  var DEC_PLAN = {
+    attack: { key: 'attack', label: '공격 비중 확대', tone: 'buy', icon: '🚀', cash: 30, stock: 70,
+      line: '1~3단계가 모두 우호적입니다. 한 번에 다 담지 말고 3~5회로 나눠 들어가세요.' },
+    select: { key: 'select', label: '선별 분할 접근', tone: 'neutral', icon: '⚖️', cash: 50, stock: 50,
+      line: '신호가 엇갈립니다. 지수 전체보다 수급·실적이 받쳐 주는 종목만 골라 절반씩 나눠 들어가세요.' },
+    defend: { key: 'defend', label: '관망·방어 우선', tone: 'sell', icon: '🛡️', cash: 70, stock: 30,
+      line: '위험 신호가 우세합니다. 신규 매수는 멈추고 현금 비중을 먼저 확보하세요.' }
+  };
+  var DEC_CHECKS = [
+    { id: 'size', t: '분할 진입 비중', d: '1차·2차·잔여로 나눠 정했나요? (예: 30% → 30% → 40%)' },
+    { id: 'levels', t: '손절선·목표가', d: '사기 전에 숫자로 정했나요? 손절 -%, 목표 +%를 적어 두세요.' },
+    { id: 'emotion', t: '감정 배제', d: '오늘 급등·급락에 끌려 결정하지 않았나요? 안 사는 것도 판단입니다.' },
+    { id: 'flow', t: '수급 확인', d: '외국인 현물·비차익이 매수로 돌았는지 3단계에서 확인했나요?' },
+    { id: 'note', t: '이유 기록', d: '산 이유와 나눌 자리를 한 줄로 남겼나요? 나중에 검증할 근거입니다.' }
+  ];
+  var DEC_LS = 'si-decision-checks';
+
+  function decNum(v) { return (typeof v === 'number' && isFinite(v)) ? v : null; }
+
+  function decFind(arr, key) {
+    var a = arr || [];
+    for (var i = 0; i < a.length; i++) if (a[i] && a[i].key === key) return a[i];
+    return null;
+  }
+
+  /* 1~3단계 점수를 45:30:25로 묶어 오늘의 종합 점수(0~100, 높을수록 우호적)를 만든다.
+     한 단계라도 데이터가 비면 그 가중치를 빼고 남은 비중으로 다시 나눈다. */
+  function decCtx() {
+    var d = STATE.data || {};
+    var tr = d.trend_reversal || {};
+    var g = tr.grade || {};
+    var mr = d.macro_regime || {};
+    var lead = tr.leading || {};
+    var s1 = decNum(g.score), s2 = decNum(mr.score), s3 = decNum((tr.supply || {}).score);
+    var tw = 0, tv = 0;
+    if (s1 !== null) { tv += s1 * 45; tw += 45; }
+    if (s2 !== null) { tv += s2 * 30; tw += 30; }
+    if (s3 !== null) { tv += s3 * 25; tw += 25; }
+    var score = tw ? Math.round(tv / tw) : null;
+    var key = score === null ? 'select' : (score >= 62 ? 'attack' : (score >= 42 ? 'select' : 'defend'));
+    var capped = false;
+    if (g.level === 2 && key === 'attack') { key = 'select'; capped = true; }
+    return {
+      d: d, tr: tr, g: g, mr: mr, lead: lead,
+      sp: d.supply || {}, bd: d.bonds || {},
+      s1: s1, s2: s2, s3: s3, score: score, capped: capped, plan: DEC_PLAN[key],
+      bond: function (k) { return decFind((d.bonds || {}).items, k); },
+      spread: function (k) { return decFind((d.bonds || {}).spreads, k); },
+      leadOf: function (k) { return decFind(lead.items, k); },
+      comp: function (k) { return decFind(mr.components, k); }
+    };
+  }
+
+  function decKpi(o) {
+    var v = (o.v === null || o.v === undefined || o.v === '') ? '—' : o.v;
+    return '<div class="dec-kpi">' +
+      '<span class="dk-l">' + o.l + '</span>' +
+      '<b class="dk-v ' + (o.t || '') + '">' + v + '</b>' +
+      (o.s ? '<span class="dk-s">' + o.s + '</span>' : '') +
+      '</div>';
+  }
+
+  function decRules(rows) {
+    return '<div class="dec-rules">' + rows.map(function (r) {
+      return '<div class="dec-rule' + (r.on ? ' on' : '') + '">' +
+        '<b>' + r.k + '</b><span>' + r.v + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function decFold(summary, body) {
+    if (!body) return '';
+    return '<details class="dec-fold"><summary>' + summary + '</summary><div class="dec-fold-body">' + body + '</div></details>';
+  }
+
+  function decStep(n, title, sub, badge, body, go) {
+    return '<section class="card dec-step" id="dec-step-' + n + '">' +
+      '<div class="dec-step-head">' +
+        '<span class="dec-no" aria-hidden="true">' + n + '</span>' +
+        '<div class="dec-step-t"><h3>' + title + '</h3>' + (sub ? '<p class="dec-sub">' + sub + '</p>' : '') + '</div>' +
+        (badge ? '<span class="dec-badge ' + (badge.tone || '') + '">' + badge.text + '</span>' : '') +
+      '</div>' + body +
+      (go ? '<div class="dec-go-row"><button type="button" class="dec-go" data-dec-go="' + go.view + '">' +
+        go.label + ' <span aria-hidden="true">→</span></button></div>' : '') +
+      '</section>';
+  }
+
+  /* 오늘의 종합 판단에 쓰는 세 줄 — 1~3단계의 대표 숫자만 짧게. */
+  function decReasonLines(c) {
+    var out = [];
+    var g = c.g, rd = c.tr.radar || {}, tm = c.tr.history_meta || {};
+
+    var es = c.leadOf('ES_F'), nq = c.leadOf('NQ_F'), vix = c.leadOf('VIX');
+    var fx = (c.lead && c.lead.fx) ? c.lead.fx : null;
+    var t1 = '<b>① 장 날씨</b> — ' +
+      (g.label ? hl(g.label + (c.s1 === null ? '' : ' ' + c.s1 + '점'), g.level === 2 ? 'warn' : 'key') : '데이터 없음');
+    var b1 = [];
+    if (es && decNum(es.change_pct) !== null) b1.push('S&amp;P500 선물 ' + pct(es.change_pct, 2));
+    if (nq && decNum(nq.change_pct) !== null) b1.push('나스닥100 ' + pct(nq.change_pct, 2));
+    if (vix && decNum(vix.value) !== null) b1.push('VIX ' + fmt(vix.value, 1));
+    if (fx && decNum(fx.value) !== null) b1.push('원/달러 ' + fmt(fx.value, 1) + '원');
+    if (b1.length) t1 += '. ' + b1.join(' · ');
+    if (decNum(rd.warn_count) !== null && decNum(rd.catch_count) !== null) {
+      t1 += '. 차트는 하락 전환 ' + fmt(rd.warn_count, 0) + ' vs 상승 ' + fmt(rd.catch_count, 0) + '종목';
+    }
+    if (tm.text) t1 += '. ' + tm.text;
+    out.push(t1);
+
+    var us10 = c.bond('US10Y'), us30 = c.bond('US30Y'), kr10 = c.bond('KR10Y'), sp102 = c.spread('US_10Y_2Y');
+    var liq = c.comp('liquidity');
+    var t2 = '<b>② 큰 물줄기</b> — 매크로 ' +
+      (c.s2 === null ? '—' : hl(fmt(c.s2, 1) + '점', 'key')) + (c.mr.regime_label ? ' ' + c.mr.regime_label : '');
+    var b2 = [];
+    if (us10 && decNum(us10.value) !== null) b2.push('미 10년 ' + fmt(us10.value, 2) + '%');
+    if (us30 && decNum(us30.value) !== null) b2.push('30년 ' + fmt(us30.value, 2) + '%');
+    if (kr10 && decNum(kr10.value) !== null) b2.push('국고 10년 ' + fmt(kr10.value, 2) + '%');
+    if (sp102 && decNum(sp102.value) !== null) b2.push('10Y−2Y ' + pct(sp102.value, 2).replace('%', '%p'));
+    if (b2.length) t2 += '. ' + b2.join(' · ');
+    if (liq && liq.value) t2 += '. ' + liq.value;
+    out.push(t2);
+
+    var spot = (c.sp.spot || {}).KOSPI || {};
+    var prog = (c.sp.program || {}).KOSPI || {};
+    var fut = (c.sp.futures || {}).flow || {};
+    var trsup = c.tr.supply || {};
+    var combo = trsup.combo || {};
+    var b3 = [];
+    if (decNum(spot.foreign) !== null) b3.push('외국인 현물 ' + signed(spot.foreign, 0) + '억원');
+    if (decNum(prog.non_arbitrage) !== null) b3.push('비차익 ' + signed(prog.non_arbitrage, 0) + '억원');
+    if (decNum(fut.foreign) !== null) b3.push('선물 ' + signed(fut.foreign, 0) + '계약');
+    var adr = decNum((c.tr.breadth || {}).adr);
+    if (adr !== null) b3.push('ADR ' + fmt(adr, 2));
+    var t3 = '<b>③ 큰손의 속내</b> — ' + (combo.current_title ? hl(combo.current_title, 'key') : '데이터 없음') +
+      (b3.length ? '. ' + b3.join(' · ') : '');
+    if (trsup.hedge) t3 += '. 현물 매도 + 선물 매수는 전량 이탈보다 헤지·비중 축소에 가깝습니다';
+    out.push(t3);
+    return out;
+  }
+
+  function decHeroHtml(c) {
+    var plan = c.plan, g = c.g;
+    var meta = c.d.meta || {};
+    var asof = asOfStamp(meta);
+    var biz = fmtBizDate(String(meta.data_date || ''));
+    var reasons = decReasonLines(c).map(function (t) { return '<li>' + t + '</li>'; }).join('');
+    var cash = plan.cash, stockPct = plan.stock;
+    var capped = c.capped
+      ? '<p class="dec-cap">추세전환 ‘경고’가 남아 있어 공격 전환은 보류했습니다.</p>' : '';
+    var scale = '<div class="dec-scale">' +
+      '<span class="ds-i"><em>1단계 장 날씨</em><b>' + (c.s1 === null ? '—' : fmt(c.s1, 0) + '점') + '</b></span>' +
+      '<span class="ds-i"><em>2단계 큰 물줄기</em><b>' + (c.s2 === null ? '—' : fmt(c.s2, 1) + '점') + '</b></span>' +
+      '<span class="ds-i"><em>3단계 큰손</em><b>' + (c.s3 === null ? '—' : fmt(c.s3, 1) + '점') + '</b></span>' +
+      '<span class="ds-i ds-total"><em>종합</em><b>' + (c.score === null ? '—' : fmt(c.score, 0) + '점') + '</b></span>' +
+      '</div>';
+    return '<div class="card dec-hero tone-' + plan.tone + '">' +
+      '<div class="dec-hero-head">' +
+        '<span class="dec-kicker">🧭 오늘의 투자판단</span>' +
+        '<span class="dec-stamp">기준 ' + (biz || '—') + ' · 갱신 ' + (asof || '—') + ' KST</span>' +
+      '</div>' +
+      '<div class="dec-verdict-row">' +
+        '<b class="dec-verdict"><span aria-hidden="true">' + plan.icon + '</span> ' + plan.label + '</b>' +
+        '<span class="dec-score">종합 <b>' + (c.score === null ? '—' : fmt(c.score, 0)) + '</b><small>/100</small></span>' +
+      '</div>' +
+      '<p class="dec-lead">' + plan.line + '</p>' +
+      capped +
+      '<div class="dec-mix">' +
+        '<div class="dec-mix-bar" role="img" aria-label="권장 감각 — 현금 ' + cash + '%, 주식 ' + stockPct + '%">' +
+          '<i class="cash" style="width:' + cash + '%"></i><i class="stock" style="width:' + stockPct + '%"></i></div>' +
+        '<div class="dec-mix-legend"><span>현금 <b>' + cash + '%</b></span><span>주식 <b>' + stockPct + '%</b></span></div>' +
+      '</div>' +
+      scale +
+      '<ol class="dec-reasons">' + reasons + '</ol>' +
+      '<div class="dec-hero-btns">' +
+        '<button type="button" class="dec-chip" data-dec-go="reversal">⚡ 추세전환감지</button>' +
+        '<button type="button" class="dec-chip" data-dec-go="liquidity">💧 유동성·채권</button>' +
+        '<button type="button" class="dec-chip" data-dec-go="supply">📊 수급·프로그램</button>' +
+        '<button type="button" class="dec-chip" data-dec-go="report">📋 종합 투자 리포트</button>' +
+      '</div>' +
+      '<p class="dec-note">권장 비중은 ‘감각’입니다 — 1~3단계 점수를 45:30:25로 묶은 종합 점수로 정합니다 ' +
+      '(62점 이상 공격 / 42~61 선별 / 41점 이하 방어). 수집 데이터를 규칙대로 계산한 참고 자료이며 투자 자문이 아닙니다.</p>' +
+      '</div>';
+  }
+
+  /* 1단계 — 장 날씨 & 위험도 */
+  function decStep1(c) {
+    var es = c.leadOf('ES_F'), nq = c.leadOf('NQ_F'), vix = c.leadOf('VIX');
+    var fx = (c.lead && c.lead.fx) ? c.lead.fx : null;
+    var rd = c.tr.radar || {};
+    var tm = c.tr.history_meta || {};
+    var D = c.g.direction || {};
+    var k = '';
+    k += decKpi({ l: '추세전환 등급', v: (c.g.label || '—') + (c.s1 === null ? '' : ' ' + fmt(c.s1, 0) + '점'),
+      t: c.g.level === 2 ? 'lv2' : (c.g.level === 0 ? 'lv0' : 'lv1'), s: tm.text || '' });
+    if (vix) k += decKpi({ l: 'VIX(공포지수)', v: decNum(vix.value) === null ? '—' : fmt(vix.value, 2),
+      t: vix.level === 2 ? 'lv2' : (vix.level === 0 ? 'lv0' : 'lv1'), s: (vix.label || '—') + ' · 28 위면 공포' });
+    if (es) k += decKpi({ l: 'S&P500 선물', v: pct(es.change_pct, 2), t: cls(es.change_pct), s: es.label || '' });
+    if (nq) k += decKpi({ l: '나스닥100 선물', v: pct(nq.change_pct, 2), t: cls(nq.change_pct), s: nq.label || '' });
+    if (fx) k += decKpi({ l: '원/달러 환율', v: decNum(fx.value) === null ? '—' : fmt(fx.value, 1) + '원',
+      t: cls(fx.change_pct), s: pct(fx.change_pct, 2) + ' · 원화 약세면 부담' });
+    k += decKpi({ l: '차트 레이더(최근 3봉)',
+      v: (decNum(rd.warn_count) === null && decNum(rd.catch_count) === null) ? '—' :
+        '하락 ' + fmt(rd.warn_count, 0) + ' · 상승 ' + fmt(rd.catch_count, 0),
+      t: (decNum(rd.warn_count) !== null && decNum(rd.catch_count) !== null && rd.warn_count > rd.catch_count) ? 'down' : 'up',
+      s: rd.scanned ? '유니버스 ' + fmt(rd.scanned, 0) + '종목' : '' });
+
+    var lvNow = (c.g.level === 0 || c.g.level === 1 || c.g.level === 2) ? c.g.level : 1;
+    var guide = (TR_PF_GUIDE[lvNow] || []).map(function (t, i) {
+      return '<li><b>' + (i + 1) + '</b><span>' + t + '</span></li>';
+    }).join('');
+    var rules = decRules([
+      { k: '안정 67~100', v: '신규 매수 가능 — 분할로 비중을 늘리고 눌림목을 기다립니다.', on: lvNow === 0 },
+      { k: '주의 34~66', v: '절반만 — 수급이 돌아선 것을 확인한 뒤 나머지를 넣습니다.', on: lvNow === 1 },
+      { k: '경고 0~33', v: '신규 매수 중단 — 현금을 확보하고 손절선을 반드시 지킵니다.', on: lvNow === 2 }
+    ]) + (guide ? '<ul class="dec-guide">' + guide + '</ul>' : '') +
+      '<p class="dec-note">점수는 100점이 가장 좋은(안정·분할 매집) 상황, 0점이 가장 나쁜(경고·매도) 상황입니다. ' +
+      '종합 = ① 해외 선행 20% + ② 수급 변곡 28% + ③ 시장 체력 18% + ④ 차트 레이더 20% + ⑤ 뉴스 14%.</p>';
+
+    var read = D.line ? '<div class="dec-read">' + D.line +
+      (D.context ? '<span class="dec-watch">' + D.context + '</span>' : '') +
+      (D.watch ? '<span class="dec-watch">' + D.watch + '</span>' : '') + '</div>' : '';
+
+    var lvWord = (TR_LV[lvNow] || TR_LV[0]).word;
+    var lvRule = lvNow === 0 ? '분할로 비중 확대' : (lvNow === 1 ? '절반만, 확인 뒤 추가' : '신규 매수 중단·현금 확보');
+    var body = '<div class="dec-kpis">' + k + '</div>' + read +
+      decFold('판단 기준 — 지금은 ‘' + lvWord + '’ 구간: ' + lvRule, rules);
+    return decStep(1, '장 날씨 &amp; 위험도', '추세전환감지 — 해외 선물·VIX·환율·하락 전환 종목 수',
+      { text: (c.g.label || '—') + ' ' + (c.s1 === null ? '' : fmt(c.s1, 0) + '점'),
+        tone: c.g.level === 2 ? 'b-lv2' : (c.g.level === 0 ? 'b-lv0' : 'b-lv1') },
+      body, { view: 'reversal', label: '⚡ 추세전환감지에서 신호 5개 보기' });
+  }
+
+  /* 2단계 — 큰 물줄기(유동성·채권) */
+  function decStep2(c) {
+    var us10 = c.bond('US10Y'), us30 = c.bond('US30Y'), us2 = c.bond('US2Y');
+    var kr10 = c.bond('KR10Y'), sp102 = c.spread('US_10Y_2Y'), spKr = c.spread('KR_US_10Y');
+    var liq = c.comp('liquidity');
+    var temp = (c.d.liquidity || {}).temperature || {};
+    var k = '';
+    var ms = c.s2;
+    k += decKpi({ l: '매크로 국면', v: (c.mr.regime_label || '—') + (ms === null ? '' : ' ' + fmt(ms, 1) + '점'),
+      t: ms === null ? '' : (ms >= 62 ? 'lv0' : (ms <= 41 ? 'lv2' : 'lv1')), s: '62점↑ 공격 · 41점↓ 방어' });
+    if (us10) {
+      var usSub = [];
+      if (us2 && decNum(us2.value) !== null) usSub.push('2년 ' + fmt(us2.value, 2) + '%');
+      if (us30 && decNum(us30.value) !== null) usSub.push('30년 ' + fmt(us30.value, 2) + '%');
+      k += decKpi({ l: '미 국채 10년', v: fmt(us10.value, 3) + '%', t: cls(-(us10.bp || 0)),
+        s: usSub.join(' · ') || '금리 상승은 주식 밸류에이션에 부담' });
+    }
+    if (kr10) k += decKpi({ l: '국고채 10년', v: fmt(kr10.value, 3) + '%', t: cls(-(kr10.bp || 0)),
+      s: (kr10.bp === null || kr10.bp === undefined) ? '' : signed(kr10.bp, 1) + 'bp' });
+    if (sp102) {
+      k += decKpi({ l: '미 10Y−2Y 금리차', v: (sp102.value > 0 ? '+' : '') + fmt(sp102.value, 3) + '%p',
+        t: sp102.value >= 0 ? 'up' : 'down', s: sp102.value >= 0 ? '정상(+) 구간 — 확장 기대' : '역전 — 경기 둔화 경계' });
+    }
+    if (spKr) k += decKpi({ l: '한미 금리차', v: (spKr.value > 0 ? '+' : '') + fmt(spKr.value, 2) + '%p',
+      t: 'warn', s: spKr.value < 0 ? '미국이 높음 — 원화 자금 이탈 압력' : '한국이 높음' });
+    if (liq) k += decKpi({ l: '국내 유동성', v: decNum(liq.score) === null ? '—' : fmt(liq.score, 0) + '점',
+      t: liq.score >= 60 ? 'lv0' : (liq.score <= 41 ? 'lv2' : 'lv1'), s: liq.value || '' });
+    if (temp && temp.level) {
+      k += decKpi({ l: '실질유동성 온도', v: temp.level, t: temp.tone === 'buy' ? 'lv0' : (temp.tone === 'sell' ? 'lv2' : 'lv1'),
+        s: (decNum(temp.score) === null ? '달러·금리·유가·VIX 6개 지표' : '온도 ' + signed(temp.score, 1) + '점') });
+    }
+    var read = (c.mr.summary ? '<div class="dec-read">' + c.mr.summary +
+      ((c.mr.advice || []).length ? '<span class="dec-watch">' + c.mr.advice.join(' ') + '</span>' : '') + '</div>' : '');
+
+    var rules = decRules([
+      { k: '65점↑ 주식 유리', v: '유동성이 풍부하고 금리·환율·유가가 우호적 — 위험자산 비중을 늘려도 되는 구간.', on: ms !== null && ms >= 62 },
+      { k: '43~61 중립', v: '방어(배당·저PER)와 공격(수출·성장)을 반반 — 업종별 온도차를 보고 고릅니다.', on: ms !== null && ms >= 43 && ms < 62 },
+      { k: '42점↓ 채권·현금 유리', v: '돈이 조여지는 구간 — 주식 비중을 줄이고 단기채·현금·배당 방어로 옮깁니다.', on: ms !== null && ms < 43 }
+    ]) + '<p class="dec-note">10Y−2Y가 역전(−)이면 경기 둔화 신호로 봅니다. 금리가 오르면(수익률 ↑) 주식 밸류에이션에는 부담, ' +
+      '내려가면 완화 재료입니다. 국내 유동성은 예탁금·신용잔고 추이로 봅니다.</p>';
+
+    var msRule = ms === null ? '판단 보류' : (ms >= 62 ? '주식 비중 확대 가능' : (ms >= 43 ? '방어·공격 반반' : '채권·현금으로 이동'));
+    var body = '<div class="dec-kpis">' + k + '</div>' + read +
+      decFold('판단 기준 — ' + msRule + ' (주식 유리 vs 채권·현금 유리)', rules);
+    return decStep(2, '큰 물줄기', '유동성·채권 — 매크로 국면·국채 금리·장단기차·예탁금',
+      { text: (c.mr.regime_label || '—'), tone: (ms !== null && ms >= 62) ? 'b-lv0' : ((ms !== null && ms <= 41) ? 'b-lv2' : 'b-lv1') },
+      body, { view: 'liquidity', label: '💧 유동성·채권에서 원자료 보기' });
+  }
+
+  /* 3단계 — 큰손의 속내(수급·옵션·체력) */
+  function decStep3(c) {
+    var spot = (c.sp.spot || {}).KOSPI || {};
+    var prog = (c.sp.program || {}).KOSPI || {};
+    var futRoot = c.sp.futures || {};
+    var fut = futRoot.flow || {};
+    var opt = ((c.tr.supply || {}).options) || (c.sp.options || {}).read || {};
+    var trsup = c.tr.supply || {};
+    var combo = trsup.combo || {};
+    var br = c.tr.breadth || {};
+    var k = '';
+    k += decKpi({ l: '외국인 코스피 현물', v: decNum(spot.foreign) === null ? '—' : signed(spot.foreign, 0) + '억원',
+      t: spot.foreign > 0 ? 'up' : (spot.foreign < 0 ? 'down' : ''), s: '기관 ' + signed(spot.institution, 0) + '억 · 개인 ' + signed(spot.personal, 0) + '억' });
+    k += decKpi({ l: '프로그램 비차익', v: decNum(prog.non_arbitrage) === null ? '—' : signed(prog.non_arbitrage, 0) + '억원',
+      t: prog.non_arbitrage > 0 ? 'up' : (prog.non_arbitrage < 0 ? 'down' : ''),
+      s: '차익 ' + signed(prog.arbitrage, 0) + '억은 기계적 단타 — 빼고 봅니다' });
+    k += decKpi({ l: '코스피200 선물', v: decNum(fut.foreign) === null ? '—' : signed(fut.foreign, 0) + '계약',
+      t: fut.foreign > 0 ? 'up' : (fut.foreign < 0 ? 'down' : ''),
+      s: pct(futRoot.change_pct, 2) + ' · 베이시스 ' + signed(futRoot.basis, 1) });
+    if (opt && (decNum(opt.call_eok) !== null || decNum(opt.put_eok) !== null)) {
+      k += decKpi({ l: '외국인 콜·풋 옵션', v: '콜 ' + signed(opt.call_eok, 0) + ' / 풋 ' + signed(opt.put_eok, 0) + '억',
+        t: opt.tag === 'down' ? 'lv2' : (opt.tag === 'up' ? 'lv0' : 'lv1'), s: (opt.combo || '—') + ' → ' + (opt.label || '—') });
+    }
+    if (decNum(br.adr) !== null) {
+      k += decKpi({ l: 'ADR(상승÷하락)', v: fmt(br.adr, 2), t: br.adr >= 1 ? 'lv0' : 'lv2',
+        s: '상승 ' + fmt(br.up, 0) + ' · 하락 ' + fmt(br.down, 0) + ' · 보합 ' + fmt(br.flat, 0) });
+    }
+    if (combo.current_title) {
+      k += decKpi({ l: '현물+선물 조합', v: combo.current_title, t: combo.current_lv === 2 ? 'lv2' : (combo.current_lv === 0 ? 'lv0' : 'lv1'),
+        s: '판별법은 아래 네 칸' });
+    }
+    var read = '<div class="dec-read">' +
+      (trsup.insight ? trsup.insight : ((c.sp.options || {}).read || {}).detail || '') +
+      (opt && opt.detail && trsup.insight ? '<span class="dec-watch">' + opt.detail + '</span>' : '') +
+      ((trsup.program_split || {}).line ? '<span class="dec-watch">' + trsup.program_split.line + '</span>' : '') + '</div>';
+
+    var combos = combo.options || [];
+    var comboHtml = combos.length ? '<div class="dec-combos">' + combos.map(function (o) {
+      var on = o.key === combo.current;
+      return '<div class="dec-combo' + (on ? ' on lv' + o.lv : '') + '">' +
+        '<span class="dc-ico" aria-hidden="true">' + (o.icon || '') + '</span>' +
+        '<div class="dc-t"><b>' + (o.title || '—') + '</b>' +
+        '<span>' + (o.spot_label || '현물 —') + ' · ' + (o.fut_label || '선물 —') + '</span></div>' +
+        (on ? '<em class="dc-now">지금</em>' : '') + '</div>';
+    }).join('') + '</div>' : '';
+
+    var rules = comboHtml +
+      (combo.current_desc ? '<p class="dec-combo-desc">' + combo.current_desc + '</p>' : '') +
+      '<p class="dec-note">진짜 상승은 현물 매수 + 선물 매수(몸으로도, 베팅으로도)일 때입니다. 현물만 팔고 선물을 사면 ‘비중 축소 + 반등 보험’, ' +
+      '현물·선물을 둘 다 팔면 전량 이탈로 봅니다. 프로그램 중 차익은 선물·현물 가격 차를 노린 기계적 단타라 방향성에서 뺍니다.</p>';
+
+    var body = '<div class="dec-kpis">' + k + '</div>' + read +
+      decFold('판단 기준 — 진짜 상승 vs 헤지성 반등 판별법', rules);
+    return decStep(3, '큰손의 속내', '외국인 수급·옵션·체력 — 현물·비차익·선물·콜풋·ADR',
+      { text: (combo.current_title || '수급'), tone: combo.current_lv === 2 ? 'b-lv2' : (combo.current_lv === 0 ? 'b-lv0' : 'b-lv1') },
+      body, { view: 'supply', label: '📊 수급·프로그램에서 원자료 보기' });
+  }
+
+  /* 4단계 후보 — 우선순위 상위 3 + VCP 돌파·임박 3 (데이터가 바뀌면 다시 계산) */
+  function decPicks() {
+    var d = STATE.data || {};
+    var stocks = d.stocks || [];
+    if (STATE.decPickCache && STATE.decPickCache.src === stocks) return STATE.decPickCache.out;
+    var top = stocks.filter(function (s) {
+      if (!s || !s.code || s.market !== 'KR') return false;
+      if (isEtfAsset(s)) return false;
+      return ((s.priority || {}).kind || '') !== 'sell';
+    }).sort(function (a, b) {
+      return ((b.priority || {}).value || 0) - ((a.priority || {}).value || 0);
+    }).slice(0, 3);
+    var vlist = [];
+    try { vlist = vcpList() || []; } catch (e) { vlist = []; }
+    var vcp = vlist.filter(function (v) { return v && (v.status === 'bo' || v.status === 'near'); })
+      .sort(function (a, b) {
+        var r = (a.status === 'bo' ? 0 : 1) - (b.status === 'bo' ? 0 : 1);
+        if (r) return r;
+        return a.status === 'bo' ? (a.dist - b.dist) : (b.dist - a.dist);
+      }).slice(0, 3);
+    var out = { top: top, vcp: vcp };
+    STATE.decPickCache = { src: stocks, out: out };
+    return out;
+  }
+
+  function decMaOnly(s) {
+    var p = (s || {}).ma_position_pct || {};
+    var bits = [];
+    ['ma20', 'ma60', 'ma200'].forEach(function (k) {
+      var v = decNum(p[k]);
+      if (v === null) return;
+      bits.push('<span class="' + cls(v) + '">' + k.replace('ma', '') + '일선 ' + (v > 0 ? '+' : '') + fmt(v, 1) + '%</span>');
+    });
+    return bits.join(' · ');
+  }
+
+  function decMaLine(s) {
+    var bits = [];
+    var ma = decMaOnly(s);
+    if (ma) bits.push(ma);
+    var vr = decNum((s || {}).volume_ratio);
+    if (vr !== null) bits.push('거래량 ×' + fmt(vr, 1));
+    var per = decNum((s || {}).per);
+    if (per !== null && per > 0) bits.push('PER ' + fmt(per, 1) + '배');
+    var roe = decNum((s || {}).roe);
+    if (roe !== null) bits.push('ROE ' + fmt(roe, 1) + '%');
+    return bits.join(' · ');
+  }
+
+  function decPickRow(o) {
+    var lines = decMaLine(o.s);
+    return '<button type="button" class="dec-pick" data-dec-report="' + escHtml(o.code) + '">' +
+      '<span class="dp-main">' +
+        '<b class="dp-name">' + escHtml(o.name) + '</b>' +
+        '<span class="dp-code">' + escHtml(o.code) + '</span>' +
+        (o.tag ? '<span class="dp-tag">' + o.tag + '</span>' : '') +
+      '</span>' +
+      '<span class="dp-num">' +
+        '<b>' + (decNum(o.price) === null ? '—' : fmtPrice(o.price, o.currency)) + '</b>' +
+        '<em class="' + cls(o.chg) + '">' + pct(o.chg, 2) + '</em>' +
+      '</span>' +
+      '<span class="dp-sub">' + ((o.sub || '') || (lines || '—')) + '</span>' +
+      '<span class="dp-go" aria-hidden="true">📋</span>' +
+      '</button>';
+  }
+
+  function decStep4(c) {
+    var picks = decPicks();
+    var top = picks.top || [], vcp = picks.vcp || [];
+    var rows = '';
+    if (top.length) {
+      rows += '<div class="dec-pick-group"><h4>오늘의 추천 종목 — 투자 우선순위 상위</h4>' + top.map(function (s) {
+        var pr = s.priority || {};
+        var ps = s.period_scores || {};
+        var why = ps.why && ps.best ? ps.why[ps.best] : '';
+        return decPickRow({ s: s, code: s.code, name: s.name, price: s.close, chg: s.change_pct,
+          currency: s.market === 'US' ? 'USD' : 'KRW',
+          tag: (ps.best ? ({ d: '단타', m: '중기', l: '장기' }[ps.best] || '') : '') + (pr.value !== undefined ? ' ' + fmt(pr.value, 1) + '점' : ''),
+          sub: [why, decMaLine(s)].filter(Boolean).join(' · ') || '투자 우선순위 ' + fmt(pr.value, 1) + '점' });
+      }).join('') + '</div>';
+    }
+    if (vcp.length) {
+      rows += '<div class="dec-pick-group"><h4>🚀 VCP 돌파·임박 — 변동성 수축 뒤 전고점 사정권</h4>' + vcp.map(function (v) {
+        return decPickRow({ s: v.s, code: v.code, name: v.name, price: v.close, chg: (v.s || {}).change_pct,
+          currency: (v.s || {}).market === 'US' ? 'USD' : 'KRW',
+          tag: (v.status === 'bo' ? '돌파' : '임박') + ' · 전고점 ' + (v.dist > 0 ? '+' : '') + fmt(v.dist, 1) + '%',
+          sub: ['거래량 ×' + (decNum(v.vmult) === null ? '—' : fmt(v.vmult, 1)),
+                '손절 ' + fmtPrice(v.stop, 'KRW'), decMaOnly(v.s)].filter(Boolean).join(' · ') });
+      }).join('') + '</div>';
+    }
+    if (!rows) {
+      rows = '<p class="dec-empty">오늘 조건에 맞는 종목이 없습니다 — 우선순위 상위·VCP 돌파 모두 비어 있습니다. ' +
+        '종목 발굴 탭에서 조건을 직접 넓혀 보세요.</p>';
+    }
+    var guide = '<ul class="dec-guide">' +
+      '<li><b>1</b><span>이동평균선 — 20·60·200일선 위에 있는지, 이격이 +10%를 넘으면 추격이 아니라 눌림을 기다립니다.</span></li>' +
+      '<li><b>2</b><span>거래량 — 돌파일 거래량이 20일 평균의 1.3배 이상인지. 거래량 없는 돌파는 되돌림이 잦습니다.</span></li>' +
+      '<li><b>3</b><span>펀더멘털 — PER·PBR·ROE와 목표주가 여력을 함께 보고, 리포트의 손절선을 그대로 옮겨 적습니다.</span></li>' +
+      '</ul>';
+    var body = rows + decFold('체크 포인트 — 이동평균·거래량·펀더멘털', guide +
+      '<p class="dec-note">종목을 누르면 📋 종합 투자 리포트가 열립니다(5초 요약·가격 레인지·2×2 진단). ' +
+      '추천은 기술적 점수 순서일 뿐 매수 지시가 아닙니다.</p>');
+    return decStep(4, '종목 자리 검증', '종목발굴·종합 리포트 — 우선순위 상위·VCP 돌파',
+      { text: '후보 ' + (top.length + vcp.length) + '종목', tone: 'b-key' },
+      body, { view: 'report', label: '📋 종합 투자 리포트 열기' });
+  }
+
+  /* 5단계 — 실행 원칙 & 체크리스트 */
+  function decChecksLoad() {
+    var today = todayKstStr();
+    var st = null;
+    try { st = JSON.parse(localStorage.getItem(DEC_LS) || 'null'); } catch (e) { st = null; }
+    if (!st || typeof st !== 'object' || st.date !== today) st = { date: today, done: {} };
+    if (!st.done || typeof st.done !== 'object') st.done = {};
+    return st;
+  }
+  function decChecksSave(st) {
+    try { localStorage.setItem(DEC_LS, JSON.stringify(st)); } catch (e) {}
+  }
+  function decChecksPaint(box, st) {
+    var n = 0;
+    DEC_CHECKS.forEach(function (c) { if (st && st.done && st.done[c.id]) n++; });
+    var cnt = $('#decCheckCount', box);
+    if (cnt) cnt.textContent = n + '/' + DEC_CHECKS.length;
+    var bar = $('#decCheckBar', box);
+    if (bar && bar.style) bar.style.width = Math.round((n / DEC_CHECKS.length) * 100) + '%';
+  }
+
+  function decStep5(c) {
+    var st = decChecksLoad();
+    var list = '<ul class="dec-checks">' + DEC_CHECKS.map(function (it) {
+      var on = !!(st.done && st.done[it.id]);
+      return '<li class="' + (on ? 'on' : '') + '"><label>' +
+        '<input type="checkbox" data-dec-check="' + it.id + '"' + (on ? ' checked' : '') + ' />' +
+        '<span class="dck-t"><b>' + it.t + '</b><span>' + it.d + '</span></span></label></li>';
+    }).join('') + '</ul>';
+    var prog = '<div class="dec-check-head">' +
+      '<span>오늘 체크 <b id="decCheckCount">0/' + DEC_CHECKS.length + '</b></span>' +
+      '<button type="button" class="dec-mini" id="decCheckReset">오늘 체크 초기화</button></div>' +
+      '<div class="dec-check-track" aria-hidden="true"><i id="decCheckBar" style="width:0%"></i></div>';
+
+    var holds = (STATE.portfolio || []).filter(function (h) { return h && h.code; });
+    var pf = '';
+    if (holds.length) {
+      pf = '<div class="dec-pf"><h4>💼 내 보유종목 점검 (' + holds.length + ')</h4>' + holds.map(function (h) {
+        return '<button type="button" class="dec-pick dec-pf-row" data-dec-report="' + escHtml(h.code) + '">' +
+          '<span class="dp-main"><b class="dp-name">' + escHtml(h.name || h.code) + '</b>' +
+          '<span class="dp-code">' + escHtml(h.code) + '</span></span>' +
+          '<span class="dp-num"><b>' + (decNum(h.avg) === null ? '평단 —' : '평단 ' + fmtPrice(h.avg, 'KRW')) + '</b></span>' +
+          '<span class="dp-go" aria-hidden="true">📋</span></button>';
+      }).join('') + '</div>';
+    } else {
+      pf = '<p class="dec-empty">💼 보유종목에 종목을 등록하면 여기서 바로 📋 리포트로 점검할 수 있습니다. ' +
+        '<button type="button" class="dec-mini" data-dec-go="portfolio">보유종목 열기</button></p>';
+    }
+
+    var body = '<div class="dec-check-wrap">' + prog + list + pf + '</div>' +
+      '<p class="dec-note">체크는 이 브라우저(localStorage)에만 저장되고 날짜가 바뀌면 자동으로 새로 시작합니다. ' +
+      '어떤 체크도 매수·매도를 대신 결정하지 않습니다.</p>';
+    return decStep(5, '실행 원칙 &amp; 나의 체크리스트', '사기 전에 확인하는 다섯 가지',
+      { text: '실행', tone: 'b-key' }, body, null);
+  }
+
+  function bindDecision(box) {
+    $$('[data-dec-go]', box).forEach(function (b) {
+      b.addEventListener('click', function () { switchTab(b.getAttribute('data-dec-go')); });
+    });
+    $$('[data-dec-report]', box).forEach(function (b) {
+      b.addEventListener('click', function () { openReportFor(b.getAttribute('data-dec-report')); });
+    });
+    $$('[data-dec-check]', box).forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var st = decChecksLoad();
+        var id = cb.getAttribute('data-dec-check');
+        if (cb.checked) st.done[id] = true; else delete st.done[id];
+        decChecksSave(st);
+        var li = cb.parentNode && cb.parentNode.parentNode;
+        if (li && li.classList) li.classList.toggle('on', !!cb.checked);
+        decChecksPaint(box, st);
+      });
+    });
+    var rs = $('#decCheckReset', box);
+    if (rs) rs.addEventListener('click', function () {
+      var st = { date: todayKstStr(), done: {} };
+      decChecksSave(st);
+      $$('[data-dec-check]', box).forEach(function (cb) {
+        cb.checked = false;
+        var li = cb.parentNode && cb.parentNode.parentNode;
+        if (li && li.classList) li.classList.remove('on');
+      });
+      decChecksPaint(box, st);
+      showToast('오늘 체크리스트를 초기화했습니다');
+    });
+    decChecksPaint(box, decChecksLoad());
+  }
+
+  function renderDecision() {
+    var box = $('#decisionBody');
+    if (!box) return;
+    if (!STATE.data) {
+      box.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
+      return;
+    }
+    var c = decCtx();
+    box.innerHTML = decHeroHtml(c) + '<div class="dec-steps">' +
+      decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>';
+    bindDecision(box);
   }
 
   /* ---------------------------------------------------------------- 🚀 VCP 돌파
@@ -15434,6 +15988,7 @@
     if (STATE.tab === 'chart') rtPatchChart();
     if (STATE.tab === 'report' && rtFormSafe('#reportBody')) renderReportTab();
     if (STATE.tab === 'reversal') renderRtLive();
+    if (STATE.tab === 'decision') renderDecision();
   }
 
   /* 차트 탭 — 시리즈를 통째로 다시 그리지 않고 현재가 글자와 오늘 마지막 봉만 update 로 바꾼다. */

@@ -79,8 +79,8 @@ function elFor(sel) {
   return __els[sel];
 }
 
-// 탭 버튼 12개
-['indices','supply','liquidity','bonds','screener','rising','vcp','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
+// 탭 버튼 14개(묶음 메뉴 8 + 묶인 화면)
+['indices','decision','supply','liquidity','bonds','screener','rising','vcp','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -292,7 +292,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#vcpBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#vcpBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide','#decisionBody'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -322,7 +322,8 @@ out.afterTabs = {
   chart: __els['#chartBody'] ? __els['#chartBody']._html : '',
   supply: __els['#supplyBody'] ? __els['#supplyBody']._html : '',
   screener: __els['#screenBody'] ? __els['#screenBody']._html : '',
-  rising: __els['#risingBody'] ? __els['#risingBody']._html : ''
+  rising: __els['#risingBody'] ? __els['#risingBody']._html : '',
+  decision: __els['#decisionBody'] ? __els['#decisionBody']._html : ''
 };
 
 // ---- ⚡ 추세전환감지 탭(마지막 탭 클릭 뒤) ----
@@ -2658,10 +2659,11 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     out: List[Tuple[str, bool]] = []
 
-    # 상단 메뉴 7개 + 하위 탭 — 화면(탭) 하나를 열려면 그 묶음 메뉴를 먼저 누르고,
+    # 상단 메뉴 8개 + 하위 탭 — 화면(탭) 하나를 열려면 그 묶음 메뉴를 먼저 누르고,
     # 묶인 화면이면 하위 탭을 이어서 누른다. (2026-12-06 메뉴 통합)
     VIEW_GROUPS = {
         "indices": ("indices", None),
+        "decision": ("decision", None),
         "reversal": ("trend", None),
         "supply": ("trend", "supply"),
         "liquidity": ("macro", None),
@@ -2985,9 +2987,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 t = pg.evaluate(TAB_JS)
                 hd = pg.evaluate(HEADER_JS)
                 out += [
-                    (f"{w}px 메인 메뉴 7개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
-                     t["count"] == 7 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
-                    (f"{w}px 메인 메뉴 4+3 그리드 둘째 줄 가운데 정렬", t["rows"] == 2 and t["perRow"] == [4, 3]),
+                    (f"{w}px 메인 메뉴 8개 전부 뷰포트 안(좌 {t['minLeft']:.0f}·우 {t['maxRight']:.0f} ≤ {t['vw']})",
+                     t["count"] == 8 and t["minLeft"] >= 0 and t["maxRight"] <= t["vw"] + 0.5),
+                    (f"{w}px 메인 메뉴 4+4 그리드 두 줄", t["rows"] == 2 and t["perRow"] == [4, 4]),
                     (f"{w}px 메뉴 가로 스크롤 없음(scrollWidth {t['navScrollW']:.0f} = clientWidth {t['navClientW']:.0f})",
                      t["navScrollW"] <= t["navClientW"] + 1 and t["docScrollW"] <= w + 1),
                     (f"{w}px 메뉴 글자 잘림·줄바꿈 없음", not t["clipped"] and not t["wrapped"]),
@@ -3132,7 +3134,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             pg.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
             pg.wait_for_selector("#sectorMap .hm-tile", timeout=30000)
             t = pg.evaluate(TAB_JS)
-            out.append(("1280px 데스크톱 메뉴 7개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [7]))
+            out.append(("1280px 데스크톱 메뉴 8개 한 줄 유지", t["rows"] == 1 and t["perRow"] == [8]))
             hm = pg.evaluate(HEAT_JS)
             out.append((f"1280px 히트맵 타일 {hm['count']}개 · 넘침 {hm['outside']} · 겹침 {hm['overlap']}",
                         hm["count"] >= 40 and hm["outside"] == 0 and hm["overlap"] == 0))
@@ -4043,7 +4045,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         return False
 
             def click_view(view):
-                """7개 메뉴 구조 — 묶음 메뉴를 먼저 누르고, 묶인 화면이면 하위 탭을 이어서 누른다."""
+                """8개 메뉴 구조 — 묶음 메뉴를 먼저 누르고, 묶인 화면이면 하위 탭을 이어서 누른다."""
                 group, sub = VIEW_GROUPS.get(view, (view, None))
                 ok = click_sel("#tab-" + group)
                 if sub:
@@ -4082,8 +4084,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 새로고침(데이터 재요청)",
                         any("market_data.json" in u and "t=" in u for u in reqs)))
 
-            # 2) 7개 메뉴 · 13개 화면 전환 (묶인 메뉴는 하위 탭까지)
-            tab_ids = ["indices", "reversal", "supply", "liquidity", "bonds", "screener",
+            # 2) 8개 메뉴 · 16개 화면 전환 (묶인 메뉴는 하위 탭까지)
+            tab_ids = ["indices", "decision", "reversal", "supply", "liquidity", "bonds", "screener",
                        "daytrading", "rising", "vcp", "etfall", "chart", "company", "report", "portfolio", "paper"]
             tab_ok = []
             for tid in tab_ids:
@@ -4099,7 +4101,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 tab_ok.append((tid, shown, active, length > 120))
             failed_tabs = [t + "(표시" + ("O" if a else "X") + "·활성" + ("O" if b else "X") + "·길이" + ("O" if c else "X") + ")"
                            for t, a, b, c in tab_ok if not (a and b and c)]
-            out.append(("버튼: 7개 메뉴 · 15개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
+            out.append(("버튼: 8개 메뉴 · 16개 화면 전환" + ("(" + ", ".join(failed_tabs) + " 실패)" if failed_tabs else " 전부 통과"),
                         all(a and b and c for _t, a, b, c in tab_ok)))
 
             # 3) 지수·시황 — 업종/테마 전환 · 큐브 · 정렬 · 전체보기 · 접이식
@@ -4708,6 +4710,59 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 out.append((f"{_w6}px 20261208-1 화면 JS 오류 {len(_er6)}", not _er6))
                 _c6.close()
 
+            # 🧭 오늘의 투자판단 — 5단계 카드 · 가로 넘침 0 · 체크 저장 · 후보 클릭 → 리포트 · 다크/라이트
+            for _wd, _wdh, _mob in ((1440, 950, False), (390, 844, True), (360, 800, True)):
+                _c = browser.new_context(viewport={"width": _wd, "height": _wdh}, is_mobile=_mob,
+                                         has_touch=_mob, device_scale_factor=2 if _mob else 1)
+                _c.add_init_script("try{localStorage.setItem('si-theme','dark')}catch(e){}")
+                _p = _c.new_page()
+                _errs = []
+                _p.on("pageerror", lambda e: _errs.append(str(e)))
+                _p.goto(base + "/index.html#decision", wait_until="networkidle", timeout=90000)
+                _p.wait_for_selector("#decisionBody .dec-step", timeout=30000)
+                _p.wait_for_timeout(300)
+                _pd = _p.evaluate("""() => {
+                  const body = document.querySelector('#decisionBody');
+                  const pr = body.getBoundingClientRect();
+                  let over = 0;
+                  body.querySelectorAll('*').forEach(el => {
+                    const r = el.getBoundingClientRect();
+                    if ((r.width || r.height) && (r.right > pr.right + 1 || r.left < pr.left - 1)) over++;
+                  });
+                  return { docW: document.documentElement.scrollWidth, vw: innerWidth, over: over,
+                           bad: /undefined|NaN/.test(body.innerText),
+                           steps: body.querySelectorAll('.dec-step').length,
+                           checks: body.querySelectorAll('[data-dec-check]').length,
+                           kpis: body.querySelectorAll('.dec-kpi').length,
+                           picks: body.querySelectorAll('.dec-pick').length };
+                }""")
+                _p.locator("#decisionBody [data-dec-check]").first.check()
+                _p.wait_for_timeout(150)
+                _saved = _p.evaluate("() => localStorage.getItem('si-decision-checks') || ''")
+                _cnt = _p.locator("#decCheckCount").first.inner_text()
+                _p.locator("#decisionBody [data-dec-report]").first.click()
+                _p.wait_for_timeout(600)
+                _rep = _p.evaluate("() => ({shown: !document.querySelector('#panel-report').hidden,"
+                                   " hash: location.hash, body: document.querySelector('#reportBody').innerText.length})")
+                out += [
+                    (f"{_wd}px 🧭 5단계 카드·지표 {_pd['kpis']}칸·후보 {_pd['picks']}행 (문서 {_pd['docW']} ≤ {_pd['vw']})",
+                     _pd["steps"] == 5 and _pd["checks"] == 5 and _pd["kpis"] >= 15 and _pd["picks"] >= 1
+                     and _pd["over"] == 0 and _pd["docW"] <= _pd["vw"] + 1),
+                    (f"{_wd}px 🧭 undefined/NaN {_pd['bad']} · JS 오류 {len(_errs)}",
+                     (not _pd["bad"]) and (not _errs)),
+                    (f"{_wd}px 🧭 체크 저장 → '{_cnt.strip()}' ({_saved[:34]})",
+                     "size" in _saved and _cnt.strip().endswith("1/5")),
+                    (f"{_wd}px 🧭 후보 클릭 → 리포트 {_rep['hash']} (본문 {_rep['body']}자)",
+                     _rep["shown"] and "report" in _rep["hash"] and _rep["body"] > 500),
+                ]
+                _p.click("#themeBtn")
+                _p.wait_for_timeout(250)
+                _lt = _p.evaluate("""() => ({docW: document.documentElement.scrollWidth,
+                    bad: /undefined|NaN/.test(document.querySelector('#decisionBody').innerText)})""")
+                out.append((f"{_wd}px 🧭 라이트 모드 문서 폭 {_lt['docW']} · undefined {_lt['bad']}",
+                            _lt["docW"] <= _wd + 1 and not _lt["bad"]))
+                _c.close()
+
             browser.close()
     except Exception as e:                      # 실행 환경 문제(브라우저 없음 등)는 SKIP 으로 알린다
         import traceback as _tb; print(f"  SKIP 실브라우저 확인 — {type(e).__name__}: {str(e)[:160]}"); print(_tb.format_exc()[-1800:])
@@ -4800,6 +4855,37 @@ fetch = function(){ return {
         _stamp_double = _d3.strftime("%Y.%m.%d %H:%M")
     _probe = res.get("stampProbe") or {}
 
+    # 🧭 오늘의 투자판단 — 1~3단계 점수·수급 수치가 데이터와 그대로 맞는지(문구가 아니라 숫자로 본다)
+    _dec = (res.get("afterTabs") or {}).get("decision", "") or res["html"].get("#decisionBody", "")
+    _d0 = json.loads(DATA)
+    _tr0 = _d0.get("trend_reversal") or {}
+    _g0 = _tr0.get("grade") or {}
+    _mr0 = _d0.get("macro_regime") or {}
+    _sp0 = _d0.get("supply") or {}
+    _bd0 = _d0.get("bonds") or {}
+    _dec_words = {"attack": "공격 비중 확대", "select": "선별 분할 접근", "defend": "관망·방어 우선"}
+
+    def _dec_plan0():
+        _p = [(_g0.get("score"), 45), (_mr0.get("score"), 30), ((_tr0.get("supply") or {}).get("score"), 25)]
+        _tv = sum(v * w for v, w in _p if isinstance(v, (int, float)))
+        _tw = sum(w for v, w in _p if isinstance(v, (int, float)))
+        _sc = int(round(_tv / _tw)) if _tw else None
+        _k = "attack" if (_sc is not None and _sc >= 62) else ("select" if (_sc is not None and _sc >= 42) else "defend")
+        if _g0.get("level") == 2 and _k == "attack":
+            _k = "select"
+        return _sc, _k
+
+    _dec_sc, _dec_key = _dec_plan0()
+    _dec_bond = {b.get("key"): b for b in (_bd0.get("items") or [])}
+    _dec_f = ((_sp0.get("spot") or {}).get("KOSPI") or {}).get("foreign")
+    _dec_vix = None
+    for _it in ((_tr0.get("leading") or {}).get("items") or []):
+        if _it.get("key") == "VIX":
+            _dec_vix = _it
+
+    def _dec_eok(v):
+        return "{:,.0f}억원".format(v)
+
     # 접힘 검증: 주요 이름이 실제로 HTML 에 있는지
     checks = [
         ("지수 카드 코스피", "코스피" in res["html"]["#indexGrid"]),
@@ -4873,6 +4959,27 @@ fetch = function(){ return {
         ("차트 사고팔 가격 카드", "plan-card" in res["afterTabs"]["chart"] and "plan-price" in res["afterTabs"]["chart"]),
         ("차트 4축 쉬운 설명", "ax-why" in res["afterTabs"]["chart"] and "숫자로 보기" in res["afterTabs"]["chart"]),
         ("차트 전문가 숫자 접힘", "expert-card" in res["afterTabs"]["chart"]),
+        # 🧭 오늘의 투자판단
+        ("🧭 판단 카드+5단계 카드(히어로 1 · 단계 5)", _dec.count('class="card dec-step"') == 5
+            and 'dec-hero' in _dec and 'dec-kpis' in _dec),
+        ("🧭 오늘의 행동 지침이 종합 점수 규칙과 일치", bool(_dec) and _dec_words[_dec_key] in _dec
+            and ("종합 <b>%d</b>" % _dec_sc) in _dec and ("%d점" % _dec_sc) in _dec),
+        ("🧭 1단계 추세전환 등급·점수", bool(_dec) and (_g0.get("label") or "###") in _dec
+            and str(_g0.get("score")) in _dec and ("%.2f" % _dec_vix.get("value")) in _dec),
+        ("🧭 2단계 매크로 국면·미 10년 금리", bool(_dec) and (_mr0.get("regime_label") or "###") in _dec
+            and ("%.3f%%" % _dec_bond["US10Y"]["value"]) in _dec
+            and ("%.3f%%" % _dec_bond["KR10Y"]["value"]) in _dec),
+        ("🧭 3단계 외국인 현물·비차익·ADR", bool(_dec) and _dec_f is not None
+            and _dec_eok(_dec_f).replace(",", "") in _dec.replace(",", "")
+            and _dec_eok(((_sp0.get("program") or {}).get("KOSPI") or {}).get("non_arbitrage")).replace(",", "")
+                in _dec.replace(",", "")
+            and ("ADR" in _dec) and ("상승 %s" % "{:,.0f}".format((_tr0.get("breadth") or {}).get("up"))).replace(",", "")
+                in _dec.replace(",", "")),
+        ("🧭 4단계 후보 → 종합 리포트 바로가기 버튼", _dec.count('data-dec-report="') >= 1
+            and 'dec-pick' in _dec),
+        ("🧭 5단계 체크리스트 5개 + 저장 안내", _dec.count('data-dec-check="') == 5 and "localStorage" in _dec),
+        ("🧭 탭 바로가기 버튼 4+5개", _dec.count('data-dec-go="') >= 8),
+        ("🧭 undefined/NaN 없음", bool(_dec) and not re.search(r"\bundefined\b|\bNaN\b", _dec)),
     ]
     comp = (res.get("company") or {})
     by_name = comp.get("byName") or ""

@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261208-3" />
+<link rel="stylesheet" href="styles.css?v=20261208-4" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -50,9 +50,10 @@
   <span id="asofPill" class="pill">기준일 —</span>
 </header>
 
-<!-- 상단 메뉴 7개. 묶인 메뉴는 본문 맨 위의 하위 탭(.subnav)으로 나눈다. -->
+<!-- 상단 메뉴 8개. 묶인 메뉴는 본문 맨 위의 하위 탭(.subnav)으로 나눈다. -->
 <nav class="tabs" role="tablist" aria-label="분석 메뉴">
   <button class="tab is-active" id="tab-indices" role="tab" data-group="indices" aria-controls="panel-indices" aria-selected="true"><span class="t-full">지수·시황</span><span class="t-short">지수</span></button>
+  <button class="tab" id="tab-decision" role="tab" data-group="decision" aria-controls="panel-decision" aria-selected="false"><span class="t-ico" aria-hidden="true">🧭</span><span class="t-full">오늘의 투자판단</span><span class="t-short">오늘의 판단</span></button>
   <button class="tab" id="tab-trend" role="tab" data-group="trend" aria-controls="panel-reversal" aria-selected="false"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-full">추세·수급</span><span class="t-short">추세·수급</span></button>
   <button class="tab" id="tab-macro" role="tab" data-group="macro" aria-controls="panel-liquidity" aria-selected="false"><span class="t-ico" aria-hidden="true">💧</span><span class="t-full">유동성·채권</span><span class="t-short">유동성</span></button>
   <button class="tab" id="tab-discovery" role="tab" data-group="discovery" aria-controls="panel-screener" aria-selected="false"><span class="t-ico" aria-hidden="true">🎯</span><span class="t-full">종목 발굴</span><span class="t-short">종목발굴</span></button>
@@ -82,7 +83,16 @@
     <div id="sectorThemes"></div>
   </section>
 
-  <!-- ② ⚡ 추세·수급 (추세전환감지 + 수급) -->
+  <!-- ② 🧭 오늘의 투자판단 — 5단계 매뉴얼 + 오늘 데이터 -->
+  <section class="panel" id="panel-decision" role="tabpanel" aria-labelledby="tab-decision" hidden>
+    <div class="panel-head">
+      <h2>🧭 오늘의 투자판단</h2>
+      <p class="hint">장 날씨 → 큰 물줄기 → 큰손의 속내 → 종목 자리 → 실행 원칙, 다섯 단계를 위에서 아래로 짚으면 오늘 할 일이 남습니다.</p>
+    </div>
+    <div id="decisionBody"></div>
+  </section>
+
+  <!-- ③ ⚡ 추세·수급 (추세전환감지 + 수급) -->
   <div class="subnav" data-group="trend" role="tablist" aria-label="추세·수급 하위 메뉴" hidden>
     <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">⚡ </span>추세전환감지</button>
     <button class="subtab" data-tab="supply" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">📊 </span>수급·프로그램</button>
@@ -239,6 +249,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261208-3"></script>
+<script src="app.js?v=20261208-4"></script>
 </body>
 </html>

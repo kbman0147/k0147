@@ -373,6 +373,9 @@ try {
     comboChips: (__rb.match(/class="tr-combo-chip /g) || []).length,
     comboOn: __rb.indexOf('지금 여기') >= 0,
     progCells: (__rb.match(/class="tr-prog-cell/g) || []).length,
+    optCells: (__rb.match(/class="tr-opt-cell"/g) || []).length,
+    optRead: __rb.indexOf('tr-opt-read') >= 0,
+    optSrc: __rb.indexOf('옵션은 프리미엄 금액(억원)') >= 0,
     progArb: __rb.indexOf('차익거래') >= 0 && __rb.indexOf('비차익거래') >= 0,
     dirLines: (__rb.match(/class="tr-dirline /g) || []).length,
     glossary: __rb.indexOf('VIX = 공포지수') >= 0 && __rb.indexOf('ADR = 오른 종목 수') >= 0
@@ -4847,6 +4850,9 @@ fetch = function(){ return {
             and "현물·선물 수급 투자의견" in res["html"]["#supplyBody"]),
         ("수급 핵심 체크 3줄", res["html"]["#supplyBody"].count("① 현물") == 1
             and "③ 프로그램" in res["html"]["#supplyBody"]),
+        ("수급 옵션 카드(콜·풋 순매수 + 해석)", "opt-card" in res["html"]["#supplyBody"]
+            and "콜옵션" in res["html"]["#supplyBody"] and "풋옵션" in res["html"]["#supplyBody"]),
+        ("수급 핵심 체크 ④ 옵션", "④ 옵션" in res["html"]["#supplyBody"]),
         ("유동성 투자의견 요약", "liquidity-opinion" in res["html"]["#liquidityBody"]
             and "유동성 투자의견" in res["html"]["#liquidityBody"]),
         ("유동성 핵심 체크 2줄(대응 포인트는 요약과 중복이라 제거)", "① 글로벌" in res["html"]["#liquidityBody"]
@@ -5892,6 +5898,8 @@ fetch = function(){ return {
         ("② 외국인 4조합 카드 4칸 + '지금 여기' 1칸", (_rv.get("comboChips") or 0) == 4
          and bool(_rv.get("comboOn"))),
         ("② 프로그램 차익·비차익 분리", (_rv.get("progCells") or 0) == 2 and bool(_rv.get("progArb"))),
+        ("② 옵션 포지션(콜·풋 순매수) 2칸 + 해석·출처", (_rv.get("optCells") or 0) == 2
+         and bool(_rv.get("optRead")) and bool(_rv.get("optSrc"))),
         ("①~⑤ 카드별 '방향' 한 줄 5개", (_rv.get("dirLines") or 0) == 5),
         (f"⑤ 뉴스·이슈 카드 — 점수 칸 {_rv.get('newsScore')} · 헤드라인 {_rv.get('newsRows')}건"
          f"(태그 {_rv.get('newsTags')}) · 비중 막대 {_rv.get('newsBar')} · 건수 표기 {_rv.get('newsCounts')}",

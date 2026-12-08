@@ -3479,6 +3479,39 @@ html[data-theme="light"] .tr-prog-line.down { color: #c81e1e; }
 .tr-prog-line.up { color: #4ed07e; }
 html[data-theme="light"] .tr-prog-line.up { color: #1a7f3c; }
 
+/* ②-1 옵션 포지션 — 외국인 콜·풋옵션 순매수(억원) + 선물 롱/숏 해석 */
+.tr-opt { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+.tr-opt-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tr-opt-cell { padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); }
+.tr-opt-cell .k { display: block; font-size: 11.5px; font-weight: 700; color: var(--text-dim); }
+.tr-opt-cell .v { display: block; margin: 3px 0 2px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tr-opt-cell .d { font-size: 10.8px; line-height: 1.45; color: var(--text-faint); }
+.tr-opt .tr-subhead { flex-wrap: wrap; row-gap: 2px; }
+.tr-opt-read { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.tr-opt-read b { color: var(--text); }
+.tr-opt-read.up b { color: #35c46a; }
+.tr-opt-read.down b { color: #ff8b8b; }
+.tr-opt-read.vol b { color: var(--warn); }
+html[data-theme="light"] .tr-opt-read.up b { color: #1a7f3c; }
+html[data-theme="light"] .tr-opt-read.down b { color: #c81e1e; }
+html[data-theme="light"] .tr-opt-read.vol b { color: #8a5a00; }
+.tr-opt-src { margin: 5px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--text-faint); }
+
+/* 수급 탭 옵션 카드 */
+.opt-card .opt-read { margin: 9px 0 6px; padding: 9px 11px; border-radius: 10px; background: var(--bg-soft); font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.opt-card .opt-read b { color: var(--text); }
+.opt-card .opt-read.up b { color: #35c46a; }
+.opt-card .opt-read.down b { color: #ff8b8b; }
+.opt-card .opt-read.vol b { color: var(--warn); }
+html[data-theme="light"] .opt-card .opt-read.up b { color: #1a7f3c; }
+html[data-theme="light"] .opt-card .opt-read.down b { color: #c81e1e; }
+html[data-theme="light"] .opt-card .opt-read.vol b { color: #8a5a00; }
+
+@media (max-width: 600px) {
+  .tr-opt .tr-subhead small { font-size: 10px; }
+  .tr-opt-src { font-size: 10px; }
+}
+
 /* ③ 시장 체력 — 전체 폭에서 상승/보합/하락/ADR 을 고르게 */
 .tr-adr-nums { justify-content: flex-start; gap: 44px; }
 .tr-adr-nums .n.adr { margin-left: auto; font-size: 20px; color: var(--text-dim); }
@@ -3491,6 +3524,7 @@ html[data-theme="light"] .tr-prog-line.up { color: #1a7f3c; }
   .tr-alert { padding: 12px 13px; }
   .tr-alert-copy h3 { font-size: 15px; }
   .tr-key3 { font-size: 12.5px; }
+  .tr-opt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tr-two { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .tr-guide-list { grid-template-columns: minmax(0, 1fr); }
   .tr-name-row { grid-template-columns: minmax(0, 1fr) auto; }

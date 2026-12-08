@@ -26,6 +26,8 @@
 12) 한국은행 ECOS 817Y002 / FRED    : 국고채(10년) 금리 — 일별(최근 3년, ECOS)·월평균(2000-10~, FRED OECD)
 13) FRED WTISPLC / Yahoo CL=F      : WTI 유가 — 월평균·일봉 (채권 탭 장기 시계열)
 14) ECOS 901Y009                    : 소비자물가지수 총지수 → 전년동월비(%) 계산
+15) KB증권 공개 투자자별 매매동향   : 코스피200 콜옵션·풋옵션 외국인 순매수(억원) — NAVER는 옵션 미제공,
+                                      KRX 정보데이터시스템은 로그인 필수라 같은 집계의 KB 공개 페이지를 쓴다
 
 원칙
 ----
@@ -4753,8 +4755,145 @@ def collect_kr_sectors() -> Tuple[Dict[str, Any], Dict[str, Any]]:
     return sectors, themes
 
 
+# --------------------------------------------------------------------------------------
+# 코스피200 옵션(콜·풋) 투자자별 수급 — KB증권 공개 '투자자별 매매동향' 페이지
+#   왜 NAVER가 아닌가: NAVER 금융 공개 API는 주식·코스피200 선물까지만 투자자별로 주고
+#   옵션(콜/풋) 투자자별 자료는 없다. KRX 정보데이터시스템은 2026-02-27부터 비회원 조회를
+#   막아 getJsonData 가 'LOGOUT' 만 돌려준다. KB증권 공개 페이지는 NAVER와 같은 집계
+#   (코스피·코스닥 외국인/개인/기관 수치가 같은 값)를 쓰면서 코스피200 콜옵션·풋옵션
+#   순매수를 (단위: 억원) 보여 준다. 장중에는 잠정치로 계속 바뀐다.
+# --------------------------------------------------------------------------------------
+
+KB_FLOW_URL = "https://m.kbsec.com/go.able?linkcd=m05040000"
+KB_FLOW_HEADERS = {
+    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                   "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
+    "Referer": "https://m.kbsec.com/",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ko-KR,ko;q=0.9",
+}
+OPTION_BAND_EOK = 5.0      # 억원 — 이 폭 미만이면 '거의 0'으로 읽는다(장중 잠정치는 몇 분 만에 부호가 바뀐다)
+FUT_BAND_CC = 300          # 계약 — 선물 롱/숏 판정 폭
+
+
+def _kb_investor_rows(raw: bytes) -> List[Dict[str, Any]]:
+    """KB증권 모바일 '투자자별 매매동향' 표의 <tr>을 [시장, 외국인, 개인, 기관계]로 뽑는다."""
+    txt = raw.decode("euc-kr", "replace")
+    out: List[Dict[str, Any]] = []
+    for m in re.finditer(r"<tr>(.*?)</tr>", txt, flags=re.S):
+        cells = re.sub(r"<[^>]+>", " ", m.group(1))
+        cells = re.sub(r"\s+", " ", cells).strip()
+        mm = re.match(r"(.+?)\s+(-?[\d,]+)\s+(-?[\d,]+)\s+(-?[\d,]+)$", cells)
+        if not mm:
+            continue                      # 머리글 행(구분/외국인/개인/기관계)
+        out.append({
+            "label": mm.group(1).strip(),
+            "foreign": num(mm.group(2)),
+            "personal": num(mm.group(3)),
+            "institution": num(mm.group(4)),
+        })
+    return out
+
+
+def _option_read(call_eok: Optional[float], put_eok: Optional[float],
+                 fut_cc: Optional[float]) -> Dict[str, Any]:
+    """외국인 콜·풋 순매수(억원) + 선물 롱/숏을 한 줄 해석으로 묶는다."""
+    def state(v: Optional[float]) -> Optional[str]:
+        if not isinstance(v, (int, float)):
+            return None
+        if v > OPTION_BAND_EOK:
+            return "buy"
+        if v < -OPTION_BAND_EOK:
+            return "sell"
+        return "flat"
+
+    def won(v: Optional[float]) -> str:
+        return "—" if not isinstance(v, (int, float)) else f"{v:+,.0f}억"
+
+    cs, ps = state(call_eok), state(put_eok)
+    pair = f"콜옵션 {won(call_eok)} · 풋옵션 {won(put_eok)}"
+    if cs is None or ps is None:
+        return {"tag": "turn", "label": "확인 불가", "combo": "", "pair": pair,
+                "headline": "옵션 수급을 확인하지 못했습니다.", "detail": "",
+                "call_state": cs, "put_state": ps, "band": OPTION_BAND_EOK}
+
+    table = {
+        ("buy", "sell"): ("상승 베팅", "up", "콜 매수 + 풋 매도",
+                           "콜을 사고 풋을 팔아 위쪽에 걸었습니다."),
+        ("sell", "buy"): ("하락 베팅", "down", "콜 매도 + 풋 매수",
+                           "콜을 팔고 풋을 사서 아래쪽에 걸었습니다."),
+        ("buy", "buy"): ("변동성 확대", "vol", "콜·풋 동시 매수",
+                          "방향보다 크게 흔들릴 것에 걸었습니다(이벤트·만기 대비)."),
+        ("sell", "sell"): ("횡보·프리미엄", "quiet", "콜·풋 동시 매도",
+                            "양쪽 프리미엄을 받아 가는 자리라 큰 방향은 보지 않습니다."),
+        ("buy", "flat"): ("상방 우위", "up", "콜 매수", "콜만 사들여 위쪽에 무게를 뒀습니다."),
+        ("sell", "flat"): ("상방 제한", "turn", "콜 매도",
+                            "콜을 팔아 큰 상승에는 베팅하지 않았습니다."),
+        ("flat", "buy"): ("하방 대비", "down", "풋 매수", "풋으로 하방 보험을 들었습니다."),
+        ("flat", "sell"): ("하방 낙관", "turn", "풋 매도",
+                            "풋을 팔아 큰 하락은 보지 않는다는 쪽입니다."),
+        ("flat", "flat"): ("중립", "turn", "콜·풋 모두 중립", "옵션 포지션은 사실상 중립입니다."),
+    }
+    label, tag, combo, line = table[(cs, ps)]
+
+    detail = ""
+    if isinstance(fut_cc, (int, float)):
+        fdir = "롱" if fut_cc > FUT_BAND_CC else ("숏" if fut_cc < -FUT_BAND_CC else "중립")
+        fnum = f"{fut_cc:+,.0f}계약"
+        if fdir == "롱" and cs == "buy":
+            detail = f"선물 롱({fnum})과 같은 방향이라 상승 베팅이 한층 분명합니다."
+        elif fdir == "롱" and ps == "buy":
+            detail = f"선물 롱({fnum})에 풋 보험까지 든 모양 — 오르는 쪽을 보되 하방은 막아 둔 헤지 롱입니다."
+        elif fdir == "롱" and cs == "sell":
+            detail = f"선물 롱({fnum})인데 콜은 팔아, 큰 상승 폭까지는 보지 않는 롱입니다."
+        elif fdir == "숏" and ps == "buy":
+            detail = f"선물 숏({fnum})과 풋 매수가 같은 방향 — 하락 베팅이 겹쳤습니다."
+        elif fdir == "숏" and cs == "buy":
+            detail = f"선물 숏({fnum})인데 콜을 사 반등에 대비 — 숏 커버·반등 베팅으로 읽힙니다."
+        elif fdir == "중립":
+            detail = f"선물은 중립({fnum})이라 옵션 쪽 방향이 상대적으로 또렷합니다."
+        else:
+            detail = f"선물 {fdir}({fnum})과 옵션 방향이 엇갈려 확신은 약합니다."
+
+    return {"tag": tag, "label": label, "combo": combo, "pair": pair,
+            "headline": f"{combo} → {label}", "detail": (line + (" " + detail if detail else "")).strip(),
+            "call_state": cs, "put_state": ps, "band": OPTION_BAND_EOK}
+
+
+def collect_option_flow() -> Optional[Dict[str, Any]]:
+    """코스피200 콜옵션·풋옵션 외국인 순매수(억원) — KB증권 공개 페이지.
+
+    장전·휴장으로 표가 비면 None. 값은 반올림된 정수 억원이고 장중 잠정치다.
+    """
+    raw = http_get(KB_FLOW_URL, headers=KB_FLOW_HEADERS, retries=2, timeout=20)
+    if not raw:
+        return None
+    rows = _kb_investor_rows(raw)
+    pick = {r["label"]: r for r in rows}
+    call = pick.get("코스피200 콜옵션") or pick.get("코스피200콜옵션")
+    put = pick.get("코스피200 풋옵션") or pick.get("코스피200풋옵션")
+    if not call or not put:
+        log("KB증권 표에서 코스피200 콜·풋옵션 행을 찾지 못했습니다")
+        return None
+    if not isinstance(call.get("foreign"), (int, float)) or not isinstance(put.get("foreign"), (int, float)):
+        return None
+    return {
+        "market": "코스피200 옵션",
+        "unit": "억원",
+        "source": "KB증권 공개 투자자별 매매동향(모바일 웹)",
+        "source_url": KB_FLOW_URL,
+        "foreign_call_eok": call["foreign"],
+        "foreign_put_eok": put["foreign"],
+        "call_flow": {"foreign": call["foreign"], "personal": call["personal"],
+                      "institution": call["institution"], "unit": "억원"},
+        "put_flow": {"foreign": put["foreign"], "personal": put["personal"],
+                     "institution": put["institution"], "unit": "억원"},
+        "note": "장중 잠정치(프리미엄 금액 기준). 마감 뒤 확정치로 바뀌며, 몇 분 단위로도 흔들립니다.",
+    }
+
+
 def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """국내 현물·선물 수급 + 프로그램 매매. NAVER 공개 API 기준."""
+    """국내 현물·선물 수급 + 프로그램 매매 + 코스피200 콜·풋옵션. NAVER 공개 API·KB증권 기준."""
     kospi = naver_index_integration("KOSPI")
     kosdaq = naver_index_integration("KOSDAQ")
     kpi200 = naver_index_integration("KPI200")
@@ -4821,6 +4960,28 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
                           f"표시합니다. 장 마감 후 갱신됩니다.")
             bizdate = last.get("date")
 
+    # 코스피200 콜·풋옵션 외국인 순매수(억원) — 장전·수집 실패 때는 직전 거래일 값을 그대로 쓴다
+    option_flow = collect_option_flow()
+    opt_note: Optional[str] = None
+    if option_flow is None:
+        warn("코스피200 콜·풋옵션 투자자별 수급 수집 실패(KB증권 공개 페이지)")
+    elif all((option_flow.get(k) or 0) == 0 for k in ("foreign_call_eok", "foreign_put_eok")):
+        older_opt = [h for h in prev_history
+                     if isinstance(h, dict) and isinstance((h.get("options") or {}).get("call_eok"), (int, float))]
+        if older_opt:
+            last_opt = sorted(older_opt, key=lambda h: h.get("date") or "")[-1]
+            o = last_opt.get("options") or {}
+            option_flow["foreign_call_eok"] = o.get("call_eok")
+            option_flow["foreign_put_eok"] = o.get("put_eok")
+            opt_note = f"옵션 값이 비어 있어 직전 거래일({last_opt.get('date')}) 값으로 표시합니다."
+    if option_flow is not None:
+        option_flow["bizdate"] = bizdate
+        option_flow["read"] = _option_read(option_flow.get("foreign_call_eok"),
+                                           option_flow.get("foreign_put_eok"),
+                                           (fut_row or {}).get("foreign"))
+        if opt_note:
+            option_flow["note"] = (option_flow.get("note") or "") + " " + opt_note
+
     # 일별 이력 누적(매 실행 시 하루씩 쌓임) — 기존 파일 내용에 오늘 관측치를 upsert
     # (장 개시 전 0값으로 기록된 과거 항목은 이력에서 걸러낸다.)
     history = [h for h in prev_history
@@ -4834,6 +4995,9 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
             "program_kospi": program.get("KOSPI"),
             "program_kosdaq": program.get("KOSDAQ"),
         }
+        if option_flow is not None and not opt_note:
+            entry["options"] = {"call_eok": option_flow.get("foreign_call_eok"),
+                                "put_eok": option_flow.get("foreign_put_eok")}
         history = [h for h in history if h.get("date") != bizdate]
         history.append(entry)
         history.sort(key=lambda h: h.get("date") or "")
@@ -4857,10 +5021,15 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
             "spot_index_asof": (fut or {}).get("traded_at"),
         },
         "program": program,
+        "options": option_flow,
         "history": history,
         "limits": [
             "현물 수급(개인/외국인/기관 순매수)은 NAVER 금융 공개 API가 제공하는 최신 확정 거래일 값입니다(단위: 억원).",
             "선물 수급은 코스피200 선물 투자자별 순매수 계약수이며, 코스피200 현물지수 수급은 별도 항목(spot_supply)으로 표시합니다.",
+            "옵션 수급(콜·풋옵션 외국인 순매수)은 KB증권 공개 '투자자별 매매동향' 페이지의 프리미엄 금액(억원, 정수 반올림)입니다. "
+            "NAVER 금융은 옵션 투자자별 자료를 주지 않고, KRX 정보데이터시스템은 2026-02-27부터 로그인 없이 조회할 수 없어 "
+            "같은 집계를 쓰는 KB증권 공개 페이지를 씁니다. 장중에는 잠정치로 계속 바뀝니다.",
+            "선물은 계약 수, 옵션은 프리미엄 금액(억원)이라 두 값을 크기로 직접 비교하지 말고 방향(롱/숏·콜/풋)만 대조하세요.",
             "베이시스는 '코스피200 선물 종가 − 코스피200 현물지수 종가'로 계산한 단순 차이입니다(이론가·조정 베이시스 아님).",
             "선물 미결제약정·투자자별 만기 구조·장중 수급은 공개 API로 제공되지 않아 수집하지 않습니다(추정치 생성 없음).",
             "일별 수급 이력은 이 스크립트가 실행될 때마다 하루씩 누적되므로, 최초 실행 시에는 1일치만 존재합니다.",
@@ -6806,6 +6975,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 {"name": "Yahoo Finance quoteSummary(calendarEvents)", "use": "실적 발표일·배당락일·배당 지급일(제공되는 종목만, 없으면 비움)"},
                 {"name": "SEC EDGAR 공개 API", "use": "미국 종목 10-K·10-Q·8-K·20-F·6-K 공시 목록·원문 URL·XBRL 재무(companyfacts)"},
                 {"name": "NAVER 주식 공개 API", "use": "국내 지수·종목 시세, 국내 PER/PBR/배당, 투자자별 수급, 프로그램 매매, 선물, 상장법인 목록·업종"},
+                {"name": "KB증권 공개 투자자별 매매동향",
+                 "use": "코스피200 콜옵션·풋옵션 외국인 순매수(억원, 장중 잠정치) — NAVER·KRX 공개 API에 없는 항목"},
                 {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 ETF 전체 목록·현재가·등락률·NAV·설정액·거래대금"},
                 {"name": "NAVER 증권 업종·테마 랭킹 API",
                  "use": "국내 업종·테마별 등락률·상승/하락 종목수·시가총액·주도주(히트맵)"},

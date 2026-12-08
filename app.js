@@ -3180,13 +3180,24 @@
     if (futF === null) {
       sent2 = '선물 수급 자료는 오늘 확정치가 아직 없어요.';
     } else if (spotF === null) {
-      sent2 = '코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) + ' (기관 ' + ctr(futI) + ').';
+      sent2 = '코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) + ' (롱 +/숏 −, 기관 ' + ctr(futI) + ').';
     } else if (sameDir) {
       sent2 = '코스피200 선물에서도 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
-        ' — ' + hl('현물과 같은 방향', 'bull') + '이라 지수를 받쳐 주는 힘이 돼요.';
+        ' (롱 +/숏 −) — ' + hl('현물과 같은 방향', 'bull') + '이라 지수를 받쳐 주는 힘이 돼요.';
     } else {
       sent2 = '다만 코스피200 선물에서는 외국인이 ' + ctr(futF) + ' ' + dir(futF) +
-        ' — ' + hl('현물과 방향이 엇갈려', 'warn') + ' 단기 흔들림에 주의해야 해요.';
+        ' (롱 +/숏 −) — ' + hl('현물과 방향이 엇갈려', 'warn') + ' 단기 흔들림에 주의해야 해요.';
+    }
+
+    // 2-1) 옵션(콜·풋) — 선물이 '콜인지 풋인지'를 프리미엄 금액으로 보여 준다
+    var opt = s.options || {}, orad = opt.read || {};
+    var oc = (typeof opt.foreign_call_eok === 'number') ? opt.foreign_call_eok : null;
+    var op = (typeof opt.foreign_put_eok === 'number') ? opt.foreign_put_eok : null;
+    var sent4 = '';
+    if (oc !== null || op !== null) {
+      sent4 = '옵션에서는 외국인이 콜옵션 ' + won(oc) + ', 풋옵션 ' + won(op) +
+        '을 순매수해 ' + hl(orad.headline || '방향 확인 전', orad.tag === 'down' ? 'bear' : (orad.tag === 'up' ? 'bull' : 'warn')) + '입니다.' +
+        (orad.detail ? ' ' + orad.detail : '');
     }
 
     // 3) 프로그램 + 의미 (차익/비차익 구성까지 한 줄로)
@@ -3249,16 +3260,21 @@
       // 같은 말을 배지로 한 번 더 쓰지 않는다 — 판정은 제목·색으로 이미 분명하다.
       '<span class="liq-kind ' + kind + '">' + (kind === 'buy' ? '우호' : (kind === 'sell' ? '경계' : '중립')) + '</span>' +
       '</div>' +
-      '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + sent3 + '</p>' +
+      '<p class="so-summary">' + sent1 + ' ' + sent2 + ' ' + sent3 + (sent4 ? ' ' + sent4 : '') + '</p>' +
       supplyActorsHtml(s) +
       '<ul class="so-checks">' +
       '<li><b>① 현물</b><span>코스피 외국인 ' + won(n(k.foreign)) + ' · 기관 ' + won(n(k.institution)) +
       ' · 개인 ' + won(n(k.personal)) + '<br>코스닥 외국인 ' + won(n(q.foreign)) + ' · 기관 ' + won(n(q.institution)) +
       ' · 개인 ' + won(n(q.personal)) + '</span></li>' +
       '<li><b>② 선물</b><span>외국인 ' + ctr(futF) + ' · 기관 ' + ctr(futI) + ' · 개인 ' + ctr(futP) +
+      ' <em class="hint">계약 수 · 롱 +/숏 −</em>' +
       (basisTxt ? '<br>' + basisTxt : '') + '</span></li>' +
       '<li><b>③ 프로그램</b><span>코스피 차익 ' + won(n(pk.arbitrage)) + ' · 비차익 ' + won(n(pk.non_arbitrage)) +
       ' · 합계 ' + won(n(pk.total)) + '<br>코스닥 합계 ' + won(n(pq.total)) + '</span></li>' +
+      '<li><b>④ 옵션</b><span>' + (oc === null && op === null
+        ? '옵션 수급 자료 없음'
+        : '콜옵션 ' + won(oc) + ' · 풋옵션 ' + won(op) + ' <em class="hint">프리미엄 금액</em><br>' +
+          (orad.headline || '방향 확인 전') + (orad.detail ? ' — ' + orad.detail : '')) + '</span></li>' +
       '</ul>' +
       '<div class="so-tip"><b>그래서 어떻게?</b> ' + tip + '</div>' +
       (trendTxt ? '<div class="hint so-trend">' + trendTxt + '</div>' : '') +
@@ -3271,6 +3287,32 @@
     var fut = s.futures || {};
     var prog = s.program || {};
     var pj = supProgramJudge(s);
+
+    // 코스피200 옵션(콜·풋) 외국인 순매수 — 선물(계약)과 달리 프리미엄 금액(억원)
+    var opt = s.options || {}, orad = opt.read || {};
+    var oc = (typeof opt.foreign_call_eok === 'number') ? opt.foreign_call_eok : null;
+    var op = (typeof opt.foreign_put_eok === 'number') ? opt.foreign_put_eok : null;
+    var optBar = function (v) {
+      if (v === null) return '';
+      var w = Math.min(50, Math.abs(v) / 50 * 50).toFixed(1);   // ±50억을 반폭으로
+      return v >= 0 ? '<i class="pos" style="left:50%;width:' + w + '%"></i>'
+                    : '<i class="neg" style="right:50%;width:' + w + '%"></i>';
+    };
+    var optCard = '<div class="card opt-card">' +
+      '<div class="block-title">코스피200 옵션 외국인 순매수 <span class="hint">억원</span></div>' +
+      ((oc === null && op === null)
+        ? '<div class="note">옵션 수급 데이터가 없습니다.</div>'
+        : [['콜옵션', oc], ['풋옵션', op]].map(function (r) {
+            var v = r[1];
+            return '<div class="flow-row"><span class="who">' + r[0] + '</span>' +
+              '<span class="flow-bar"><i style="left:50%;width:1px;background:var(--line)"></i>' + optBar(v) + '</span>' +
+              '<span class="flow-val ' + (v === null ? '' : cls(v)) + '">' + (v === null ? '—' : signed(v, 0)) + '</span></div>';
+          }).join('') +
+          '<p class="opt-read ' + (orad.tag || 'turn') + '"><b>' + (orad.headline || '방향 확인 전') + '</b>' +
+            (orad.detail ? ' — ' + orad.detail : '') + '</p>' +
+          '<div class="hint">' + (opt.source || 'KB증권 공개 투자자별 매매동향') +
+            ' · 장중 잠정치 · ±' + (orad.band || 5) + '억 미만은 중립</div>') +
+      '</div>';
 
     var html = supplyOpinionHtml(s) +
       '<div class="section-grid">' +
@@ -3295,6 +3337,7 @@
           (fut.contract_month ? '<tr><td>근월물</td><td>' + fut.contract_month + '</td></tr>' : '') +
         '</table>' +
       '</div>' +
+      optCard +
     '</div>';
 
     // 프로그램 매매 — 수급의 질 자동 판정 + 차익/비차익 가이드 (넓은 카드로 따로)
@@ -8441,6 +8484,32 @@
     }).join('');
 
     var combo = S.combo || {};
+    var O = S.options || {};
+    var oRead = O.read || O;
+    var optWord = function (v, kind) {
+      if (v === null || v === undefined || v === 0) return '중립';
+      if (kind === 'call') return v > 0 ? '상방 베팅' : '상방 포기(순매도)';
+      return v > 0 ? '하방 대비(순매수)' : '하방 낙관(순매도)';
+    };
+    var optHtml = '';
+    if (O && O.available) {
+      optHtml = '<div class="tr-opt ' + (O.tag || 'turn') + '">' +
+        '<div class="tr-subhead"><h4>옵션 포지션 — 선물이 콜인지 풋인지</h4>' +
+          '<small class="hint" style="margin:0">외국인 · 프리미엄 금액(억원)</small></div>' +
+        '<div class="tr-opt-grid">' +
+          '<div class="tr-opt-cell"><span class="k">콜옵션</span>' +
+            '<b class="v ' + cls(O.call_eok) + '">' + trEok(O.call_eok) + '</b>' +
+            '<span class="d">' + optWord(O.call_eok, 'call') + '</span></div>' +
+          '<div class="tr-opt-cell"><span class="k">풋옵션</span>' +
+            '<b class="v ' + cls(O.put_eok) + '">' + trEok(O.put_eok) + '</b>' +
+            '<span class="d">' + optWord(O.put_eok, 'put') + '</span></div>' +
+        '</div>' +
+        '<p class="tr-opt-read ' + (O.tag || 'turn') + '"><b>' + (oRead.headline || '방향 확인 전') + '</b>' +
+          (oRead.detail ? ' — ' + oRead.detail : '') + '</p>' +
+        '<p class="tr-opt-src">선물은 계약 수(롱+/숏−), 옵션은 프리미엄 금액(억원)이라 크기 대신 방향만 비교하세요. ' +
+          '출처: ' + (O.source || 'KB증권') + ' · 장중 잠정치</p>' +
+      '</div>';
+    }
     var comboHtml = '<div class="tr-combo-grid">' + (combo.options || []).map(function (o) {
       var on = o.key === combo.current;
       return '<div class="tr-combo-chip lv' + o.lv + (on ? ' on' : '') + '">' +
@@ -8480,10 +8549,11 @@
         '</section>' +
         '<section class="tr-sup-nums">' +
           '<div class="tr-subhead"><h4>오늘 수급 숫자</h4>' +
-            '<small class="hint" style="margin:0">' + fmtBizDate(S.asof) + '</small></div>' +
+            '<small class="hint" style="margin:0">' + fmtBizDate(S.asof) + ' · 선물=계약(롱+/숏−)</small></div>' +
           supRows +
         '</section>' +
       '</div>' +
+      optHtml +
       progHtml +
       (combo.insight ? '<p class="tr-combo-why"><b>왜 이런 해석?</b> ' + combo.insight + '</p>' : '') +
       foldNote('수급 숫자 기준', S.headline || '') +

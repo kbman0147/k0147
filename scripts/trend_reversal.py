@@ -1660,6 +1660,7 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
     spot = supply.get("spot") or {}
     fut = supply.get("futures") or {}
     prog = supply.get("program") or {}
+    opts = supply.get("options") or {}
     hist = supply.get("history") or []
     today = supply.get("bizdate")
     ks = spot.get("KOSPI") or {}
@@ -1716,7 +1717,7 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
                                and prev_f_spot > 0 > f_spot),
                   "level": lv, "label": LEVEL_LABEL[lv], "note": note})
 
-    # 외국인 선물
+    # 외국인 선물 — 계약 수(롱 +/숏 −). 옵션(콜/풋)과 헷갈리지 않게 라벨에 방향을 적는다
     lv = 0
     note = "외국인 선물 수급을 확인하지 못했습니다"
     if isinstance(f_fut, (int, float)):
@@ -1724,9 +1725,9 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
             lv = 2
         elif f_fut <= -1500:
             lv = 1
-        note = (f"외국인 코스피200 선물 {f_fut:+,.0f}계약" +
+        note = (f"코스피200 선물 {f_fut:+,.0f}계약 (롱 +/숏 −)" +
                 (f" · 5거래일 평균 {f_fut_avg5:+,.0f}계약" if f_fut_avg5 is not None else ""))
-    items.append({"key": "foreign_futures", "name": "외국인 선물",
+    items.append({"key": "foreign_futures", "name": "외국인 선물(롱+/숏−)",
                   "value": f_fut, "unit": "계약", "avg5": f_fut_avg5, "prev": prev_f_fut,
                   "level": lv, "label": LEVEL_LABEL[lv], "note": note})
 
@@ -1805,6 +1806,29 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
     if prog_arb is not None:
         program_split["line"] += (f" 차익 {_eok(prog_arb)}은 기계적 단타라 방향성 신호로 보지 않습니다.")
 
+    # ---- 코스피200 콜·풋옵션 외국인 순매수(억원) — 선물 롱/숏과 함께 읽는 옵션 포지션 ----
+    opt_read = (opts.get("read") or {}) if isinstance(opts, dict) else {}
+    option_block: Dict[str, Any] = {
+        "available": isinstance(opts.get("foreign_call_eok"), (int, float))
+        and isinstance(opts.get("foreign_put_eok"), (int, float)),
+        "market": opts.get("market") or "코스피200 옵션",
+        "unit": opts.get("unit") or "억원",
+        "call_eok": opts.get("foreign_call_eok"),
+        "put_eok": opts.get("foreign_put_eok"),
+        "call_flow": opts.get("call_flow"),
+        "put_flow": opts.get("put_flow"),
+        "tag": opt_read.get("tag") or "turn",
+        "label": opt_read.get("label") or "확인 불가",
+        "combo": opt_read.get("combo") or "",
+        "headline": opt_read.get("headline") or "옵션 수급을 확인하지 못했습니다.",
+        "detail": opt_read.get("detail") or "",
+        "pair": opt_read.get("pair") or "",
+        "band": opt_read.get("band"),
+        "source": opts.get("source") or "KB증권 공개 투자자별 매매동향",
+        "bizdate": opts.get("bizdate") or today,
+        "note": opts.get("note") or "",
+    }
+
     # ---- ② 패널이 말하는 방향성 (조합 + 비차익) ----
     if cur_key == "sell_sell":
         sdir = _dir("down", "하락 압력 우위 · 전량 이탈",
@@ -1823,6 +1847,8 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
     if prog_nonarb is not None and abs(prog_nonarb) >= 1500:
         sdir["line"] += (" 비차익도 " + _eok(prog_nonarb) + "으로 큰손이 "
                          + ("같은 방향(매도)" if prog_nonarb < 0 else "같은 방향(매수)") + "입니다.")
+    if option_block["available"] and option_block["tag"] in ("up", "down", "vol", "quiet"):
+        sdir["line"] += " 옵션에서는 " + str(option_block.get("combo") or "") + "(" + str(option_block.get("label") or "") + ")입니다."
 
     return {
         "level": level, "label": LEVEL_LABEL[level], "items": items,
@@ -1830,6 +1856,7 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
         "summary": ("현물 매도 + 선물 매수 = 헤지성 매도(전량 이탈은 아님)" if hedge
                     else "현물·선물 방향이 같은 위험 회피" if level >= 1 else "수급은 중립 이상"),
         "combo": combo, "program_split": program_split, "direction": sdir,
+        "options": option_block,
     }
 
 

@@ -4892,7 +4892,8 @@ def collect_option_flow() -> Optional[Dict[str, Any]]:
     }
 
 
-def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
+def collect_supply(prev_history: List[Dict[str, Any]],
+                   prev_supply: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """국내 현물·선물 수급 + 프로그램 매매 + 코스피200 콜·풋옵션. NAVER 공개 API·KB증권 기준."""
     kospi = naver_index_integration("KOSPI")
     kosdaq = naver_index_integration("KOSDAQ")
@@ -4965,6 +4966,11 @@ def collect_supply(prev_history: List[Dict[str, Any]]) -> Dict[str, Any]:
     opt_note: Optional[str] = None
     if option_flow is None:
         warn("코스피200 콜·풋옵션 투자자별 수급 수집 실패(KB증권 공개 페이지)")
+        # 수집 실패로 화면에서 사라지지 않게 직전 수집분을 그대로 이어 쓴다(값을 만들어 내지 않음).
+        prev_opt = (prev_supply or {}).get("options") or {}
+        if isinstance(prev_opt.get("foreign_call_eok"), (int, float)):
+            option_flow = dict(prev_opt)
+            opt_note = "오늘 옵션 수급을 새로 받지 못해 직전 수집분을 그대로 표시합니다."
     elif all((option_flow.get(k) or 0) == 0 for k in ("foreign_call_eok", "foreign_put_eok")):
         older_opt = [h for h in prev_history
                      if isinstance(h, dict) and isinstance((h.get("options") or {}).get("call_eok"), (int, float))]
@@ -6830,7 +6836,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     fx = collect_fx()
     kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
-    supply = collect_supply(prev_history)
+    supply = collect_supply(prev_history, prev.get("supply") or {})
     kr_sectors, kr_themes = collect_kr_sectors()
     # 업종·테마 소속 종목(큐브 클릭 상세) — 업종명은 국내 유니버스의 업종 표기로도 쓴다.
     sector_stocks = collect_kr_sector_stocks(kr_sectors, kr_themes)

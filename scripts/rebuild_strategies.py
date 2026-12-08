@@ -44,6 +44,8 @@ def main(argv=None) -> int:
     stocks = data.get("stocks") or []
     indices = data.get("indices") or []
     fd.apply_strategy_scores(stocks)
+    # 🔥 C7 시장·상대강도 필터도 함께 다시 계산한다(지수 200일선·종목 60일 상대강도).
+    c7 = fd.apply_c7_filter(stocks, indices)
     summary = fd.strategy_summary(stocks, indices)
     data["strategy_summary"] = summary
 
@@ -53,6 +55,8 @@ def main(argv=None) -> int:
         counts["strategy_value_quality"] = summary["counts"]["value_quality"]
         counts["strategy_vcp"] = summary["counts"]["vcp"]
         counts["strategy_supply_trend"] = summary["counts"]["supply_trend"]
+        counts["c7_leaders"] = c7["leaders"]
+        counts["c7_rs_strong"] = c7["rs_strong"]
 
     with open(args.path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
@@ -66,6 +70,8 @@ def main(argv=None) -> int:
     for k, label in (("dual_momentum", "듀얼 모멘텀"), ("value_quality", "가치+퀄리티"),
                      ("vcp", "신고가·VCP"), ("supply_trend", "외인·기관 쌍끌이")):
         print(f"  {label}: {summary['counts'][k]}종목")
+    print(f"  🔥 C7 주도주: {c7['leaders']}/{c7['total']}종목 "
+          f"(60일 상대강도>0 {c7['rs_strong']})")
     for s in stocks:
         st = s.get("strategies") or {}
         flags = [k for k in ("dual_momentum", "value_quality", "vcp", "supply_trend")

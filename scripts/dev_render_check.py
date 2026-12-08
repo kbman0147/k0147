@@ -1236,7 +1236,7 @@ try {
   var rowsOf = function(h){ return (h.match(/<tr data-mkt=/g) || []).length; };
   out.vstrat.presets = (shtml().match(/data-preset="/g) || []).length;
   out.vstrat.sep = shtml().indexOf('preset-sep') >= 0;
-  out.vstrat.reason = { cards: shtml().indexOf('검증 전략') >= 0, note: shtml().indexOf('검증 전략 20%') >= 0 };
+  out.vstrat.reason = { cards: shtml().indexOf('검증 전략') >= 0, note: shtml().indexOf('C7 시장·상대강도 11%') >= 0 };
   out.vstrat.trend = shtml().indexOf('strat-trend') >= 0;
   ['dual', 'valqual', 'vcp', 'supply'].forEach(function(id){
     var btn = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === id; })[0];
@@ -1253,6 +1253,37 @@ try {
     if (btn2 && btn2._h && btn2._h.click) btn2._h.click();
   });
 } catch (e) { out.errors.push('strat presets: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 🔥 C7 시장·상대강도 필터(주도주 프리셋·환경 띠·상대강도 칩·정렬) ----
+out.c7 = {};
+try {
+  var sTabC = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTabC && sTabC._h && sTabC._h.click) sTabC._h.click();
+  var hc = function(){ return (__els['#screenBody'] || {})._html || ''; };
+  var rowsC = function(h){ return (h.match(/<tr data-mkt=/g) || []).length; };
+  out.c7.strip = hc().indexOf('c7-strip') >= 0;
+  out.c7.ma200 = hc().indexOf('MA200') >= 0;
+  out.c7.rsBtn = hc().indexOf('data-c7rs') >= 0;
+  out.c7.baseRows = rowsC(hc());
+  var c7btn = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'c7'; })[0];
+  out.c7.presetBtn = !!c7btn;
+  if (c7btn && c7btn._h && c7btn._h.click) c7btn._h.click();
+  out.c7.presetRows = rowsC(hc());
+  out.c7.presetOn = hc().indexOf('class="preset on"') >= 0;
+  out.c7.presetNote = hc().indexOf('상대강도') >= 0;
+  out.c7.bad = hc().indexOf('undefined') >= 0 || hc().indexOf('NaN') >= 0;
+  var c7btn2 = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'c7'; })[0];
+  if (c7btn2 && c7btn2._h && c7btn2._h.click) c7btn2._h.click();   // 프리셋 끄기
+  var rsBtn = (__parsed['[data-c7rs]'] || [])[0];
+  if (rsBtn && rsBtn._h && rsBtn._h.click) rsBtn._h.click();
+  out.c7.rsRows = rowsC(hc());
+  out.c7.rsChipOn = (hc().match(/class="chip on"/g) || []).length >= 1;
+  out.c7.rsBadge = hc().indexOf('c7-badge') >= 0 || hc().indexOf('상대강도') >= 0;
+  out.c7.bad2 = hc().indexOf('undefined') >= 0 || hc().indexOf('NaN') >= 0;
+  // 되돌리기 — 상대강도 칩 끄고 프리셋·조건 초기화
+  var rsBtn2 = (__parsed['[data-c7rs]'] || [])[0];
+  if (rsBtn2 && rsBtn2._h && rsBtn2._h.click) rsBtn2._h.click();
+} catch (e) { out.errors.push('c7: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 투자 기간 3단: ⚡ 1일단타 · 📈 중기보유 · 🏦 장기보유 ----
 out.period = {};
@@ -1861,7 +1892,7 @@ try {
     ranks: r0.map(function (x) { return x.rank; }),
     sellRanks: r0.filter(function (x) { return x.kind === 'sell'; }).map(function (x) { return Number(x.rank); }),
     style: h0.indexOf('종합 참고 순위') >= 0,
-    note: h0.indexOf('차트·타이밍 30%') >= 0 && h0.indexOf('검증 전략 20%') >= 0,
+    note: h0.indexOf('차트·타이밍 27%') >= 0 && h0.indexOf('C7 시장·상대강도 11%') >= 0,
     all: r0.map(function (x) { return x.rank + '.' + x.name + ':' + x.kind + ':' + x.score; }),
     top: screenTop(h0),
     topMatches: blockMatchesRows(h0),
@@ -4213,7 +4244,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             else:
                 out.append(("버튼: 종목 발굴 더 보기(행 수 적어 버튼 없음)", True))
             preset_ids = jss("() => [...document.querySelectorAll('[data-preset]')].map(b => b.getAttribute('data-preset'))")
-            last_preset = preset_ids[-1] if preset_ids else ""
+            # 마지막 프리셋(C7 주도주)은 시장 국면에 따라 0종목일 수 있으므로,
+            # 픽스처로는 항상 종목이 있는 'supply' 프리셋을 쓴다(비어 있으면 마지막).
+            last_preset = "supply" if "supply" in preset_ids else (preset_ids[-1] if preset_ids else "")
             if last_preset:
                 click_sel('[data-preset="' + last_preset + '"]')
             preset_on = jss("(p) => { const b = document.querySelector('[data-preset=\"' + p + '\"]');"
@@ -4899,8 +4932,8 @@ fetch = function(){ return {
             and 'data-skx="KOSPI"' in res["html"]["#screenBody"]
             and 'data-skx="KOSDAQ"' in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
-        ("스크리너 프리셋 8종(기존 4 + 검증 전략 4)", res["html"]["#screenBody"].count("data-preset=") == 8),
-        ("스크리너 조건 9종", res["html"]["#screenBody"].count('data-tag=') == 9),
+        ("스크리너 프리셋 9종(기존 4 + 검증 전략 4 + C7)", res["html"]["#screenBody"].count("data-preset=") == 9),
+        ("스크리너 조건 10종(상대강도>지수 포함)", res["html"]["#screenBody"].count('data-tag=') == 10),
         ("스크리너 시장 세그먼트·타이밍 칩", 'class="mkt-seg"' in res["html"]["#screenBody"]
             and all(f'data-asset="{i}"' in res["html"]["#screenBody"] for i in ("KR", "US", "ETF", "ALL"))
             and "타이밍 신호" in res["html"]["#screenBody"]),
@@ -5604,7 +5637,7 @@ fetch = function(){ return {
         ("시장 추세 필터(코스피·S&P500 MA200)", bool((ss.get("market_trend") or {}).get("KR", {}).get("label"))
             and isinstance((ss.get("market_trend") or {}).get("KR", {}).get("above"), bool)
             and bool((ss.get("market_trend") or {}).get("US", {}).get("label"))),
-        ("전략 프리셋 8개·검증 그룹 구분", strat.get("presets") == 8 and bool(strat.get("sep"))),
+        ("전략 프리셋 9개·검증 그룹 구분", strat.get("presets") == 9 and bool(strat.get("sep"))),
         ("전략 프리셋 시장 추세 안내", bool(strat.get("trend"))),
         ("듀얼 모멘텀 프리셋 결과·배지", (strat.get("dual") or {}).get("rows", 0) >= 1
             and bool((strat.get("dual") or {}).get("on")) and bool((strat.get("dual") or {}).get("badge"))),
@@ -5621,6 +5654,39 @@ fetch = function(){ return {
         ("검증 전략 2개 이상 충족 종목 존재", sum(1 for _st in st_by_code.values()
             if sum(1 for _k in ("dual_momentum", "value_quality", "vcp", "supply_trend")
                    if (_st.get(_k) or {}).get("pass")) >= 2) >= 2),
+    ]
+
+    # ---- 🔥 C7 시장·상대강도 필터(지수 200일선 + 종목 60일 상대강도) ----
+    _c7p = res.get("c7") or {}
+    _mst = mdata.get("stocks") or []
+    _midx = mdata.get("indices") or []
+    _c7sum = ss.get("c7") or {}
+    _lead_n = sum(1 for _s in _mst if ((_s.get("c7") or {}).get("state") == "lead"))
+    _rs_n = sum(1 for _s in _mst if (_s.get("rs_60d") is not None and _s.get("rs_strong") is True))
+    checks += [
+        ("C7 필드(rs_60d·rs_strong·c7) 전 종목 수록",
+            all(_s.get("rs_60d") is not None and "rs_strong" in _s and isinstance(_s.get("c7"), dict)
+                for _s in _mst if ((_s.get("candles") or {}).get("close") or []) and
+                len((_s.get("candles") or {}).get("close") or []) > 61)),
+        ("C7 주도주·상대강도 건수 = 종목별 만전 합계",
+            _c7sum.get("leaders") == _lead_n and _c7sum.get("rs_strong") == _rs_n),
+        ("지수 above_ma200·ma200_gap_pct 명시",
+            all(i.get("above_ma200") is not None and i.get("ma200_gap_pct") is not None
+                for i in _midx if i.get("ma") and (i.get("ma") or {}).get("ma200"))),
+        ("C7 상대강도 = 종목 60일 - 지수 60일",
+            all(abs(round((_s.get("c7") or {}).get("ret_60d_pct", 0)
+                         - (_s.get("c7") or {}).get("bench_ret_60d_pct", 0), 2)
+                    - ((_s.get("c7") or {}).get("rs_60d") or 0)) <= 0.02
+                for _s in _mst[:40] if (_s.get("c7") or {}).get("available"))),
+        ("스크리너 C7 스트립(지수 200일선·상대강도 버튼)",
+            bool(_c7p.get("strip")) and bool(_c7p.get("ma200")) and bool(_c7p.get("rsBtn"))),
+        ("C7 주도주 프리셋 버튼·동작",
+            bool(_c7p.get("presetBtn")) and bool(_c7p.get("presetOn"))
+            and (_c7p.get("presetRows") or 0) == _lead_n),
+        ("C7 상대강도>지수 버튼 → 종목 추림",
+            (_c7p.get("rsRows") or 0) > 0 and (_c7p.get("rsRows") or 0) <= (_c7p.get("baseRows") or 0)
+            and bool(_c7p.get("rsChipOn"))),
+        ("C7 화면 undefined/NaN 없음", not _c7p.get("bad") and not _c7p.get("bad2")),
     ]
 
     # ---- 재무제표 기간 열: 가장 최근 연도·분기가 왼쪽 첫 열 ----
@@ -6177,6 +6243,7 @@ fetch = function(){ return {
     print("\n== 수급 프로그램 매매 ==\n  " + json.dumps(res.get("prog") or {}, ensure_ascii=False))
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
+    print("\n== 🔥 C7 시장·상대강도 ==\n  " + json.dumps(res.get("c7") or {}, ensure_ascii=False))
 
     print("\n== 주요 지수 투자의견 요약 · 채권 탭 ==")
     _iop = dict(res.get("indexOpinion") or {})

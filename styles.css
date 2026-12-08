@@ -2139,6 +2139,57 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
   .strat-badge { display: block; margin: 2px 0 0; width: fit-content; }
 }
 
+/* ---------- 🔥 C7 시장·상대강도 필터 (2026-12-08 김직선 3지표 백테스트 채택분) ----------
+   종목 발굴 환경 띠의 C7 스트립 · 종목명 옆 주도/약세 배지 · 투자판단 1·4단계 C7 줄.
+   새 색을 만들지 않고 기존 --up/--down/--accent/--warn 만 쓴다(라이트·다크 대비 유지). */
+.c7-strip .c7-mark {
+  font-size: 11.5px; font-weight: 800; letter-spacing: .02em; color: var(--accent);
+  background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+}
+/* 다른 환경 띠보다 넓게 — 지수 2개·주도주 수·상대강도 버튼이 한두 줄에 들어가게 한다
+   (.env-strip > .strat-trend 가 뒤에 나와 같은 특이도를 가지므로 클래스를 하나 더 붙인다) */
+.env-strip > .strat-trend.c7-strip { flex: 1 1 430px; }
+.c7-strip .c7-lead { font-size: 11.5px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.c7-strip .c7-lead b { color: var(--text); font-size: 13px; }
+.c7-strip .c7-lead em { font-style: normal; color: var(--text-faint); font-size: 10.5px; }
+.c7-strip .c7-lead.on b { color: var(--accent); }
+.c7-strip .c7-rs { white-space: nowrap; }
+.c7-strip .c7-rs b { margin-left: 2px; font-variant-numeric: tabular-nums; }
+
+/* 종목명 옆 배지 — 주도주는 항상, 약세인데 매수 신호가 잡힌 종목은 주의 */
+.c7-badge {
+  display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1.6; vertical-align: 1px; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.c7-badge.buy { color: var(--up); border-color: color-mix(in srgb, var(--up) 42%, transparent);
+  background: color-mix(in srgb, var(--up) 10%, transparent); }
+.c7-badge.cool { color: var(--down); border-color: color-mix(in srgb, var(--down) 40%, transparent);
+  background: color-mix(in srgb, var(--down) 9%, transparent); }
+.c7-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.ss-stat.c7 b { color: var(--accent); }
+
+/* 투자판단 1·4단계 — 지수 200일선·주도주 수를 한 줄로 */
+.dc7 {
+  display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin: 9px 0 0;
+  padding: 7px 10px; border: 1px solid var(--line-soft); border-left: 3px solid var(--accent);
+  border-radius: 8px; background: var(--bg-soft); font-size: 11.5px; line-height: 1.45;
+}
+.dc7 .dc7-mark { font-weight: 800; color: var(--accent); white-space: nowrap; }
+.dc7 .dc7-ix { color: var(--text-dim); white-space: nowrap; }
+.dc7 .dc7-ix b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.dc7 .dc7-ix.up b { color: var(--up); }
+.dc7 .dc7-ix.down b { color: var(--down); }
+.dc7 .dc7-lead, .dc7 .dc7-strong { color: var(--text-dim); white-space: nowrap; }
+.dc7 .dc7-lead b, .dc7 .dc7-strong b { color: var(--text); font-variant-numeric: tabular-nums; }
+.dc7 .dc7-lead.on b { color: var(--accent); }
+.dc7 .dc7-note { flex: 1 1 240px; color: var(--text-faint); font-size: 11px; word-break: keep-all; }
+@media (max-width: 720px) {
+  .dc7 { gap: 6px; padding: 6px 9px; font-size: 11px; }
+  .dc7 .dc7-note { flex: 1 1 100%; }
+}
+
 /* ---------- 주요 지수 투자의견 요약 (지수 탭) ---------- */
 .io-box { margin: 0 0 14px; border-left: 3px solid var(--line); }
 .io-box.buy { border-left-color: var(--buy); }

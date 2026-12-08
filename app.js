@@ -5340,6 +5340,79 @@
     var m = (s.ma || {}).ma200;
     return (m && s.close) ? (s.close / m - 1) * 100 : null;
   }
+
+  /* ---------------------------------------------------------------- 🔥 C7 시장·상대강도 필터
+     김직선 3지표 일봉 백테스트(2026-12-08, 한국 357종목·10년)에서 채택한 부분만 얹는다.
+       C7 = ① 지수(코스피·코스닥·S&P 500)가 200일선 위 ② 종목 60거래일 수익률 > 그 시장 지수 60거래일 수익률
+     필터를 빼면 20일 초과수익 +1.0%p, 걸면 +2.3%p (포트폴리오 CAGR 20.1%→25.0%, MDD −58.6%→−37.6%).
+     수집기(fetch_data.py apply_c7_filter)가 넣은 c7 블록을 읽고, 예전 데이터면 차트의 일봉에서 직접 계산한다. */
+  var C7_STATE = {
+    lead:              { label: '🔥 시장 주도주',        short: '🔥주도',    score: 100, tone: 'buy' },
+    strong_index_weak: { label: '⚡ 역풍 속 강세',       short: '⚡역풍강세', score: 45,  tone: 'neutral' },
+    index_only:        { label: '🌊 시장 순풍·상대 약세', short: '🌊상대약세', score: 40,  tone: 'neutral' },
+    weak:              { label: '🛡 약세 국면',          short: '🛡약세',    score: 10,  tone: 'sell' },
+    unknown:           { label: '— 자료 없음',           short: '—',        score: 50,  tone: 'neutral' }
+  };
+
+  function c7StateOf(above, rs) {
+    if (above === null || above === undefined || rs === null || rs === undefined) return 'unknown';
+    if (above && rs > 0) return 'lead';
+    if (!above && rs > 0) return 'strong_index_weak';
+    if (above) return 'index_only';
+    return 'weak';
+  }
+
+  function c7Of(s) {
+    if (!s) return null;
+    var c = s.c7;
+    if (c && c.rs_60d !== undefined) {
+      if (!c.label) {
+        var d0 = C7_STATE[c.state || 'unknown'] || C7_STATE.unknown;
+        c.label = d0.label; c.short = d0.short; c.score = d0.score; c.tone = d0.tone;
+      }
+      return c;
+    }
+    // 예전 데이터(수집 전) — 기준 지수와 겹치는 날로 60일 상대강도를 그 자리에서 계산한다.
+    var bench = null;
+    try { bench = rsBenchOf({ kind: 'stock', obj: s }); } catch (e) { bench = null; }
+    var rs = (s.rs_60d === undefined) ? null : s.rs_60d;
+    if (rs === null) {
+      try {
+        var r = bench ? rsCalc({ obj: s }, bench) : null;
+        if (r && r.periods && r.periods[1]) rs = r.periods[1].ex;
+      } catch (e2) { rs = null; }
+    }
+    var above = null, gap = null;
+    if (bench) {
+      if (bench.above_ma200 !== undefined) above = !!bench.above_ma200;
+      else if (bench.close && (bench.ma || {}).ma200) above = bench.close > bench.ma.ma200;
+      if (bench.ma200_gap_pct !== undefined) gap = bench.ma200_gap_pct;
+      else if (bench.close && (bench.ma || {}).ma200) gap = (bench.close / bench.ma.ma200 - 1) * 100;
+    }
+    var state = c7StateOf(above, rs);
+    var d = C7_STATE[state] || C7_STATE.unknown;
+    return { available: rs !== null, bench: (bench || {}).key || '', bench_name: (bench || {}).name || '',
+      rs_60d: rs, rs_strong: (rs !== null && rs > 0), index_above_ma200: above,
+      index_ma200_gap_pct: gap, state: state, label: d.label, short: d.short,
+      score: d.score, tone: d.tone, lead: state === 'lead', note: '' };
+  }
+
+  /* 표·카드에 붙는 C7 배지 — 주도주 · 역풍 속 강세(지수 아래에서도 상대강도 우위) ·
+     약세인데 매수 신호가 잡힌 종목의 주의 배지. 상대강도가 약한 종목에는 배지를 달지 않는다(표가 지저분해진다). */
+  function c7Badge(s) {
+    var c = c7Of(s);
+    if (!c || !c.available) return '';
+    var tip = 'C7 — ' + (c.note || (c.label + ' · ' + (c.bench_name || '지수') + ' 대비 60일 ' +
+      (c.rs_60d === null ? '—' : signed(c.rs_60d, 2) + '%p')));
+    if (c.lead) return '<span class="c7-badge buy" title="' + escHtml(tip) + '">' + c.short + '</span>';
+    if (c.state === 'strong_index_weak' && screenKind(s) === 'buy') {
+      return '<span class="c7-badge cool" title="' + escHtml(tip) + '">' + c.short + '</span>';
+    }
+    if (c.state === 'weak' && screenKind(s) === 'buy') {
+      return '<span class="c7-badge warn" title="' + escHtml(tip) + '">⚠ C7약세</span>';
+    }
+    return '';
+  }
   function targetUpside(s) {
     var c = s.consensus || {};
     if (!c.target || !s.close) return null;
@@ -5531,7 +5604,15 @@
       test: function (s) { var st = stgOf(s, 'supply_trend'); return !!(st && st.pass); },
       score: function (s) { var st = stgOf(s, 'supply_trend') || {};
         return (st.both ? 1000 : 0) + (s.volume_ratio || 0) * 10; },
-      badge: function (s) { var st = stgOf(s, 'supply_trend'); return (st && st.basis) ? st.basis : ''; } }
+      badge: function (s) { var st = stgOf(s, 'supply_trend'); return (st && st.basis) ? st.basis : ''; } },
+    /* C7 — 김직선 3지표 백테스트에서 채택한 시장·상대강도 필터(진입 신호가 아니라 필터) */
+    { id: 'c7', group: 'verified', label: '🔥 시장주도(C7)',
+      hint: '지수(코스피·코스닥·S&P 500) 200일선 위 + 종목 60거래일 상대강도 > 0 — 시장 대비 강한 주도주',
+      test: function (s) { var c = c7Of(s); return !!(c && c.lead); },
+      score: function (s) { var c = c7Of(s); return (c && c.rs_60d !== null && c.rs_60d !== undefined) ? c.rs_60d : -999; },
+      badge: function (s) { var c = c7Of(s);
+        if (!c || c.rs_60d === null || c.rs_60d === undefined) return '';
+        return 'C7 · ' + (c.bench_name || '지수') + ' 대비 ' + signed(c.rs_60d, 1) + '%p'; } }
   ];
 
   /* 시장 분리 세그먼트 — 한국 주식 / 미국 주식 / ETF / 전체.
@@ -5569,6 +5650,8 @@
     { id: 'sell', label: '매도', test: function (s) { return screenKind(s) === 'sell'; } }
   ];
   var CONDITIONS = [
+    { id: 'rs', label: '상대강도>지수', hint: 'C7 ② — 종목 60거래일 수익률이 그 시장 지수보다 높은 종목(지수가 200일선 아래라도 주도 후보)',
+      test: function (s) { var c = c7Of(s); return !!(c && c.available && c.rs_strong); } },
     { id: 'ma200', label: '200일선 위', hint: '장기 흐름이 살아 있는 종목',
       test: function (s) { var p = ma200Pos(s); return p !== null && p > 0; } },
     { id: 'rsi35', label: '과매도(RSI≤35)', hint: '많이 빠져 반등이 나올 수 있는 종목',
@@ -5592,6 +5675,7 @@
     { key: 'priority', label: '투자 우선순위 순', dir: -1 },
     { key: 'period', label: '기간 적합도 높은 순', dir: -1 },
     { key: 'score', label: '매수 점수 높은 순', dir: -1 },
+    { key: 'rs_60d', label: '60일 상대강도 높은 순', dir: -1 },
     { key: 'upside', label: '목표가 여력 큰 순', dir: -1 },
     { key: 'rsi14', label: 'RSI 낮은 순', dir: 1 },
     { key: 'supply_net', label: '외인·기관 수급 많은 순', dir: -1 },
@@ -5652,6 +5736,7 @@
       return (ps2.scores || {})[id2];
     }
     if (key === 'upside') return targetUpside(s);
+    if (key === 'rs_60d') { var c7s = c7Of(s); return (c7s && c7s.rs_60d !== null && c7s.rs_60d !== undefined) ? c7s.rs_60d : null; }
     if (key === 'supply_net') return supplyNet(s);
     if (key === 'macd_rel') return macdRel(s);
     return s[key];
@@ -5660,6 +5745,10 @@
   // 한 줄 이유 — 실제 지표에서만 만든다.
   function screenReason(s) {
     var bits = [];
+    // C7 주도주는 맨 앞에 — 시장 대비 강한 종목이라는 사실이 가장 먼저 보여야 한다.
+    var c7r = c7Of(s);
+    if (c7r && c7r.lead) bits.push('C7 주도주(60일 ' + signed(c7r.rs_60d, 1) + '%p)');
+    else if (c7r && c7r.available && c7r.rs_strong) bits.push('60일 상대강도 +' + fmt(c7r.rs_60d, 1) + '%p');
     // 검증 전략(4기법) 충족을 이유의 앞쪽에 먼저 보여 준다.
     var sg = priorityStrategy(s);
     if (sg && sg.count) bits.push(sg.count >= 2 ? ('검증 전략 ' + sg.count + '개: ' + sg.labels.join('·')) : sg.labels[0]);
@@ -5684,12 +5773,13 @@
   /* ---------------------------------------------------------------- 투자 우선순위
      종목 발굴 목록의 '1위부터' 순위를 정하는 종합 점수(0~100).
      축과 비중: 차트·타이밍 30% · 목표가 여력·컨센서스 20% · 수급·거래량 15% · 실적·밸류에이션 15%
-     · 검증 전략 20%(12-1 모멘텀 · 마법공식 · VCP · 쌍끌이 정배열 충족 수 + 강도).
+     · 검증 전략 20%(12-1 모멘텀 · 마법공식 · VCP · 쌍끌이 정배열 충족 수 + 강도)
+     · C7 시장·상대강도 12%(지수 200일선 위 · 60일 상대강도 > 0).
      값이 없는 축(ETF의 목표가·재무, 미국 종목의 외국인·기관 수급 등)은 그 비중을 빼고
      남은 비중으로 100점 만점 환산한다. 매도 신호 종목은 감점해 1~3위에 올라오지 않게 한다. */
 
-  var PRIORITY_W = { chart: 0.30, target: 0.20, supply: 0.15, funda: 0.15, strat: 0.20 };
-  var PRIORITY_ORDER = ['chart', 'target', 'supply', 'funda', 'strat'];
+  var PRIORITY_W = { chart: 0.30, target: 0.20, supply: 0.15, funda: 0.15, strat: 0.20, c7: 0.12 };
+  var PRIORITY_ORDER = ['chart', 'target', 'supply', 'funda', 'strat', 'c7'];
 
   function clampNum(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   function numOrNull(v) {
@@ -5893,13 +5983,23 @@
   }
 
   // 종합 점수 — 가용한 축의 비중 합으로 나눠 100점 만점 환산
+  /* ⑥ C7 시장·상대강도 — 주도주는 +, 약세 국면은 −로 매수 강도를 조정하는 축(12%).
+     13대 지표(차트 30%)의 정체성은 그대로 두고 시장 국면만 앞에 덧붙인다. */
+  function priorityC7(s) {
+    var c = c7Of(s);
+    if (!c) return null;
+    return { score: c.score, state: c.state, rs: c.rs_60d, lead: c.lead,
+      label: c.label, bench: c.bench_name, above: c.index_above_ma200 };
+  }
+
   function priorityOf(s) {
     var pillar = {
       chart: priorityChart(s),
       target: priorityTarget(s),
       supply: prioritySupply(s),
       funda: priorityFunda(s),
-      strat: priorityStrategy(s)
+      strat: priorityStrategy(s),
+      c7: priorityC7(s)
     };
     var t = 0, w = 0;
     PRIORITY_ORDER.forEach(function (k) {
@@ -5970,6 +6070,13 @@
     if (sg && sg.count) {
       cand.push({ w: PRIORITY_W.strat * sg.score * 1.15,
         t: sg.count >= 2 ? '검증 전략 ' + sg.count + '개 충족 — ' + sg.labels.join(' · ') : sg.labels[0] + ' 충족' });
+    }
+    var c7 = pr.pillar.c7;
+    if (c7 && c7.lead) {
+      cand.push({ w: PRIORITY_W.c7 * 100 * 1.2, t: 'C7 주도주 — ' + (c7.bench || '지수') + ' 대비 60일 ' +
+        (c7.rs === null ? '—' : signed(c7.rs, 1) + '%p') });
+    } else if (c7 && c7.state === 'weak') {
+      cand.push({ w: PRIORITY_W.c7 * 60, t: 'C7 약세 — 지수 200일선 아래·상대강도 열위' });
     }
     cand.sort(function (a, b) { return b.w - a.w; });
     var out = cand.slice(0, 2).map(function (x) { return x.t; });
@@ -6098,19 +6205,38 @@
       '<button class="mini-btn rl-go" data-goto-rising="1">보기 →</button></div>';
   }
 
-  /* 검증 전략의 시장 추세 필터 — 코스피·S&P 500의 MA200 상회 여부(듀얼 모멘텀의 핵심 조건) */
+  /* 🔥 C7 시장주도 스트립 — 코스피·S&P 500이 200일선 위인지, C7 주도주가 몇 종목인지,
+     상대강도만 강한 종목이 몇 개인지 한 줄로 보여 주고, 누르면 바로 걸러 준다. */
   function stratTrendHtml() {
     var info = (STATE.data && STATE.data.strategy_summary) || null;
     var trend = (info && info.market_trend) || {};
     var kr = trend.KR || {}, us = trend.US || {};
     if (!kr.label && !us.label) return '';
+    var c7 = (info && info.c7) || {};
+    var leaders = (c7.leaders === undefined || c7.leaders === null) ? null : c7.leaders;
+    var strong = (c7.rs_strong === undefined || c7.rs_strong === null) ? null : c7.rs_strong;
+    var total = c7.total || ((STATE.data && STATE.data.stocks) || []).length;
     var one = function (x) {
       if (!x || !x.label) return '';
+      var gap = (x.ma200_gap_pct !== undefined) ? x.ma200_gap_pct : x.position_pct;
       return '<span class="st-item ' + (x.above ? 'up' : 'down') + '">' + x.label + ' MA200 ' +
-        (x.above ? '위' : '아래') + ' <b>' + pct(x.position_pct, 1) + '</b></span>';
+        (x.above ? '위' : '아래') + ' <b>' + pct(gap, 1) + '</b></span>';
     };
-    return '<div class="strat-trend"><b>시장 추세 필터</b>' + one(kr) + one(us) +
-      (STATE.preset === 'dual' ? '<small>지수가 MA200 위일 때만 매수, 아래면 현금 비중 ↑</small>' : '') +
+    var note = (leaders === null) ? '' : (leaders > 0
+      ? '<small>지수 200일선 위 + 60일 상대강도 우위 — 오늘 ' + fmt(leaders, 0) + '종목</small>'
+      : '<small>지수가 200일선 아래 — 비중 축소 구간</small>');
+    var fullNote = leaders === null ? '' : (leaders > 0
+      ? 'C7 = 지수 200일선 위 + 종목 60일 상대강도 > 0 — 오늘 주도주 ' + fmt(leaders, 0) + '종목'
+      : '지수가 200일선 아래라 C7 주도주는 0종목 — 백테스트 규칙상 신규 매수 비중을 줄이는 구간입니다. ' +
+        '상대강도만 강한 종목은 ⚡ 버튼으로 볼 수 있습니다.');
+    return '<div class="strat-trend c7-strip" title="' + escHtml(fullNote) + '">' +
+      '<span class="c7-mark" title="C7 = 시장 국면(지수 200일선) + 60일 상대강도">🔥 C7</span>' +
+      (leaders === null ? '' : '<span class="c7-lead' + (leaders > 0 ? ' on' : '') + '" title="주도주 = 지수 200일선 위 + 종목 60일 상대강도 > 0">주도주 <b>' +
+        fmt(leaders, 0) + '</b><em>/' + fmt(total, 0) + '</em></span>') +
+      one(kr) + one(us) +
+      (strong === null ? '' : '<button type="button" class="mini-btn c7-rs" data-c7rs="1" title="C7 ② — 종목 60거래일 수익률이 그 시장 지수보다 높은 종목만 보기">' +
+        '⚡ 상대강도>지수 <b>' + fmt(strong, 0) + '</b></button>') +
+      note +
       '</div>';
   }
 
@@ -6263,6 +6389,7 @@
       ? stocks.reduce(function (t, s) { return t + (s.change_pct || 0); }, 0) / stocks.length : null;
     var netBuyN = stocks.filter(function (s) { var n = supplyNet(s); return n !== null && n > 0; }).length;
     var above200 = stocks.filter(function (s) { var p = ma200Pos(s); return p !== null && p > 0; }).length;
+    var leadN = stocks.filter(function (s) { var c = c7Of(s); return !!(c && c.lead); }).length;
 
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
@@ -6274,6 +6401,7 @@
       (avgChg === null ? '' : '<span class="ss-stat">평균 등락 <b class="' + cls(avgChg) + '">' + pct(avgChg, 2) + '</b></span>') +
       (netBuyN ? '<span class="ss-stat">외인·기관 순매수 <b>' + netBuyN + '</b></span>' : '') +
       (above200 ? '<span class="ss-stat">200일선 위 <b>' + above200 + '</b></span>' : '') +
+      (leadN ? '<span class="ss-stat c7">C7 주도 <b>' + leadN + '</b></span>' : '') +
       '</span></div>' +
       '</div>';
 
@@ -6305,7 +6433,7 @@
         '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
-        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') +
+        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm scr-sig') + '</td>' +
         '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
@@ -6381,7 +6509,8 @@
       foldNote('기준',
         '기간 점수 = ' + PERIOD_DEFS.map(function (d) { return d.emoji + ' ' + d.label + ' ' + d.desc; }).join(' / ') +
         ' (각 0~100점, 값이 없는 지표는 빼고 환산 · ' + minFit + '점 이상이면 그 기간에 적합). ' +
-        '순위 = 차트·타이밍 30% + 목표가 여력 20% + 수급·거래량 15% + 실적·밸류 15% + 검증 전략 20%. ' +
+        '순위 = 차트·타이밍 27% + 목표가 여력 18% + 수급·거래량 13% + 실적·밸류 13% + 검증 전략 18% + C7 시장·상대강도 11%. ' +
+        'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주), 지수가 200일선 아래면 매수 강도를 낮깁니다. ' +
         'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.');
 
     var box = $('#screenBody');
@@ -6408,6 +6537,18 @@
       b.addEventListener('click', function () {
         STATE.c10mode = b.getAttribute('data-wmode') === 'std' ? 'std' : 'opt';
         renderScreener();
+      });
+    });
+    /* 🔥 C7 스트립의 '⚡ 상대강도>지수' — 조건 칩을 직접 누른 것과 같은 효과 */
+    $$('[data-c7rs]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var on = STATE.filters.indexOf('rs') >= 0;
+        STATE.filters = on ? STATE.filters.filter(function (x) { return x !== 'rs'; })
+          : STATE.filters.concat(['rs']);
+        STATE.scrFilterOpen = true;
+        STATE.screenShow = 50;
+        renderScreener();
+        showToast(on ? '상대강도 필터를 꺼습니다' : '60일 상대강도가 지수보다 강한 종목만 보고 있습니다');
       });
     });
     $$('[data-asset]', box).forEach(function (b) {
@@ -7281,10 +7422,20 @@
     var guide = (TR_PF_GUIDE[lvNow] || []).map(function (t, i) {
       return '<li><b>' + (i + 1) + '</b><span>' + t + '</span></li>';
     }).join('');
+    /* C7 시장 국면 — 같은 ‘장 날씨’라도 지수가 200일선 위/아래인지에 따라 매수 강도가 달라진다. */
+    var mt = ((c.d.strategy_summary || {}).market_trend) || {};
+    var krAbove = !!(mt.KR && mt.KR.above);
+    var usAbove = !!(mt.US && mt.US.above);
+    var c7row = { k: 'C7 지수 200일선',
+      v: (krAbove ? '코스피 위' : '코스피 아래') + ' · ' + (usAbove ? 'S&P500 위' : 'S&P500 아래') +
+        ' — ' + ((krAbove && usAbove) ? '주도주 매수 가능 구간'
+          : '지수가 200일선 아래면 신규 매수를 절반으로·60일 상대강도 약한 종목은 제외'),
+      on: krAbove && usAbove };
     var rules = decRules([
       { k: '안정 67~100', v: '신규 매수 가능 — 분할로 비중을 늘리고 눌림목을 기다립니다.', on: lvNow === 0 },
       { k: '주의 34~66', v: '절반만 — 수급이 돌아선 것을 확인한 뒤 나머지를 넣습니다.', on: lvNow === 1 },
-      { k: '경고 0~33', v: '신규 매수 중단 — 현금을 확보하고 손절선을 반드시 지킵니다.', on: lvNow === 2 }
+      { k: '경고 0~33', v: '신규 매수 중단 — 현금을 확보하고 손절선을 반드시 지킵니다.', on: lvNow === 2 },
+      c7row
     ]) + (guide ? '<ul class="dec-guide">' + guide + '</ul>' : '') +
       '<p class="dec-note">점수는 100점이 가장 좋은(안정·분할 매집) 상황, 0점이 가장 나쁜(경고·매도) 상황입니다. ' +
       '종합 = ① 해외 선행 20% + ② 수급 변곡 28% + ③ 시장 체력 18% + ④ 차트 레이더 20% + ⑤ 뉴스 14%.</p>';
@@ -7295,7 +7446,7 @@
 
     var lvWord = (TR_LV[lvNow] || TR_LV[0]).word;
     var lvRule = lvNow === 0 ? '분할로 비중 확대' : (lvNow === 1 ? '절반만, 확인 뒤 추가' : '신규 매수 중단·현금 확보');
-    var body = '<div class="dec-kpis">' + k + '</div>' + read +
+    var body = '<div class="dec-kpis">' + k + '</div>' + decC7Line(false) + read +
       decFold('판단 기준 — 지금은 ‘' + lvWord + '’ 구간: ' + lvRule, rules);
     return decStep(1, '장 날씨 &amp; 위험도', '추세전환감지 — 해외 선물·VIX·환율·하락 전환 종목 수',
       { text: (c.g.label || '—') + ' ' + (c.s1 === null ? '' : fmt(c.s1, 0) + '점'),
@@ -7410,17 +7561,25 @@
       body, { view: 'supply', label: '📊 수급·프로그램에서 원자료 보기' });
   }
 
-  /* 4단계 후보 — 우선순위 상위 3 + VCP 돌파·임박 3 (데이터가 바뀌면 다시 계산) */
+  /* 4단계 후보 — 우선순위(차트·목표가·수급·실적·전략·C7) 상위 3 + VCP 돌파·임박 3 + C7 주도주 3 */
   function decPicks() {
     var d = STATE.data || {};
     var stocks = d.stocks || [];
     if (STATE.decPickCache && STATE.decPickCache.src === stocks) return STATE.decPickCache.out;
+    // 🔥 C7 축이 포함된 우선순위(priorityOf)로 정렬한다 — 매도 신호는 후보에서 뺀다.
     var top = stocks.filter(function (s) {
       if (!s || !s.code || s.market !== 'KR') return false;
       if (isEtfAsset(s)) return false;
-      return ((s.priority || {}).kind || '') !== 'sell';
+      return screenKind(s) !== 'sell';
+    }).map(function (s) { return { s: s, v: priorityOf(s).value || 0 }; })
+      .sort(function (a, b) { return b.v - a.v; })
+      .slice(0, 3).map(function (x) { return x.s; });
+    var lead = stocks.filter(function (s) {
+      if (!s || !s.code || isEtfAsset(s)) return false;
+      var c = c7Of(s);
+      return !!(c && c.lead);
     }).sort(function (a, b) {
-      return ((b.priority || {}).value || 0) - ((a.priority || {}).value || 0);
+      return ((c7Of(b) || {}).rs_60d || 0) - ((c7Of(a) || {}).rs_60d || 0);
     }).slice(0, 3);
     var vlist = [];
     try { vlist = vcpList() || []; } catch (e) { vlist = []; }
@@ -7430,7 +7589,7 @@
         if (r) return r;
         return a.status === 'bo' ? (a.dist - b.dist) : (b.dist - a.dist);
       }).slice(0, 3);
-    var out = { top: top, vcp: vcp };
+    var out = { top: top, vcp: vcp, lead: lead };
     STATE.decPickCache = { src: stocks, out: out };
     return out;
   }
@@ -7456,7 +7615,45 @@
     if (per !== null && per > 0) bits.push('PER ' + fmt(per, 1) + '배');
     var roe = decNum((s || {}).roe);
     if (roe !== null) bits.push('ROE ' + fmt(roe, 1) + '%');
+    var c7 = c7Of(s);
+    if (c7 && c7.rs_60d !== null && c7.rs_60d !== undefined) {
+      bits.push('상대강도 ' + signed(c7.rs_60d, 1) + '%p(' + (c7.bench_name || '지수') + ')');
+    }
     return bits.join(' · ');
+  }
+
+  /* 🧭 투자판단 1·4단계에 꿏는 C7 줄 — 지수 200일선 상태와 상대강도 우위 종목 수를 한 줄로. */
+  function decC7Line(compact) {
+    var d = STATE.data || {};
+    var ss = d.strategy_summary || {};
+    var c7 = ss.c7 || {};
+    var idx = d.indices || [];
+    var find = function (k) {
+      for (var i = 0; i < idx.length; i++) if (idx[i].key === k) return idx[i];
+      return null;
+    };
+    var one = function (k, label) {
+      var ix = find(k);
+      if (!ix) return '';
+      var gap = (ix.ma200_gap_pct !== undefined) ? ix.ma200_gap_pct
+        : (((ix.ma || {}).ma200 && ix.close) ? (ix.close / ix.ma.ma200 - 1) * 100 : null);
+      if (gap === null || gap === undefined) return '';
+      var above = (ix.above_ma200 !== undefined) ? !!ix.above_ma200 : gap > 0;
+      return '<span class="dc7-ix ' + (above ? 'up' : 'down') + '">' + label + ' ' +
+        '<b>' + (above ? '200일선 위' : '200일선 아래') + ' ' + pct(gap, 1) + '</b></span>';
+    };
+    var leaders = (c7.leaders === undefined) ? null : c7.leaders;
+    var strong = (c7.rs_strong === undefined) ? null : c7.rs_strong;
+    if (!one('KOSPI', '코스피') && leaders === null) return '';
+    return '<div class="dc7">' +
+      '<span class="dc7-mark">🔥 C7</span>' +
+      one('KOSPI', '코스피') + one('KOSDAQ', '코스닥') + one('SP500', 'S&P500') +
+      (leaders === null ? '' : '<span class="dc7-lead' + (leaders > 0 ? ' on' : '') + '">주도주 <b>' +
+        fmt(leaders, 0) + '</b>종목</span>') +
+      (strong === null ? '' : '<span class="dc7-strong">상대강도>지수 <b>' + fmt(strong, 0) + '</b></span>') +
+      (compact ? '' : '<span class="dc7-note">' + (leaders ? '지수 200일선 위 + 60일 상대강도 우위만 주도주'
+        : '지수가 200일선 아래 — C7 규칙상 신규 매수는 비중을 줄입니다') + '</span>') +
+      '</div>';
   }
 
   function decPickRow(o) {
@@ -7478,8 +7675,17 @@
 
   function decStep4(c) {
     var picks = decPicks();
-    var top = picks.top || [], vcp = picks.vcp || [];
+    var top = picks.top || [], vcp = picks.vcp || [], lead = picks.lead || [];
     var rows = '';
+    if (lead.length) {
+      rows += '<div class="dec-pick-group"><h4>🔥 C7 주도주 — 지수 200일선 위 + 60일 상대강도 우위</h4>' + lead.map(function (s) {
+        var cx = c7Of(s) || {};
+        return decPickRow({ s: s, code: s.code, name: s.name, price: s.close, chg: s.change_pct,
+          currency: s.market === 'US' ? 'USD' : 'KRW',
+          tag: '🔥주도 · ' + (cx.bench_name || '지수') + ' 대비 ' + signed(cx.rs_60d, 1) + '%p',
+          sub: decMaLine(s) });
+      }).join('') + '</div>';
+    }
     if (top.length) {
       rows += '<div class="dec-pick-group"><h4>오늘의 추천 종목 — 투자 우선순위 상위</h4>' + top.map(function (s) {
         var pr = s.priority || {};
@@ -7505,15 +7711,16 @@
         '종목 발굴 탭에서 조건을 직접 넓혀 보세요.</p>';
     }
     var guide = '<ul class="dec-guide">' +
+      '<li><b>0</b><span>C7 시장 국면 — 지수가 200일선 아래면 신규 매수는 절반으로 줄이고, 60일 상대강도(종목 − 지수)가 마이너스인 종목은 이번 후보에서 빼는 게 맞습니다.</span></li>' +
       '<li><b>1</b><span>이동평균선 — 20·60·200일선 위에 있는지, 이격이 +10%를 넘으면 추격이 아니라 눌림을 기다립니다.</span></li>' +
       '<li><b>2</b><span>거래량 — 돌파일 거래량이 20일 평균의 1.3배 이상인지. 거래량 없는 돌파는 되돌림이 잦습니다.</span></li>' +
       '<li><b>3</b><span>펀더멘털 — PER·PBR·ROE와 목표주가 여력을 함께 보고, 리포트의 손절선을 그대로 옮겨 적습니다.</span></li>' +
       '</ul>';
-    var body = rows + decFold('체크 포인트 — 이동평균·거래량·펀더멘털', guide +
+    var body = rows + decC7Line(true) + decFold('체크 포인트 — 이동평균·거래량·펀더멘털·C7', guide +
       '<p class="dec-note">종목을 누르면 📋 종합 투자 리포트가 열립니다(5초 요약·가격 레인지·2×2 진단). ' +
       '추천은 기술적 점수 순서일 뿐 매수 지시가 아닙니다.</p>');
-    return decStep(4, '종목 자리 검증', '종목발굴·종합 리포트 — 우선순위 상위·VCP 돌파',
-      { text: '후보 ' + (top.length + vcp.length) + '종목', tone: 'b-key' },
+    return decStep(4, '종목 자리 검증', '종목발굴·종합 리포트 — C7 주도주·우선순위 상위·VCP 돌파',
+      { text: '후보 ' + (top.length + vcp.length + lead.length) + '종목', tone: 'b-key' },
       body, { view: 'report', label: '📋 종합 투자 리포트 열기' });
   }
 
@@ -15063,7 +15270,12 @@
     if (vcp) rows += row('VCP', '<span class="rp-tag ' + vcp.k + '">' + vcp.t + '</span>');
     if (acc) rows += row('매집 세력', '<span class="rp-tag ' + acc.k + '">' + acc.t + '</span><em>' + (acc.note || '') + '</em>');
     if (rs) rows += row('상대강도', '<span class="rp-tag ' + rs.kind + '">' + rs.label + '</span><em>60일 ' +
-      (rs.ex60 === null || rs.ex60 === undefined ? '—' : signed(rs.ex60, 1) + '%p') + '</em>');
+      (rs.ex60 === null || rs.ex60 === undefined ? '—' : signed(rs.ex60, 1) + '%p') +
+      (ctx.bench && ctx.bench.name ? ' vs ' + escHtml(ctx.bench.name) : '') + '</em>');
+    var c7r = c7Of(ctx.o);
+    if (c7r && c7r.available) rows += row('C7', '<span class="rp-tag ' + (c7r.tone || 'neutral') + '">' +
+      escHtml(c7r.label) + '</span><em>' + escHtml(c7r.bench_name || '지수') + ' 60일 대비 <b class="' +
+      cls(c7r.rs_60d) + '">' + signed(c7r.rs_60d, 1) + '%p</b></em>');
     if (mtf) rows += row('일봉·주봉', '<span class="rp-tag ' + (mtf.k === 'buy' ? 'buy' : (mtf.k === 'sell' ? 'sell' : 'neutral')) + '">' +
       mtf.t.replace(/^[^\w가-힣]+/, '') + '</span>');
     return '<div class="rp-diag rp-d1">' +
@@ -15203,6 +15415,28 @@
       (unit === 'USD' ? 'USD' : '연결') + '</span></div>' + bars + '</div>';
   }
 
+  /* 📋 리포트 ④ — 지수 200일선 국면과 C7 주도주 판정을 한 줄씩. */
+  function rpC7Rows(ctx) {
+    var o = ctx.o || {};
+    var c7 = c7Of(o);
+    var bench = ctx.bench || null;
+    var out = '';
+    if (bench) {
+      var gap = (bench.ma200_gap_pct !== undefined) ? bench.ma200_gap_pct
+        : (((bench.ma || {}).ma200 && bench.close) ? (bench.close / bench.ma.ma200 - 1) * 100 : null);
+      var above = (bench.above_ma200 !== undefined) ? !!bench.above_ma200 : (gap !== null && gap > 0);
+      out += '<div class="rp-mk-row"><span>' + escHtml((bench.name || '기준 지수') + ' 200일선') + '</span>' +
+        '<b class="rp-tag ' + (above ? 'buy' : 'sell') + '">' + (above ? '위 ' : '아래 ') +
+        (gap === null || gap === undefined ? '—' : pct(gap, 1)) + '</b></div>';
+    }
+    if (c7 && c7.available) {
+      out += '<div class="rp-mk-row"><span>C7 시장·상대강도</span>' +
+        '<b class="rp-tag ' + (c7.tone || 'neutral') + '">' + escHtml(c7.label) + ' ' +
+        signed(c7.rs_60d, 1) + '%p</b></div>';
+    }
+    return out;
+  }
+
   function rpMarketCard(ctx) {
     var tr = ctx.tr, mk = ctx.mk, rep = ctx.rep || {}, o = ctx.o;
     var g = tr && tr.grade ? tr.grade : null;
@@ -15227,6 +15461,7 @@
     }).join('') : '<li class="rp-none">최근 종목 뉴스가 없습니다.</li>';
     return '<div class="rp-diag rp-d4">' +
       '<div class="rp-diag-h"><b>④ 시장 환경 · 공시·뉴스</b></div>' +
+      rpC7Rows(ctx) +
       '<div class="rp-mk-row"><span>추세전환감지</span><b class="rp-tag ' + gKind + '">' + escHtml(gLabel) +
       (gScore === null ? '' : ' ' + fmt(gScore, 0) + '점') + '</b></div>' +
       '<div class="rp-mk-row"><span>매크로 국면</span><b class="rp-tag ' + (mk ? mk.tone : 'neutral') + '">' +

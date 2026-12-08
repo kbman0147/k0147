@@ -3772,24 +3772,42 @@ def _mean(vals: Sequence[Optional[float]]) -> Optional[float]:
 
 
 def strategy_summary(stocks: List[Dict[str, Any]], indices: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """4대 전략의 시장 추세 필터와 종목 수 요약(화면 상단·프리셋 배지용)."""
+    """4대 전략 + C7 시장·상대강도 필터의 시장 추세와 종목 수 요약(화면 상단·프리셋 배지용)."""
     trend: Dict[str, Any] = {}
     for key, label, mk in (("KOSPI", "코스피", "KR"), ("SP500", "S&P 500", "US")):
         ix = next((i for i in indices if i.get("key") == key), None) or {}
         close = ix.get("close")
         ma200 = (ix.get("ma") or {}).get("ma200")
+        above = ix.get("above_ma200")
+        gap = ix.get("ma200_gap_pct")
+        if gap is None and close and ma200:
+            gap = pct(close, ma200)
+        if above is None:
+            above = bool(close and ma200 and close > ma200)
         trend[mk] = {"key": key, "label": label, "close": close, "ma200": ma200,
-                     "above": bool(close and ma200 and close > ma200),
-                     "position_pct": pct(close, ma200) if (close and ma200) else None}
+                     "above": bool(above), "above_ma200": bool(above),
+                     "position_pct": gap if gap is not None else (pct(close, ma200) if (close and ma200) else None),
+                     "ma200_gap_pct": gap if gap is not None else (pct(close, ma200) if (close and ma200) else None),
+                     "ret_60d_pct": ix.get("ret_60d_pct")}
     counts = {"dual_momentum": 0, "value_quality": 0, "vcp": 0, "supply_trend": 0}
+    c7 = {"leaders": 0, "rs_strong": 0, "available": 0}
     for s in stocks:
         st = s.get("strategies") or {}
         for k in counts:
             if (st.get(k) or {}).get("pass"):
                 counts[k] += 1
+        cx = s.get("c7") or st.get("c7") or {}
+        if cx.get("available") or cx.get("rs_60d") is not None:
+            c7["available"] += 1
+            if cx.get("rs_strong"):
+                c7["rs_strong"] += 1
+            if cx.get("lead") or (cx.get("state") == "lead"):
+                c7["leaders"] += 1
+    c7.update({"total": len(stocks), "rs_days": C7_RS_DAYS, "ma_days": C7_MA_DAYS, "rule": C7_RULE})
     return {
         "market_trend": trend,
         "counts": counts,
+        "c7": c7,
         "rules": {
             "dual_momentum": (f"최근 1년 수익률에서 직전 1개월을 뺀 12-1 모멘텀(D-21 ÷ D-250 - 1) > 0, "
                               "지수 MA200 상회 여부를 함께 표시"),
@@ -3800,6 +3818,7 @@ def strategy_summary(stocks: List[Dict[str, Any]], indices: List[Dict[str, Any]]
                     "변동성 미확대 눌림목"),
             "supply_trend": ("MA20 > MA60 정배열 + 외국인·기관 순매수(둘 다 +면 '쌍끌이', 한쪽만이면 그 방향 표시). "
                              "수급이 없는 미국·ETF는 정배열 + 거래량 1.5배 이상으로 대신 판정"),
+            "c7": C7_RULE,
         },
         "note": ("모든 전략은 확정 일봉·공개 수급 데이터로만 계산한 참고 지표입니다. "
                  "백분위 순위는 같은 시장(한국/미국) 안에서 매깁니다."),
@@ -3924,6 +3943,151 @@ def apply_strategy_scores(stocks: List[Dict[str, Any]]) -> None:
                 "roe": roe, "per": s.get("per"), "pbr": s.get("pbr"),
                 "profitable": profitable, "pass": passed,
             }
+
+
+# --------------------------------------------------------------------------------------
+# C7 시장·상대강도 필터  (김직선 3지표 백테스트 2026-12-08 결과에서 채택한 부분)
+#
+#   C7 = ① 지수(코스피·코스닥·S&P500)가 200일선 위인가 + ② 종목 60거래일 수익률이
+#        그 시장 지수 60거래일 수익률보다 높은가(상대강도 우위)
+#
+#   백테스트(한국 357종목·10년)에서 이 두 조건을 함께 걸면 20일 초과수익이 +1.0%p → +2.3%p,
+#   10종목 슬롯 포트폴리오 CAGR 20.1%→25.0%, MDD −58.6%→−37.6%, 샤프 0.90→1.28 로 개선됐다.
+#   진입 기법(김직선 이중 돌파)의 고유 성과는 기존 13대 지표와 비슷했으므로,
+#   플랫폼에는 **진입 신호가 아니라 시장/상대강도 필터**만 얹는다.
+# --------------------------------------------------------------------------------------
+C7_RS_DAYS = 60        # 상대강도 비교 기간(거래일)
+C7_MA_DAYS = 200       # 시장 국면 판단 이동평균
+C7_BENCH_KR = "KOSPI"  # 코스닥은 자기 지수, 미국은 S&P 500
+C7_BENCH_US = "SP500"
+
+# 상태별 (라벨, 점수 0~100) — 점수는 화면의 우선순위 축(0.12 가중)에 그대로 쓰인다.
+C7_STATES: Dict[str, Dict[str, Any]] = {
+    "lead": {"label": "🔥 시장 주도주", "short": "🔥주도", "score": 100,
+             "tone": "buy", "note": "지수 200일선 위 + 60일 상대강도 우위 — C7 주도주"},
+    "strong_index_weak": {"label": "⚡ 역풍 속 강세", "short": "⚡역풍강세", "score": 45,
+                          "tone": "neutral", "note": "지수는 200일선 아래지만 종목은 지수보다 강함"},
+    "index_only": {"label": "🌊 시장 순풍·상대 약세", "short": "🌊상대약세", "score": 40,
+                   "tone": "neutral", "note": "지수는 200일선 위지만 종목이 지수를 못 따라감"},
+    "weak": {"label": "🛡 약세 국면", "short": "🛡약세", "score": 10,
+             "tone": "sell", "note": "지수 200일선 아래 + 60일 상대강도 열위"},
+    "unknown": {"label": "— 자료 없음", "short": "—", "score": 50,
+                "tone": "neutral", "note": "일봉이 60거래일보다 짧아 상대강도를 계산할 수 없음"},
+}
+C7_RULE = ("C7 필터 = ① 지수(코스피·코스닥·S&P 500) 200일선 위 + ② 종목 60거래일 수익률이 "
+           "그 시장 지수보다 높음(상대강도 > 0). 둘 다면 주도주, 지수가 200일선 아래면 신규 매수 비중을 줄입니다. "
+           "근거: 김직선 3지표 일봉 백테스트(2016~2026, 한국 357종목) — 지수 200일선 + 60일 상대강도를 "
+           "함께 걸면 20일 초과수익 +1.0%p→+2.3%p, 포트폴리오 CAGR 20.1%→25.0%·MDD −58.6%→−37.6%.")
+
+
+def c7_bench_key(s: Dict[str, Any]) -> str:
+    """종목이 비교해야 할 지수 — 미국은 S&P 500, 국내는 상장 시장(코스피/코스닥)."""
+    if (s.get("market") or "KR") == "US":
+        return C7_BENCH_US
+    return "KOSDAQ" if str(s.get("krx") or "").upper() == "KOSDAQ" else C7_BENCH_KR
+
+
+def _c7_aligned_ret(stock_candles: Dict[str, Any], bench_candles: Dict[str, Any],
+                    days: int) -> Tuple[Optional[float], Optional[float]]:
+    """같은 날짜로 맞춘 뒤 종목·지수의 days거래일 수익률(%%)을 함께 돌려준다.
+
+    두 계열의 마지막 봉 날짜가 어긋나도(휴장·시차) 실제 겹치는 봉만으로 비교해 왜곡을 막는다.
+    """
+    st = stock_candles.get("time") or []
+    sc = stock_candles.get("close") or []
+    bt = bench_candles.get("time") or []
+    bc = bench_candles.get("close") or []
+    if not st or not sc or not bt or not bc:
+        return None, None
+    bmap = {t: c for t, c in zip(bt, bc) if c is not None}
+    pairs = [(t, c) for t, c in zip(st, sc) if c is not None and t in bmap]
+    if len(pairs) <= days:
+        return None, None
+    s_cl = [p[1] for p in pairs]
+    b_cl = [bmap[p[0]] for p in pairs]
+    return pct(s_cl[-1], s_cl[-1 - days]), pct(b_cl[-1], b_cl[-1 - days])
+
+
+def apply_c7_filter(stocks: List[Dict[str, Any]], indices: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """지수 200일선 위치와 종목 60일 상대강도(C7)를 채운다.
+
+    indices 각 항목에 above_ma200 · ma200_gap_pct · ret_60d_pct 를 명시하고,
+    stocks 각 항목에 rs_60d · rs_strong · c7 블록을 넣는다(화면 배지·필터·우선순위가 읽는다).
+    """
+    idx = {i.get("key"): i for i in (indices or []) if i.get("key")}
+    blocks: Dict[str, Dict[str, Any]] = {}
+    for key, ix in idx.items():
+        ma200 = (ix.get("ma") or {}).get("ma200")
+        close = ix.get("close")
+        cl = [float(x) for x in ((ix.get("candles") or {}).get("close") or []) if x is not None]
+        ret60 = pct(cl[-1], cl[-1 - C7_RS_DAYS]) if len(cl) > C7_RS_DAYS else None
+        above = bool(close and ma200 and close > ma200)
+        gap = pct(close, ma200) if (close and ma200) else None
+        blocks[key] = {"above_ma200": above, "ma200_gap_pct": gap, "ma200": ma200,
+                       "ret_60d_pct": ret60}
+        # 지수 항목에도 같은 값을 명시한다(화면·다른 스크립트가 ma 안쪽을 뒤지지 않게).
+        ix["above_ma200"] = above
+        ix["ma200_gap_pct"] = gap
+        ix["ret_60d_pct"] = ret60
+        ix["c7"] = {"ma_days": C7_MA_DAYS, "rs_days": C7_RS_DAYS,
+                    "above_ma200": above, "ma200_gap_pct": gap, "ret_60d_pct": ret60}
+
+    leaders = strong = 0
+    for s in stocks or []:
+        key = c7_bench_key(s)
+        bench = idx.get(key) or {}
+        b = blocks.get(key) or {}
+        bench_name = bench.get("name") or key
+        sret, bret = _c7_aligned_ret(s.get("candles") or {}, bench.get("candles") or {}, C7_RS_DAYS)
+        if bret is None:
+            bret = b.get("ret_60d_pct")
+        rs = round(sret - bret, 2) if (sret is not None and bret is not None) else None
+        above = b.get("above_ma200")
+        rs_strong = bool(rs is not None and rs > 0)
+        if rs is None or above is None:
+            state = "unknown"
+        elif above and rs_strong:
+            state = "lead"
+        elif (not above) and rs_strong:
+            state = "strong_index_weak"
+        elif above and not rs_strong:
+            state = "index_only"
+        else:
+            state = "weak"
+        meta = C7_STATES[state]
+        lead = state == "lead"
+        note = meta["note"]
+        if rs is not None and bret is not None:
+            note = f"{bench_name} 60일 {bret:+.2f}% · 종목 {sret:+.2f}% → 상대강도 {rs:+.2f}%p" + \
+                   (" · 지수 200일선 위" if above else " · 지수 200일선 아래")
+        s["rs_60d"] = rs
+        s["rs_strong"] = rs_strong
+        s["c7"] = {
+            "available": rs is not None,
+            "bench": key, "bench_name": bench_name,
+            "rs_days": C7_RS_DAYS, "ma_days": C7_MA_DAYS,
+            "ret_60d_pct": rnd(sret, 2), "bench_ret_60d_pct": rnd(bret, 2),
+            "rs_60d": rs, "rs_strong": rs_strong,
+            "index_above_ma200": above,
+            "index_ma200": b.get("ma200"),
+            "index_ma200_gap_pct": b.get("ma200_gap_pct"),
+            "state": state, "label": meta["label"], "short": meta["short"],
+            "score": meta["score"], "tone": meta["tone"],
+            "lead": lead, "note": note,
+        }
+        s.setdefault("strategies", {})["c7"] = {
+            "pass": lead, "state": state, "score": meta["score"],
+            "rs_60d": rs, "rs_strong": rs_strong,
+            "index_above_ma200": above, "bench": key,
+        }
+        if lead:
+            leaders += 1
+        if rs_strong:
+            strong += 1
+    return {"leaders": leaders, "rs_strong": strong, "total": len(stocks or []),
+            "rs_days": C7_RS_DAYS, "ma_days": C7_MA_DAYS,
+            "market_above": {k: v.get("above_ma200") for k, v in blocks.items()},
+            "market_ma200_gap_pct": {k: v.get("ma200_gap_pct") for k, v in blocks.items()}}
 
 
 # --------------------------------------------------------------------------------------
@@ -6738,6 +6902,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="🎯 오늘의 단타 블록(daytrading)만 다시 만들어 덮어쓴다(다른 데이터는 그대로)")
     ap.add_argument("--only-discovery", action="store_true",
                     help="🔍 종목 발굴 기간 3단(단타·중기·장기) 점수만 다시 계산해 덮어쓴다(수집 없이 수 초)")
+    ap.add_argument("--only-c7", action="store_true",
+                    help="🔥 C7 시장·상대강도 필터(지수 200일선·종목 60일 상대강도)만 다시 계산해 덮어쓴다(수집 없이 1초)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
@@ -6825,6 +6991,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         for _p in (_blk2.get("periods") or [])) + f" → {args.out}")
         return 0
 
+    if args.only_c7:                            # C7 필터만 재계산(수집 없이 1초)
+        prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 C7만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        _st = prev_data.get("stocks") or []
+        _ix = prev_data.get("indices") or []
+        _c7 = apply_c7_filter(_st, _ix)
+        prev_data["strategy_summary"] = strategy_summary(_st, _ix)
+        _c3 = prev_data.setdefault("meta", {}).setdefault("counts", {})
+        _c3["c7_leaders"] = _c7["leaders"]
+        _c3["c7_rs_strong"] = _c7["rs_strong"]
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        print(f"[fetch] 🔥 C7 주도주 {_c7['leaders']}/{_c7['total']}종목 "
+              f"(60일 상대강도>0 {_c7['rs_strong']}) → {args.out}")
+        return 0
+
     if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)        prev_data = load_previous(args.out)
         sectors, themes = collect_kr_sectors()
         if not (sectors or themes):
@@ -6892,6 +7076,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     PRE["etf"] = {i["code"]: i for i in etf_list.get("items") or []}
     prefetch_all()
     stocks = collect_stocks()
+    # 🔥 C7 시장·상대강도 필터 — 지수 200일선 위/아래와 종목 60일 상대강도를 전 종목에 계산한다.
+    #   (4대 전략 백분위 계산 뒤에 해야 전 종목이 모여 있고, indices 가 있어야 지수 수익률을 맞춘다)
+    try:
+        c7 = apply_c7_filter(stocks, indices)
+        print(f"[fetch] 🔥 C7 주도주 {c7['leaders']}/{c7['total']}종목 (60일 상대강도>0 {c7['rs_strong']})")
+    except Exception as e:                     # noqa: BLE001 — 필터 계산 실패가 전체 수집을 막지 않게
+        warn(f"C7 필터 계산 오류 — {e}")
     volume_surge = volume_surge_summary(stocks)
     strategy = strategy_summary(stocks, indices)
     report_codes = {sp["code"] for sp in universe_specs
@@ -7092,6 +7283,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "strategy_value_quality": strategy["counts"]["value_quality"],
                 "strategy_vcp": strategy["counts"]["vcp"],
                 "strategy_supply_trend": strategy["counts"]["supply_trend"],
+                "c7_leaders": (strategy.get("c7") or {}).get("leaders", 0),
+                "c7_rs_strong": (strategy.get("c7") or {}).get("rs_strong", 0),
                 "macro_components": len((macro or {}).get("components") or []),
             },
             "warnings": WARNINGS,

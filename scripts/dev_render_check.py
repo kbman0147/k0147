@@ -374,6 +374,12 @@ try {
     comboOn: __rb.indexOf('지금 여기') >= 0,
     progCells: (__rb.match(/class="tr-prog-cell/g) || []).length,
     optCells: (__rb.match(/class="tr-opt-cell"/g) || []).length,
+    flowSvg: (__rb.match(/class="tr-flow-svg"/g) || []).length,
+    flowPanes: (__rb.match(/data-pane="/g) || []).length,
+    flowTabs: (__rb.match(/data-flow-tab="/g) || []).length,
+    flowLegend: (__rb.match(/class="fl-item on"/g) || []).length,
+    flowSeries: (__rb.match(/class="fs" data-k=/g) || []).length,
+    flowPaths: (__rb.match(/class="fpath"/g) || []).length,
     optRead: __rb.indexOf('tr-opt-read') >= 0,
     optSrc: __rb.indexOf('옵션은 프리미엄 금액(억원)') >= 0,
     progArb: __rb.indexOf('차익거래') >= 0 && __rb.indexOf('비차익거래') >= 0,
@@ -439,7 +445,11 @@ try {
         : (h.level === 1 ? (h.score >= 34 && h.score <= 66) : h.score >= 67);
     }),
     bandsOrder: (__rb.match(/class="band lv[012]"/g) || []).join(','),
-    axisTicks: ((__rb.split('<svg class="tr-hist"')[1] || '').match(/text-anchor="end">(?:0|33|67|100)<\/text>/g) || []).length,
+    // 점수 추이 SVG 안의 눈금만 센다(장중 타임라인 SVG에도 같은 눈금이 있어 전체에서 세면 8개가 된다).
+    axisTicks: (function () {
+      var seg = (__rb.split('<svg class="tr-hist"')[1] || '').split('</svg>')[0];
+      return (seg.match(/text-anchor="end">(?:0|33|67|100)<\/text>/g) || []).length;
+    })(),
     legend: (__rb.match(/class="tr-hist-legend">([\s\S]*?)<\/div>/) || ['', ''])[1].replace(/<[^>]+>/g, '|'),
     gaugeLeft: (__ab.split('class="mk" style="left:')[1] || '').split('%')[0],
     gaugeOk: (function () {
@@ -5900,6 +5910,10 @@ fetch = function(){ return {
         ("② 프로그램 차익·비차익 분리", (_rv.get("progCells") or 0) == 2 and bool(_rv.get("progArb"))),
         ("② 옵션 포지션(콜·풋 순매수) 2칸 + 해석·출처", (_rv.get("optCells") or 0) == 2
          and bool(_rv.get("optRead")) and bool(_rv.get("optSrc"))),
+        ("② 외국인 누적 순매수 추이 그래프 — SVG 2판·탭 2·범례 4·계열 4·선 4", 
+         (_rv.get("flowSvg") or 0) == 2 and (_rv.get("flowPanes") or 0) == 2
+         and (_rv.get("flowTabs") or 0) == 2 and (_rv.get("flowLegend") or 0) == 4
+         and (_rv.get("flowSeries") or 0) == 4 and (_rv.get("flowPaths") or 0) == 4),
         ("①~⑤ 카드별 '방향' 한 줄 5개", (_rv.get("dirLines") or 0) == 5),
         (f"⑤ 뉴스·이슈 카드 — 점수 칸 {_rv.get('newsScore')} · 헤드라인 {_rv.get('newsRows')}건"
          f"(태그 {_rv.get('newsTags')}) · 비중 막대 {_rv.get('newsBar')} · 건수 표기 {_rv.get('newsCounts')}",
@@ -5909,10 +5923,10 @@ fetch = function(){ return {
         (f"ⓘ 상세 근거 안 ⑤ 뉴스·이슈 감성 — 대표 헤드라인 {_rv.get('newsFoldHeads')}건 + 키워드 한계 1줄",
          bool(_rv.get("newsFold")) and 2 <= (_rv.get("newsFoldHeads") or 0) <= 3
          and bool(_rv.get("newsLimit"))),
-        (f"⑤ 뉴스·이슈가 종합 15%로 반영 — 신호 {_rv.get('signalKeys')} · 가중치 합 {_rv.get('weightSum')}%"
+        (f"⑤ 뉴스·이슈가 종합 14%로 반영 — 신호 {_rv.get('signalKeys')} · 가중치 합 {_rv.get('weightSum')}%"
          f" · 등급 '{_rv.get('newsLevel')}' {_rv.get('newsDataScore')}점",
          _rv.get("signalKeys") == 'leading,supply,breadth,radar,news'
-         and _rv.get("weightSum") == 100 and _rv.get("newsWeight") == 15
+         and _rv.get("weightSum") == 100 and _rv.get("newsWeight") == 14
          and _rv.get("newsLevel") in (0, 1, 2) and (_rv.get("newsDataScore") or 0) >= 0),
         ("VIX·ADR·슈퍼트렌드 쉬운 풀이 병기", bool(_rv.get("glossary"))),
         (f"레이더 종목 클릭 → 차트 탭('{_rv.get('rowTarget')}')", bool(_rv.get("chartOpened"))),
@@ -5929,7 +5943,7 @@ fetch = function(){ return {
          bool((_rv.get("actCases") or {}).get("ok"))),
         (f"✓ 점수 방향 0=나쁨·100=좋음 — 종합 '{_rv.get('grade')}' {_rv.get('score')}점 · 20일 등급과 일치",
          bool(_rv.get("scoreOk")) and bool(_rv.get("histScoresOk"))),
-        (f"✓ ⑤ 그래프 구간 띠 위→아래 초록·노랑·빨강({_rv.get('bandsOrder')}) · Y축 0/33/67/100",
+        (f"✓ ⑤ 그래프 구간 띠 위→아래 초록·노랑·빨강({_rv.get('bandsOrder')}) · Y축 눈금 {_rv.get('axisTicks')}개(0/33/67/100)",
          _rv.get("bandsOrder") == 'class="band lv2",class="band lv1",class="band lv0"'
          and (_rv.get("axisTicks") or 0) == 4),
         (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 4단계 가이드 구간 · 방향성 게이지 반전({_rv.get('gaugeLeft')}%)",

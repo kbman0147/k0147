@@ -3497,6 +3497,37 @@ html[data-theme="light"] .tr-opt-read.down b { color: #c81e1e; }
 html[data-theme="light"] .tr-opt-read.vol b { color: #8a5a00; }
 .tr-opt-src { margin: 5px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--text-faint); }
 
+/* ②-2 외국인 현물·선물·옵션 누적 순매수 추이 그래프 */
+.tr-flow { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+.tr-flow .tr-subhead h4 { min-width: 0; }
+.tr-flow .tr-subhead h4 small { font-weight: 600; color: var(--text-faint); }
+.tr-flow-tabs { display: inline-flex; gap: 3px; padding: 2px; border-radius: 999px; background: var(--bg-soft); flex: 0 0 auto; }
+.tr-flow-tabs button { border: 0; background: transparent; color: var(--text-dim); font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.tr-flow-tabs button em { font-style: normal; font-size: 9.5px; opacity: .72; }
+.tr-flow-tabs button.on { background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--line) inset; }
+.tr-flow-legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.fl-item { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-soft); background: transparent; border-radius: 999px; padding: 2px 9px 2px 7px; font-size: 11px; font-weight: 700; color: var(--text-dim); cursor: pointer; }
+.fl-item i { width: 9px; height: 9px; border-radius: 3px; background: currentColor; }
+.fl-item.off { opacity: .38; }
+.fl-item.off i { background: transparent; box-shadow: 0 0 0 1.5px currentColor inset; }
+.tr-flow-wrap { position: relative; margin-top: 4px; }
+.tr-flow-svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.tr-flow-svg .fgl { stroke: var(--line-soft); stroke-width: 1; }
+.tr-flow-svg .fzero { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.tr-flow-svg .fax { fill: var(--text-faint); font-size: 10.5px; font-weight: 600; }
+.tr-flow-svg .fpath { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.tr-flow-svg .fs circle { fill: currentColor; }
+.tr-flow-svg .fx { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2 2; }
+.tr-flow-unit { font-size: 10.5px; color: var(--text-faint); margin-top: 2px; text-align: right; }
+.tr-flow-tip { position: absolute; top: -6px; min-width: 150px; padding: 7px 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .3); font-size: 11px; z-index: 3; pointer-events: none; }
+.tr-flow-tip .ft-date { font-weight: 800; color: var(--text); margin-bottom: 4px; font-size: 11.5px; }
+.tr-flow-tip .ft-row { display: flex; align-items: baseline; gap: 6px; line-height: 1.6; }
+.tr-flow-tip .ft-k { font-weight: 700; }
+.tr-flow-tip .ft-row b { font-variant-numeric: tabular-nums; }
+.tr-flow-tip .ft-row em { margin-left: auto; color: var(--text-faint); font-style: normal; font-size: 10.5px; }
+.tr-flow-foot { margin: 6px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--text-faint); }
+.tr-flow-opt { display: inline-block; margin-left: 4px; }
+
 /* 수급 탭 옵션 카드 */
 .opt-card .opt-read { margin: 9px 0 6px; padding: 9px 11px; border-radius: 10px; background: var(--bg-soft); font-size: 12px; line-height: 1.55; color: var(--text-dim); }
 .opt-card .opt-read b { color: var(--text); }
@@ -3510,6 +3541,12 @@ html[data-theme="light"] .opt-card .opt-read.vol b { color: #8a5a00; }
 @media (max-width: 600px) {
   .tr-opt .tr-subhead small { font-size: 10px; }
   .tr-opt-src { font-size: 10px; }
+  .tr-flow .tr-subhead { gap: 6px; }
+  .tr-flow-tabs button { font-size: 10.5px; padding: 3px 7px; }
+  .tr-flow-svg .fax { font-size: 11.5px; }
+  .tr-flow-tip { top: auto; bottom: 6px; min-width: 0; max-width: 78%; padding: 6px 8px; font-size: 10.5px; }
+  .tr-flow-tip .ft-row { gap: 5px; }
+  .tr-flow-tip .ft-row em { font-size: 10px; }
 }
 
 /* ③ 시장 체력 — 전체 폭에서 상승/보합/하락/ADR 을 고르게 */

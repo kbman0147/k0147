@@ -72,11 +72,11 @@ RADAR_SHOW = 12          # 그룹별 화면 노출 상한
 #   과거 20거래일은 그날의 뉴스 RSS 가 남아 있지 않으므로 ④까지 네 신호만으로 100% 환산한다
 #   (오늘 이후 새로 쌓이는 장중·일별 점수에만 ⑤ 뉴스·이슈 감성이 들어간다).
 HIST_DAYS = 20
-HIST_WEIGHTS = {"leading": 25, "supply": 30, "breadth": 20, "radar": 25}
+HIST_WEIGHTS = {"leading": 23, "supply": 33, "breadth": 21, "radar": 23}
 
-# 종합 점수 가중치(합 100) — ①~④ 비중은 예전 그대로 두고 ⑤ 뉴스·이슈 15% 를 덜어 낸 값이라
-#   뉴스가 중립(50점=등급 1)인 날에는 예전 점수와 같은 값이 나온다.
-OVERALL_WEIGHTS = {"leading": 21, "supply": 26, "breadth": 17, "radar": 21, "news": 15}
+# 종합 점수 가중치(합 100) — 2026-12-08 개선안(사용자 승인)
+#   ② 수급 변곡을 가장 무겁게(28%) 두고, ① 해외 선행·④ 차트 레이더 20%, ③ 시장 체력 18%, ⑤ 뉴스·이슈 14%.
+OVERALL_WEIGHTS = {"leading": 20, "supply": 28, "breadth": 18, "radar": 20, "news": 14}
 
 # ⑤ 뉴스·이슈 감성 — 헤드라인 키워드 사전(한국어+영어). 제목에 실제로 붙은 말만 세고 문맥은 읽지 않는다.
 #   긴 표현을 먼저 지워 '하락 전환'이 '하락'으로 두 번 세지 않게 하고, 금리 인상/인하처럼
@@ -125,6 +125,7 @@ LEVEL_LABEL = {0: "안정", 1: "주의", 2: "경고"}
 # 점수 방향 — 100 = 가장 좋은 상황(안정·분할 매집), 0 = 가장 나쁜 상황(경고·매도·비중 축소).
 # 내부 등급(level)은 예전과 같이 0 안정 / 1 주의 / 2 경고 이고, 화면에 내보내는 점수만 '좋은 점수'다.
 SCORE_SCALE = "good100"
+FUT_BAND_CC = 300          # 선물 롱/숏·헤지 판정 폭(계약) — ② 수급 가중합에 쓴다
 
 
 def _to_good_score(v: Any) -> Optional[int]:
@@ -783,9 +784,9 @@ def _hist_score(parts: Dict[str, Optional[int]]) -> Tuple[Optional[int], Optiona
     tw = sum(HIST_WEIGHTS[k] for k in present)
     risk = sum(HIST_WEIGHTS[k] * v for k, v in present.items()) / (2.0 * tw) * 100
     score = max(0, min(100, int(round(100 - risk))))   # 0=가장 나쁨 · 100=가장 좋음
+    if sum(1 for v in present.values() if v == 2) >= 2 and score > 33:
+        score = 33                                     # 신호 두 개 이상 경고 → 경고 구간으로 맞춘다
     level = 2 if score <= 33 else (1 if score <= 66 else 0)
-    if sum(1 for v in present.values() if v == 2) >= 2:
-        level = max(level, 2 if score <= 50 else 1)
     return score, level
 
 
@@ -956,8 +957,10 @@ def build_history(stocks: Sequence[Dict[str, Any]], overall: Dict[str, Any],
     for h in hist[:-1]:
         rec = (recorded or {}).get(h["date"])
         if rec and isinstance(rec.get("score"), (int, float)):
-            h.update({"score": int(rec["score"]), "level": rec.get("level", h["level"]),
-                      "label": rec.get("label", h["label"]), "source": "recorded"})
+            _rs = int(rec["score"])
+            _rl = 2 if _rs <= 33 else (1 if _rs <= 66 else 0)   # 기록된 등급도 점수 구간에서 다시 정한다
+            h.update({"score": _rs, "level": _rl,
+                      "label": LEVEL_LABEL[_rl], "source": "recorded"})
             if isinstance(rec.get("parts"), dict) and rec["parts"]:
                 h["parts"] = rec["parts"]
     return hist[-HIST_DAYS:]
@@ -1102,11 +1105,14 @@ def build_intraday_timeline(prev: Optional[Dict[str, Any]], grade: Dict[str, Any
             t = str(p.get("time") or "")
             if len(t) != 5 or t[2] != ":" or not isinstance(p.get("score"), (int, float)):
                 continue
+            _sc = _to_good_score(p["score"]) if old_scale else int(round(p["score"]))
+            # 가중치·기준이 바뀌어도 저장된 점수와 등급이 어긋나지 않게, 등급은 점수 구간에서 다시 정한다.
+            _lv = 2 if _sc <= 33 else (1 if _sc <= 66 else 0)
             points.append({
                 "time": t,
-                "score": _to_good_score(p["score"]) if old_scale else int(round(p["score"])),
-                "level": p.get("level"),
-                "label": p.get("label"),
+                "score": _sc,
+                "level": _lv,
+                "label": LEVEL_LABEL[_lv],
                 "foreign_spot": _num0(p.get("foreign_spot")),
                 "foreign_futures": _num0(p.get("foreign_futures")),
                 "program_non_arb": _num0(p.get("program_non_arb")),
@@ -1758,7 +1764,53 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
                   "note": (f"기관 코스피 현물 {inst_spot:+,.0f}억" if isinstance(inst_spot, (int, float))
                            else "기관 현물 수급을 확인하지 못했습니다")})
 
-    level = max(x["level"] for x in items)
+    # ---- ② 종합 점수 — 승자독식(max) 폐지, 가중 합산 연속 점수(0~100, 100=가장 좋음) ----
+    #   구성: 외국인 현물 45% + 프로그램 '비차익' 35%(차익 제외) + 선물·옵션 20%
+    def _lin(v: Optional[float], full: float) -> Optional[float]:
+        if not isinstance(v, (int, float)):
+            return None
+        return max(0.0, min(100.0, 50.0 + (v / full) * 50.0))
+
+    spot_score = _lin(f_spot, 5000.0)        # ±5,000억에서 0/100
+    nonarb_score = _lin(prog_nonarb, 5000.0)  # ±5,000억에서 0/100 (차익은 방향성 신호로 쓰지 않음)
+    fut_score = _lin(f_fut, 2000.0)          # ±2,000계약에서 0/100
+    _or = (opts.get("read") or {}) if isinstance(opts, dict) else {}
+    _opt_table = {
+        ("buy", "sell"): 80.0, ("sell", "buy"): 20.0,
+        ("buy", "buy"): 55.0, ("sell", "sell"): 45.0,
+        ("buy", "flat"): 70.0, ("sell", "flat"): 35.0,
+        ("flat", "buy"): 30.0, ("flat", "sell"): 60.0,
+        ("flat", "flat"): 50.0,
+    }
+    opt_score = _opt_table.get((_or.get("call_state"), _or.get("put_state")))
+    bucket = None
+    if fut_score is not None and opt_score is not None:
+        bucket = fut_score * 0.5 + opt_score * 0.5
+    elif fut_score is not None:
+        bucket = fut_score
+    elif opt_score is not None:
+        bucket = opt_score
+
+    # 헤지 완화 — 현물을 팔아도 선물 매수·콜옵션 매수로 하방을 막았으면 현물 감점을 조금 덜어 준다
+    hedge_relief = (isinstance(f_spot, (int, float)) and f_spot < 0
+                    and ((isinstance(f_fut, (int, float)) and f_fut > FUT_BAND_CC)
+                         or _or.get("call_state") == "buy"))
+    if hedge_relief and spot_score is not None:
+        spot_score = min(100.0, spot_score + 8.0)
+
+    _parts: List[tuple] = []
+    if spot_score is not None:
+        _parts.append((spot_score, 0.45))
+    if nonarb_score is not None:
+        _parts.append((nonarb_score, 0.35))
+    if bucket is not None:
+        _parts.append((bucket, 0.20))
+    if _parts:
+        _tw = sum(wt for _, wt in _parts)
+        supply_score: Optional[float] = round(sum(v * wt for v, wt in _parts) / _tw, 1)
+    else:
+        supply_score = None
+    level = 0 if supply_score is None else (2 if supply_score <= 33 else (1 if supply_score <= 66 else 0))
     # 선물은 헤지 매수(현물 매도 + 선물 매수)일 수 있어 완화 근거로 따로 적는다
     hedge = (isinstance(f_spot, (int, float)) and isinstance(f_fut, (int, float))
              and f_spot < 0 < f_fut)
@@ -1852,11 +1904,18 @@ def build_supply(supply: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "level": level, "label": LEVEL_LABEL[level], "items": items,
+        "score": supply_score,
+        "score_parts": {"spot": None if spot_score is None else round(spot_score, 1),
+                        "program_nonarb": None if nonarb_score is None else round(nonarb_score, 1),
+                        "futures_options": None if bucket is None else round(bucket, 1),
+                        "weights": {"spot": 45, "program_nonarb": 35, "futures_options": 20},
+                        "hedge_relief": bool(hedge_relief)},
         "asof": today, "hedge": hedge,
         "summary": ("현물 매도 + 선물 매수 = 헤지성 매도(전량 이탈은 아님)" if hedge
                     else "현물·선물 방향이 같은 위험 회피" if level >= 1 else "수급은 중립 이상"),
         "combo": combo, "program_split": program_split, "direction": sdir,
         "options": option_block,
+        "series": supply.get("series") or {},
     }
 
 
@@ -1912,13 +1971,23 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
     idx_pct = ks.get("change_pct")
     med = sorted(chg)[len(chg) // 2] if chg else None
 
-    lv = 0
-    if adr <= 0.30:
-        lv = 2
-    elif adr <= 0.60:
+    # 2026-12-08 기준 정상화 — ADR 1.0(오른 종목 = 내린 종목)이 분기점이다.
+    #   ADR >= 1.0 안정 / 0.60~1.0 주의(하락 종목이 더 많은 약세 우위) / < 0.60 경고
+    if adr >= 1.0:
+        lv = 0
+    elif adr >= 0.60:
         lv = 1
-    elif adr >= 2.5:
-        lv = 0      # 상승 과열은 '급락 전환' 경고가 아니므로 등급을 올리지 않는다(해석으로만 안내)
+    else:
+        lv = 2
+    # 0/50/100 계단식 대신 구간 안에서 이어지는 연속 점수(0~100, 100=가장 좋음).
+    #   구간 경계는 등급 기준과 맞물린다(경고 0~33 · 주의 34~66 · 안정 67~100).
+    if lv == 0:
+        bscore = 67.0 + min(33.0, (adr - 1.0) * 33.0)          # ADR 1.0=67 → 2.0 이상=100
+    elif lv == 1:
+        bscore = 34.0 + (adr - 0.60) / 0.40 * 32.0             # 0.60=34 → 1.0=66
+    else:
+        bscore = max(0.0, adr / 0.60 * 33.0)                   # 0=0 → 0.60=33
+    bscore = round(min(100.0, max(0.0, bscore)), 1)
 
     limit_dn = sum(1 for c in chg if c <= -20)
     limit_up = sum(1 for c in chg if c >= 20)
@@ -1927,6 +1996,7 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
         divergence = round(idx_pct - med, 2)
     summary = (f"상승 {up} · 하락 {dn} · 보합 {flat}(ADR {adr:.2f}) — "
                + ("하락 우위가 뚜렷해 지수보다 체감이 나쁩니다" if adr < 0.6
+                  else "하락 종목이 더 많아 체감이 약합니다" if adr < 1.0
                   else "상승·하락이 균형에 가깝습니다" if adr <= 1.6
                   else "상승 종목이 크게 우위입니다"))
     note = ("네이버 증권 지수 통합 API 의 등락 종목 수(상한가·하한가 포함)를 코스피·코스닥 합산한 값이며, "
@@ -1935,11 +2005,15 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
             "전 시장 등락 종목 수를 받지 못해 이 플랫폼의 국내 유니버스 350종목으로 대신 계산했습니다.")
     note += (f" 유니버스 350종목만 보면 상승 {u_up} · 하락 {u_dn} · 보합 {u_flat}이고, "
              "중앙값·괴리는 유니버스 기준입니다.")
-    if adr <= 0.60:
+    if adr < 0.60:
         bdir = _dir("down", "하락 압력 우위 · 매도 우위 확산",
                     f"오른 종목이 전체의 {round(up / total * 100, 1) if total else 0}%뿐입니다. "
                     f"ADR이 {adr:.2f}이라 오른 종목 수가 내린 종목 수의 {adr:.2f}배에 그칩니다 — "
                     "하락이 시장 전체에 퍼졌습니다.")
+    elif adr < 1.0:
+        bdir = _dir("turn", "약세 우위 · 하락 종목이 더 많음",
+                    f"ADR이 {adr:.2f} — 오른 종목보다 내린 종목이 더 많습니다. "
+                    "지수가 버텨도 속은 약해, 반등이 나와도 종목별로 갈립니다.")
     elif adr <= 1.20:
         bdir = _dir("turn", "방향 전환 경계 · 균형",
                     f"ADR이 {adr:.2f}이라 오르는 종목과 내리는 종목이 비슷해, "
@@ -1952,7 +2026,7 @@ def build_breadth(stocks: Sequence[Dict[str, Any]], indices: Sequence[Dict[str, 
         bdir["line"] += (f" 지수({pct_txt(idx_pct)})보다 종목 중앙값({pct_txt(med)})이 "
                          + ("낮아 체감이 더 나쁩니다." if divergence > 0 else "높아 체감이 더 납니다."))
     return {
-        "level": lv, "label": LEVEL_LABEL[lv],
+        "level": lv, "label": LEVEL_LABEL[lv], "score": bscore,
         "scope": scope, "markets": market,
         "up": up, "down": dn, "flat": flat, "total": total, "adr": round(adr, 3),
         "up_pct": round(up / total * 100, 1) if total else None,
@@ -2252,17 +2326,31 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
     lv = {"leading": leading["level"], "supply": supply["level"],
           "breadth": breadth["level"], "radar": radar["level"],
           "news": int(news.get("level", 1) or 0)}
-    tw = sum(w[k] for k in lv) or 100
-    score = round(sum(w[k] * lv[k] for k in lv) / (2.0 * tw) * 100)   # 내부 위험도 0~100
-    score = max(0, min(100, 100 - int(round(score))))   # 화면 점수: 100=가장 좋음 · 0=가장 나쁨
+    # 신호별 0~100 점수(100=가장 좋음) — ② 수급·③ 체력은 ADR·수급값 기반 연속 점수,
+    #   ①·④·⑤ 는 등급 기준(100/50/0). 종합은 가중 평균이다.
+    _scores = {
+        "leading": 100.0 - 50.0 * lv["leading"],
+        "supply": (float(supply["score"]) if isinstance(supply.get("score"), (int, float))
+                   else 100.0 - 50.0 * lv["supply"]),
+        "breadth": (float(breadth["score"]) if isinstance(breadth.get("score"), (int, float))
+                    else 100.0 - 50.0 * lv["breadth"]),
+        "radar": 100.0 - 50.0 * lv["radar"],
+        "news": 100.0 - 50.0 * lv["news"],
+    }
+    tw = sum(w[k] for k in _scores) or 100
+    score = int(round(sum(w[k] * _scores[k] for k in _scores) / tw))
+    score = max(0, min(100, score))                     # 화면 점수: 100=가장 좋음 · 0=가장 나쁨
     if score <= 33:
         level = 2
     elif score <= 66:
         level = 1
     else:
         level = 0
-    if sum(1 for v in lv.values() if v == 2) >= 2:
-        level = max(level, 2 if score <= 50 else 1)
+    # 신호 두 개 이상이 '경고'면 평균 점수가 좋아도 방어 우선 — 점수도 경고 구간(33 이하)으로 맞춘다.
+    #   (등급은 항상 점수에서 나오게 둔다 — 배지와 구간 띠가 어긋나지 않도록.)
+    if sum(1 for v in lv.values() if v == 2) >= 2 and score > 33:
+        score = 33
+    level = 2 if score <= 33 else (1 if score <= 66 else 0)
 
     reasons: List[str] = []
     # ① 선행
@@ -2296,16 +2384,16 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
         "direction": _overall_direction(level, score, leading, supply, breadth, radar, news),
         "signals": [
             {"key": "leading", "name": "① 해외 선행", "level": leading["level"],
-             "label": leading["label"], "score": 100 - 50 * leading["level"],
+             "label": leading["label"], "score": int(round(_scores["leading"])),
              "summary": leading.get("summary") or ""},
             {"key": "supply", "name": "② 수급 변곡", "level": supply["level"],
-             "label": supply["label"], "score": 100 - 50 * supply["level"],
+             "label": supply["label"], "score": int(round(_scores["supply"])),
              "summary": supply.get("summary") or ""},
             {"key": "breadth", "name": "③ 시장 체력", "level": breadth["level"],
-             "label": breadth["label"], "score": 100 - 50 * breadth["level"],
+             "label": breadth["label"], "score": int(round(_scores["breadth"])),
              "summary": breadth.get("summary") or ""},
             {"key": "radar", "name": "④ 차트 레이더", "level": radar["level"],
-             "label": radar["label"], "score": 100 - 50 * radar["level"],
+             "label": radar["label"], "score": int(round(_scores["radar"])),
              "summary": f"하락 전환 {radar.get('warn_total', 0)} · 상승 전환 {radar.get('catch_total', 0)}"},
             {"key": "news", "name": "⑤ 뉴스·이슈", "level": lv["news"],
              "label": LEVEL_LABEL[lv["news"]],
@@ -2313,6 +2401,7 @@ def _overall(leading: Dict[str, Any], supply: Dict[str, Any], breadth: Dict[str,
              "summary": news.get("summary") or "",
              "headlines": news.get("items") or []},
         ],
+        "signal_scores": {k: round(v, 1) for k, v in _scores.items()},
     }
 
 
@@ -2404,7 +2493,7 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
 
     overall = _overall(leading, sup, breadth, radar, news_blk)
 
-    # 경보 카드에 넣을 3줄 핵심 근거 — 가중치가 큰 신호(수급 30 → 선행·레이더 25 → 체력 20) 순으로,
+    # 경보 카드에 넣을 3줄 핵심 근거 — 가중치가 큰 신호(수급 28 → 선행·레이더 20 → 체력 18 → 뉴스 14) 순으로,
     #   경고·주의인 신호를 먼저 고른다. 네 번째 신호는 배지와 상세 카드에서 확인한다.
     def _p(v, d=2):
         return "—" if v is None else f"{v:+.{d}f}%"
@@ -2481,7 +2570,9 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
         "asof": supply.get("bizdate"),
         "generated_at": now.isoformat(timespec="seconds"),
         "score_scale": SCORE_SCALE,
-        "score_note": "종합·세부 점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다.",
+        "score_note": ("종합·세부 점수는 100점이 가장 좋은 상황(안정·분할 매집), 0점이 가장 나쁜 상황(경고·매도)입니다. "
+                      "종합 = ① 해외 선행 20% + ② 수급 변곡 28% + ③ 시장 체력(ADR) 18% + ④ 차트 레이더 20% + ⑤ 뉴스·이슈 14% 가중 평균 — "
+                      "②는 현물 45%·프로그램 비차익 35%·선물·옵션 20% 합산, ③은 ADR 1.0 기준 0~100 연속 점수입니다."),
         "interval_note": ("장중 30분~1시간 단위 갱신입니다. ①은 야후 최신 체결가, ②③은 최신 확정 거래일, "
                           "④는 일봉 최근 3봉(장중이면 오늘 장중 봉 포함), ⑤는 수집된 주요 뉴스 헤드라인 기준 — "
                           "초 단위 실시간 호가가 아닙니다."),
@@ -2504,14 +2595,17 @@ def build(fx: Optional[Dict[str, Any]] = None, supply: Optional[Dict[str, Any]] 
              "선물 -1%대·VIX 22 이상·원화 급락이 겹치면 국내 개장 전부터 경계합니다."},
             {"n": 2, "title": "수급 변곡", "desc": "외국인은 현물(실제 주식)과 선물(지수 베팅)을 따로 움직입니다. 둘 다 팔면 전량 이탈, "
              "현물만 팔고 선물을 사면 '비중 축소 + 반등 보험'입니다. 프로그램 매매 중 비차익은 외국인·연기금 같은 "
-             "큰손이 실제 주식 바스켓을 사고파는 진짜 방향이고, 차익은 선물·현물 가격 차를 노린 기계적 단타입니다."},
+             "큰손이 실제 주식 바스켓을 사고파는 진짜 방향이고, 차익은 선물·현물 가격 차를 노린 기계적 단타입니다. "
+             "② 점수 = 외국인 현물 45% + 프로그램 비차익 35%(차익 제외) + 선물·옵션 20% 가중 합산이고, "
+             "현물을 팔아도 선물·콜옵션을 사서 하방을 막았으면(헤지) 감점을 조금 덜어 줍니다."},
             {"n": 3, "title": "시장 내부 체력(ADR)", "desc": "ADR = 오른 종목 수 ÷ 내린 종목 수. 1.0이면 반반, 0.5면 오른 종목이 내린 종목의 절반입니다. "
-             "지수가 올라도 ADR이 1 아래면 속은 약한 것이고, 0.3 이하는 투매성 하락입니다."},
+             "ADR 1.0 이상이면 안정, 0.6~1.0은 주의(하락 종목이 더 많아 체감이 약한 구간), 0.6 아래는 경고(투매성 하락)로 봅니다. "
+             "③ 점수는 ADR에 따라 0~100 사이에서 이어지게 계산합니다."},
             {"n": 4, "title": "차트 기술적 전환", "desc": "슈퍼트렌드 = 추세가 꺾일 때 선을 바꾸는 추세 추종 지표, "
              "VWAP = 거래량까지 반영한 그날의 평균 매입 단가, MFI(자금흐름지수) 다이버전스 = 가격은 오르는데 "
              "거래량이 식어 힘이 빠지는 신호입니다. 최근 1~3봉에 겹치면 추세 전환 확률이 높아집니다."},
             {"n": 5, "title": "뉴스·이슈 감성", "desc": "주요 뉴스 헤드라인의 호재·악재 키워드만 세어 0(악재 우위)~100(호재 우위)으로 "
-             "바꿉니다. 악재 제목이 우세하면 심리도 눌린 것으로 보아 종합 점수에 15% 반영합니다. "
+             "바꿉니다. 악재 제목이 우세하면 심리도 눌린 것으로 보아 종합 점수에 14% 반영합니다. "
              "제목의 말만 보므로 문맥·반어법은 읽지 못합니다."},
         ],
     }

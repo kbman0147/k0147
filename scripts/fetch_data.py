@@ -410,6 +410,7 @@ USER_AGENT = (
 
 CANDLE_DAYS = 250          # 차트용 1년(약 250거래일) — MA200·장기 추세 계산용
 HISTORY_KEEP = 120         # 수급 이력 보관 일수
+FLOW_SERIES_DAYS = 20      # 누적 추이 그래프에 쓰는 최근 거래일 수
 NEWS_LIMIT = 3             # 종목별 최근 뉴스 최대 건수
 KST = dt.timezone(dt.timedelta(hours=9))
 
@@ -5004,10 +5005,43 @@ def collect_supply(prev_history: List[Dict[str, Any]],
         if option_flow is not None and not opt_note:
             entry["options"] = {"call_eok": option_flow.get("foreign_call_eok"),
                                 "put_eok": option_flow.get("foreign_put_eok")}
+
         history = [h for h in history if h.get("date") != bizdate]
         history.append(entry)
         history.sort(key=lambda h: h.get("date") or "")
         history = history[-HISTORY_KEEP:]
+
+    # 누적 추이 그래프용 일별 시계열 — history 에서 최근 FLOW_SERIES_DAYS 거래일을 떼어
+    #   당일값과 누적값을 함께 만든다. 값이 없는 날은 누적을 이어 가고(당일값은 null),
+    #   그 항목 첫 관측일부터 누적선이 시작된다(없는 과거를 0으로 채우지 않는다).
+    series_rows: List[Dict[str, Any]] = []
+    running = {"spot": None, "futures": None, "call": None, "put": None}
+    for h in history[-FLOW_SERIES_DAYS:]:
+        if not isinstance(h, dict):
+            continue
+        vals = {"spot": (h.get("kospi") or {}).get("foreign"),
+                "futures": (h.get("futures") or {}).get("foreign"),
+                "call": (h.get("options") or {}).get("call_eok"),
+                "put": (h.get("options") or {}).get("put_eok")}
+        row: Dict[str, Any] = {"date": h.get("date")}
+        for k, v in vals.items():
+            row[k] = v if isinstance(v, (int, float)) else None
+            if isinstance(v, (int, float)):
+                running[k] = round((running[k] or 0.0) + float(v), 1)
+            row["cum_" + k] = running[k]
+        series_rows.append(row)
+    first_opt = next((r["date"] for r in series_rows
+                      if isinstance(r.get("call"), (int, float)) or isinstance(r.get("put"), (int, float))), None)
+    flow_series = {
+        "unit": {"spot": "억원", "futures": "계약", "call": "억원", "put": "억원"},
+        "days": len(series_rows),
+        "rows": series_rows,
+        "option_start": first_opt,
+        "source": ("현물·선물 = NAVER 금융 투자자별 순매수 일별 이력, "
+                   "콜·풋옵션 = KB증권 공개 투자자별 매매동향(수집 시작일부터)"),
+        "note": ("누적 = 기간 첫날부터 그날까지 순매수의 합입니다. 선물은 계약 수, 나머지는 억원이라 "
+                 "단위가 다른 선물은 따로 보여 줍니다."),
+    }
 
     return {
         "bizdate": bizdate,
@@ -5028,6 +5062,7 @@ def collect_supply(prev_history: List[Dict[str, Any]],
         },
         "program": program,
         "options": option_flow,
+        "series": flow_series,
         "history": history,
         "limits": [
             "현물 수급(개인/외국인/기관 순매수)은 NAVER 금융 공개 API가 제공하는 최신 확정 거래일 값입니다(단위: 억원).",

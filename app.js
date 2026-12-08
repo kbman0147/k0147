@@ -7744,6 +7744,205 @@
       why: '안정(67점↑) 진입 시 2차 확인 매집, 경고(33점↓) 이탈 시 2차 확인 매도', mk: '' };
   }
 
+  /* ================================================================
+     💧 외국인 현물·선물·콜옵션·풋옵션 누적 순매수 추이 (② 수급 변곡 안)
+     · 값은 수집기가 만든 supply.series(일별 당일값·누적값)를 그대로 씁니다.
+     · 단위가 다른 선물(계약)은 탭으로 갈라 놓고, 선은 SVG로 직접 그립니다.
+     ================================================================ */
+  var TR_FLOW = [
+    { k: 'spot', name: '현물', color: '#e5484d', pane: 'eok', unit: '억원', axis: 'l' },
+    { k: 'call', name: '콜옵션', color: '#f0a02c', pane: 'eok', unit: '억원', axis: 'r' },
+    { k: 'put', name: '풋옵션', color: '#5b8def', pane: 'eok', unit: '억원', axis: 'r' },
+    { k: 'futures', name: '선물', color: '#22c55e', pane: 'fut', unit: '계약', axis: 'l' }
+  ];
+
+  function trFlowShort(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    if (Math.abs(v) >= 10000) return trEok(v);
+    return (v > 0 ? '+' : '') + fmt(v, 0);
+  }
+
+  /* 축 눈금은 폭이 좁아 '4.4조'처럼 짧게 — 툴팁은 trFlowShort(자세히)로 보여 준다. */
+  function trFlowAxis(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '';
+    if (Math.abs(v) >= 5000) {
+      var t = (Math.abs(v) / 10000).toFixed(1).replace(/\.0$/, '');
+      return (v < 0 ? '-' : '') + t + '조';
+    }
+    return (v < 0 ? '-' : '') + fmt(Math.abs(v), 0);
+  }
+
+  function trFlowDate(d) {
+    var s = String(d || '');
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/) || s.match(/^(\d{4})(\d{2})(\d{2})$/);
+    return m ? (m[2] + '.' + m[3]) : s;
+  }
+
+  function trFlowSvg(rows, list) {
+    var hasR = list.some(function (s) { return s.axis === 'r'; });
+    var W = 480, H = 205, pl = 48, pr = hasR ? 42 : 16, pt = 14, pb = 26;
+    var iw = W - pl - pr, ih = H - pt - pb, n = rows.length;
+    var domain = function (set) {
+      var vals = [0];
+      set.forEach(function (s) {
+        rows.forEach(function (r) {
+          var v = r['cum_' + s.k];
+          if (typeof v === 'number') vals.push(v);
+        });
+      });
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+      if (hi - lo < 1) { hi += 1; lo -= 1; }
+      var pd = (hi - lo) * 0.12;
+      return [lo - pd, hi + pd];
+    };
+    var leftSet = list.filter(function (s) { return s.axis !== 'r'; });
+    var rightSet = list.filter(function (s) { return s.axis === 'r'; });
+    if (!leftSet.length) leftSet = list;
+    var domL = domain(leftSet);
+    var domR = hasR ? domain(rightSet) : null;
+    var X = function (i) { return pl + (n > 1 ? iw * i / (n - 1) : iw / 2); };
+    var YL = function (v) { return pt + ih * (1 - (v - domL[0]) / (domL[1] - domL[0])); };
+    var YR = function (v) { return pt + ih * (1 - (v - domR[0]) / (domR[1] - domR[0])); };
+    var Y = function (s, v) { return (s.axis === 'r' && domR) ? YR(v) : YL(v); };
+    var g = '';
+    [domL[1], (domL[1] + domL[0]) / 2, domL[0]].forEach(function (v) {
+      g += '<line class="fgl" x1="' + pl + '" y1="' + YL(v).toFixed(1) + '" x2="' + (pl + iw) + '" y2="' + YL(v).toFixed(1) + '"></line>' +
+        '<text class="fax" x="' + (pl - 6) + '" y="' + (YL(v) + 3.5).toFixed(1) + '" text-anchor="end">' + trFlowAxis(v) + '</text>';
+    });
+    if (domR) {
+      [domR[1], (domR[1] + domR[0]) / 2, domR[0]].forEach(function (v) {
+        g += '<text class="fax fax-r" x="' + (pl + iw + 5) + '" y="' + (YR(v) + 3.5).toFixed(1) + '" text-anchor="start">' + trFlowAxis(v) + '</text>';
+      });
+    }
+    if (domL[0] < 0 && domL[1] > 0) {
+      g += '<line class="fzero" x1="' + pl + '" y1="' + YL(0).toFixed(1) + '" x2="' + (pl + iw) + '" y2="' + YL(0).toFixed(1) + '"></line>';
+    }
+    [0, Math.floor((n - 1) / 2), n - 1].filter(function (v, i, a) { return a.indexOf(v) === i; }).forEach(function (i) {
+      g += '<text class="fax" x="' + X(i).toFixed(1) + '" y="' + (pt + ih + 17) + '" text-anchor="middle">' + trFlowDate(rows[i].date) + '</text>';
+    });
+    g += '<line class="fx" x1="0" x2="0" y1="' + pt + '" y2="' + (pt + ih) + '" opacity="0"></line>';
+    list.forEach(function (s) {
+      var d = '', open = false, dots = '';
+      rows.forEach(function (r, i) {
+        var v = r['cum_' + s.k];
+        if (typeof v !== 'number') { open = false; return; }
+        d += (open ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(s, v).toFixed(1) + ' ';
+        dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(s, v).toFixed(1) + '" r="' + (i === n - 1 ? 3.1 : 2.1) + '"></circle>';
+        open = true;
+      });
+      if (!d) return;
+      g += '<g class="fs" data-k="' + s.k + '" style="color:' + s.color + '">' +
+        '<path class="fpath" d="' + d.trim() + '"></path>' + dots + '</g>';
+    });
+    return '<svg class="tr-flow-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="외국인 순매수 누적 추이" ' +
+      'data-pl="' + pl + '" data-iw="' + iw + '" data-n="' + n + '" data-h="' + H + '">' + g + '</svg>';
+  }
+
+  function trFlowHtml(ser) {
+    var rows = (ser && ser.rows) || [];
+    if (rows.length < 2) return '';
+    var byPane = { eok: [], fut: [] };
+    TR_FLOW.forEach(function (s) { byPane[s.pane].push(s); });
+    var legend = function (list) {
+      return '<div class="tr-flow-legend">' + list.map(function (s) {
+        return '<button type="button" class="fl-item on" data-k="' + s.k + '" style="color:' + s.color + '">' +
+          '<i></i>' + s.name + '</button>';
+      }).join('') + '</div>';
+    };
+    var pane = function (id, list, hidden, unit, note) {
+      return '<div class="tr-flow-pane" data-pane="' + id + '"' + (hidden ? ' hidden' : '') + '>' +
+        legend(list) +
+        '<div class="tr-flow-wrap">' + trFlowSvg(rows, list) + '<div class="tr-flow-tip" hidden></div></div>' +
+        '<div class="tr-flow-unit">최근 ' + rows.length + '거래일 · 단위 ' + unit + ' · ' + (note || '누적 순매수') + '</div>' +
+        '</div>';
+    };
+    var optNote = ser.option_start
+      ? '<span class="tr-flow-opt">옵션 누적은 ' + trFlowDate(ser.option_start) + '부터 집계</span>' : '';
+    return '<div class="tr-flow" data-flow>' +
+      '<div class="tr-subhead"><h4>외국인 누적 순매수 추이</h4>' +
+        '<div class="tr-flow-tabs">' +
+          '<button type="button" class="on" data-flow-tab="eok">현물·옵션 <em>억원</em></button>' +
+          '<button type="button" data-flow-tab="fut">선물 <em>계약</em></button>' +
+        '</div></div>' +
+      pane('eok', byPane.eok, false, '억원', '왼쪽 축 현물 / 오른쪽 축 콜·풋옵션 · 누적') +
+      pane('fut', byPane.fut, true, '계약', '누적 순매수') +
+      '<p class="tr-flow-foot">' + (ser.note || '') + ' ' + optNote + ' 점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요.</p>' +
+      '</div>';
+  }
+
+  function bindTrFlow(box, ser) {
+    var rows = (ser && ser.rows) || [];
+    var root = box ? $$('.tr-flow', box)[0] : null;
+    if (!root || rows.length < 2) return;
+
+    $$('[data-flow-tab]', root).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-flow-tab');
+        $$('[data-flow-tab]', root).forEach(function (x) { x.classList.toggle('on', x === b); });
+        $$('.tr-flow-pane', root).forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== id; });
+      });
+    });
+
+    $$('.tr-flow-pane', root).forEach(function (pane) {
+      var wrap = $$('.tr-flow-wrap', pane)[0];
+      var svg = $$('.tr-flow-svg', wrap)[0];
+      var tip = $$('.tr-flow-tip', wrap)[0];
+      var cross = $$('.fx', svg)[0];
+      var pl = parseFloat(svg.getAttribute('data-pl'));
+      var iw = parseFloat(svg.getAttribute('data-iw'));
+      var n = parseInt(svg.getAttribute('data-n'), 10);
+      var vb = String(svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+      var vw = vb[2] || 480;
+
+      $$('.fl-item', pane).forEach(function (b) {
+        b.addEventListener('click', function () {
+          var k = b.getAttribute('data-k');
+          b.classList.toggle('off');
+          var g = $$('.fs[data-k="' + k + '"]', svg)[0];
+          if (g) g.style.display = b.classList.contains('off') ? 'none' : '';
+        });
+      });
+
+      var hideTip = function () {
+        tip.hidden = true;
+        if (cross) cross.setAttribute('opacity', '0');
+      };
+      var show = function (ev) {
+        var pt2 = ev.touches ? ev.touches[0] : ev;
+        var r = wrap.getBoundingClientRect();
+        if (!r.width) return;
+        var xv = (pt2.clientX - r.left) * (vw / r.width);
+        var i = Math.round(Math.max(0, Math.min(1, (xv - pl) / iw)) * (n - 1));
+        var row = rows[i];
+        if (!row) return;
+        var lines = $$('.fl-item', pane).filter(function (b) { return !b.classList.contains('off'); }).map(function (b) {
+          var k = b.getAttribute('data-k');
+          var meta = TR_FLOW.filter(function (s) { return s.k === k; })[0] || {};
+          var day = row[k], cum = row['cum_' + k];
+          var unit = meta.unit || '';
+          return '<div class="ft-row"><span class="ft-k" style="color:' + (meta.color || '') + '">' + (meta.name || k) + '</span>' +
+            '<b class="' + (typeof cum === 'number' ? cls(cum) : '') + '">' +
+              (typeof cum === 'number' ? trFlowShort(cum) + unit : '—') + '</b>' +
+            '<em>' + (typeof day === 'number' ? '당일 ' + trFlowShort(day) : '당일 —') + '</em></div>';
+        }).join('');
+        tip.innerHTML = '<div class="ft-date">' + String(row.date || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1.$2.$3').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') + '</div>' +
+          (lines || '<div class="ft-row"><em>표시할 계열이 없습니다</em></div>');
+        tip.hidden = false;
+        var px = (pl + (n > 1 ? iw * i / (n - 1) : iw / 2)) / vw * r.width;
+        var tw = tip.offsetWidth || 150;
+        tip.style.left = Math.max(2, Math.min(r.width - tw - 2, px - tw / 2)) + 'px';
+        if (cross) {
+          cross.setAttribute('x1', (pl + (n > 1 ? iw * i / (n - 1) : iw / 2)).toFixed(1));
+          cross.setAttribute('x2', (pl + (n > 1 ? iw * i / (n - 1) : iw / 2)).toFixed(1));
+          cross.setAttribute('opacity', '1');
+        }
+      };
+      wrap.addEventListener('pointermove', show);
+      wrap.addEventListener('pointerdown', show);
+      wrap.addEventListener('pointerleave', hideTip);
+    });
+  }
+
   function trHistTipHtml(h, i, H) {
     var prev = (H && i > 0) ? H[i - 1] : null;
     var delta = prev ? (h.score - prev.score) : null;
@@ -8510,6 +8709,7 @@
           '출처: ' + (O.source || 'KB증권') + ' · 장중 잠정치</p>' +
       '</div>';
     }
+    var flowHtml = trFlowHtml(S.series);
     var comboHtml = '<div class="tr-combo-grid">' + (combo.options || []).map(function (o) {
       var on = o.key === combo.current;
       return '<div class="tr-combo-chip lv' + o.lv + (on ? ' on' : '') + '">' +
@@ -8554,6 +8754,7 @@
         '</section>' +
       '</div>' +
       optHtml +
+      flowHtml +
       progHtml +
       (combo.insight ? '<p class="tr-combo-why"><b>왜 이런 해석?</b> ' + combo.insight + '</p>' : '') +
       foldNote('수급 숫자 기준', S.headline || '') +
@@ -8700,6 +8901,7 @@
       newsHtml + sectorHtml + pfHtml + btHtml + glossaryHtml + guideHtml;
 
     bindTrHistory(box, blk.history || []);
+    bindTrFlow(box, (blk.supply || {}).series || {});
     $$('[data-goto-pf]', box).forEach(function (b) {
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();

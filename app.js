@@ -7920,9 +7920,11 @@
           var meta = TR_FLOW.filter(function (s) { return s.k === k; })[0] || {};
           var day = row[k], cum = row['cum_' + k];
           var unit = meta.unit || '';
+          // 1만 이상은 trEok 가 '5조 8,698억'처럼 이미 '억'을 붙여 주므로 뒤에 '원'만 더한다.
+          var valTxt = (typeof cum !== 'number') ? '—'
+            : (Math.abs(cum) >= 10000 ? trEok(cum) + '원' : trFlowShort(cum) + unit);
           return '<div class="ft-row"><span class="ft-k" style="color:' + (meta.color || '') + '">' + (meta.name || k) + '</span>' +
-            '<b class="' + (typeof cum === 'number' ? cls(cum) : '') + '">' +
-              (typeof cum === 'number' ? trFlowShort(cum) + unit : '—') + '</b>' +
+            '<b class="' + (typeof cum === 'number' ? cls(cum) : '') + '">' + valTxt + '</b>' +
             '<em>' + (typeof day === 'number' ? '당일 ' + trFlowShort(day) : '당일 —') + '</em></div>';
         }).join('');
         tip.innerHTML = '<div class="ft-date">' + String(row.date || '').replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$1.$2.$3').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3') + '</div>' +

@@ -15274,8 +15274,9 @@
       (ctx.bench && ctx.bench.name ? ' vs ' + escHtml(ctx.bench.name) : '') + '</em>');
     var c7r = c7Of(ctx.o);
     if (c7r && c7r.available) rows += row('C7', '<span class="rp-tag ' + (c7r.tone || 'neutral') + '">' +
-      escHtml(c7r.label) + '</span><em>' + escHtml(c7r.bench_name || '지수') + ' 60일 대비 <b class="' +
-      cls(c7r.rs_60d) + '">' + signed(c7r.rs_60d, 1) + '%p</b></em>');
+      escHtml(c7r.label) + '</span><em>' + escHtml(c7r.bench_name || '지수') +
+      (c7r.index_above_ma200 ? ' 200일선 위' : ' 200일선 아래') + ' · 상대강도 ' +
+      (c7r.rs_strong ? '우위' : '열위') + '</em>');
     if (mtf) rows += row('일봉·주봉', '<span class="rp-tag ' + (mtf.k === 'buy' ? 'buy' : (mtf.k === 'sell' ? 'sell' : 'neutral')) + '">' +
       mtf.t.replace(/^[^\w가-힣]+/, '') + '</span>');
     return '<div class="rp-diag rp-d1">' +

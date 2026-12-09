@@ -13694,7 +13694,8 @@
       ? '<div class="paper-def ' + (dfe.on ? 'on' : 'off') + '">' + dfe.line +
         (dfe.on && (dfe.stopped || []).length
           ? ' <span class="pd-stop">재진입 금지 ' + dfe.stopped.length + '종목(' +
-            dfe.stopped.slice(0, 3).map(function (x) { return x.name; }).join(' · ') + ')</span>'
+            dfe.stopped.slice(0, 3).map(function (x) { return x.name; }).join(' · ') +
+            (dfe.stopped.length > 3 ? ' 외' : '') + ')</span>'
           : '') + '</div>'
       : '';
     var adj = (typeof mac.adj === 'number') ? mac.adj
@@ -13926,6 +13927,9 @@
 
     var period = pt.period || {};
     var fills = (pt.today_fills || []);
+    // 모바일 밀도 — 체결이 많을 때는 앞 8건만 보이고 나머지는 건수로 접는다.
+    var fillsShow = fills.length > 8 ? fills.slice(0, 8) : fills;
+    var fillsMore = fills.length > fillsShow.length ? ' 외 ' + (fills.length - fillsShow.length) + '건' : '';
     box.innerHTML =
       '<div class="paper-banner">' +
         '<div class="pb-left"><b>🤖 원금 1억 원 · ' + (teamKeys.length > 1 ? 'A~' + teamKeys[teamKeys.length - 1] + ' ' + teamKeys.length + '팀' : teamLabel) + ' 자동 모의투자 리그</b>' +
@@ -13936,7 +13940,7 @@
         '<b class="' + cls(bench.return_pct) + '">' + pct(bench.return_pct, 2) + '</b>' +
         '<em>' + fmt(bench.start_close, 2) + ' → ' + fmt(bench.now_close, 2) + '</em></div>' +
       '</div>' +
-      (fills.length ? '<div class="paper-fills"><b>최근 수집 체결 ' + fills.length + '건</b><span>' + fills.join(' · ') + '</span></div>' : '') +
+      (fills.length ? '<div class="paper-fills"><b>최근 수집 체결 ' + fills.length + '건</b><span>' + fillsShow.join(' · ') + fillsMore + '</span></div>' : '') +
       (macroBlock() ? '<div class="paper-macro ' + ((macroBlock().tone) || 'neutral') + '">' +
         '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
         (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +

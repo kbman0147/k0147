@@ -3532,6 +3532,48 @@ def _flat_bar(bar: Dict[str, Any]) -> bool:
     return abs(h - l) <= 1e-9 and abs(h - c) <= 1e-9 and abs(o - c) <= 1e-9
 
 
+def fill_missing_index_days(spec: Dict[str, str], rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """야후가 최근 확정 거래일 봉을 비워 보낼 때(예: ^KS11 12-08 종가 null) 국내 지수는 네이버 일봉으로 채운다.
+
+    채우는 대상은 '오늘보다 앞선 확정 거래일' 중 최근 10일 안에서 비어 있는 날뿐이다
+    (장중에 만들어지는 오늘 봉은 넣지 않는다). 오늘 장중 봉이 이미 rows 에 들어 있어도
+    그 앞의 빈 날까지 채워야 전일 종가(prev_close)가 엉뚱한 날 종가로 잡히지 않으므로,
+    합친 뒤 시간순으로 정렬한다.
+    """
+    kr_symbol = NAVER_INDEX_SYMBOL.get(spec.get("key"))
+    if not kr_symbol or not rows:
+        return rows
+    tz_kst = dt.timezone(dt.timedelta(hours=9))
+
+    def _day(bar: Dict[str, Any]) -> dt.date:
+        return dt.datetime.fromtimestamp(bar["t"], dt.timezone.utc).astimezone(tz_kst).date()
+
+    today = dt.datetime.now(tz_kst).date()
+    have = {_day(r) for r in rows}
+    # 최근 10일 안에서 빠진 확정 거래일만 채운다 — 오래된 이력은 건드리지 않는다.
+    floor = today - dt.timedelta(days=10)
+    if not any(floor < d < today for d in have):
+        return rows                     # 최근 구간이 통째로 비었으면 손대지 않는다
+    nav = naver_daily(kr_symbol, days=20)
+    add: List[Dict[str, Any]] = []
+    for day, r in sorted(nav.items()):
+        try:
+            d = dt.date.fromisoformat(day)
+        except ValueError:
+            continue
+        if d <= floor or d >= today or d in have or r["c"] <= 0 or r["h"] < r["l"]:
+            continue
+        add.append({"t": int(dt.datetime.combine(d, dt.time(9, 0), tz_kst).timestamp()),
+                    "o": r["o"], "h": max(r["h"], r["c"], r["o"]),
+                    "l": min(r["l"], r["c"], r["o"]), "c": r["c"], "v": r["v"]})
+    if add:
+        log(f"빠진 확정 봉 보완 {spec['key']} +{len(add)}봉 ← NAVER 일봉(siseJson) "
+            f"({', '.join(dt.datetime.fromtimestamp(r['t'], tz_kst).date().isoformat() for r in add)})")
+        # 오늘 장중 봉 뒤에 붙이면 순서가 깨져 prev_close 가 틀어지므로 시간순으로 합친다.
+        return sorted(rows + add, key=lambda r: r["t"])
+    return rows
+
+
 def last_bar_patch(spec: Dict[str, str], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """마지막 일봉이 퇴화(점)일 때 실제 OHLCV 로 보완한다. 불가능하면 None."""
     if not rows:
@@ -4102,6 +4144,7 @@ def collect_indices() -> List[Dict[str, Any]]:
             warn(f"지수 {spec['name']}({spec['symbol']}) 시세 수집 실패")
             continue
         rows = ch["rows"]
+        rows = fill_missing_index_days(spec, rows)
         patch = last_bar_patch(spec, rows)
         if patch:
             last_bar = rows[-1]

@@ -13632,8 +13632,15 @@
   }
 
   /* ================================================================
-     🤖 A·B·C 자동 모의투자 리그 — 결과만 바로 보는 화면
+     🤖 A~J 자동 모의투자 리그 · 10팀 — 결과만 바로 보는 화면
      ================================================================ */
+  /* 팀별 고정 색 — 10팀을 리더보드·탭·자산 곡선에서 같은 색으로 알아본다(라이트·다크 공통). */
+  var TEAM_COLORS = {
+    A: '#2563eb', B: '#d97706', C: '#059669', D: '#dc2626', E: '#7c3aed',
+    F: '#0891b2', G: '#db2777', H: '#65a30d', I: '#ea580c', J: '#475569'
+  };
+  function teamColor(k) { return TEAM_COLORS[k] || '#64748b'; }
+
   function wonFmt(v) {
     if (v === null || v === undefined) return '—';
     return fmt(v, 0) + '원';
@@ -13670,7 +13677,7 @@
     }).join('');
     var curve = (st.curve || []);
     var spark = curve.length >= 5
-      ? sparkline(curve, (st.return_pct || 0) >= 0 ? cssVar('--up') : cssVar('--down'), 46)
+      ? sparkline(curve, teamColor(key), 46)
       : '';
     var wtop = (t.weights_top || []);
     var wbadges = wtop.length
@@ -13682,6 +13689,14 @@
       : '';
     var mm = macroBlock();
     var mac = t.macro || {};
+    var dfe = t.defense;
+    var defLine = (dfe && dfe.line)
+      ? '<div class="paper-def ' + (dfe.on ? 'on' : 'off') + '">' + dfe.line +
+        (dfe.on && (dfe.stopped || []).length
+          ? ' <span class="pd-stop">재진입 금지 ' + dfe.stopped.length + '종목(' +
+            dfe.stopped.slice(0, 3).map(function (x) { return x.name; }).join(' · ') + ')</span>'
+          : '') + '</div>'
+      : '';
     var adj = (typeof mac.adj === 'number') ? mac.adj
       : ((mm && mm.regime === 'defense' && key !== 'C') ? 3 : 0);
     var macChip = mm
@@ -13698,6 +13713,7 @@
       '<div class="paper-team-kpi"><b class="' + cls(st.return_pct) + '">' + pct(st.return_pct, 2) + '</b>' +
       '<span>' + wonFmt(st.equity) + '</span></div>' +
       '</div>' +
+      defLine +
       wbadges +
       '<div class="paper-kpis">' +
       '<div><span>현금</span><b>' + wonFmt(st.cash) + '</b><em>투자 ' + fmt(st.invested_pct, 1) + '%</em></div>' +
@@ -13720,7 +13736,54 @@
       '</div>';
   }
 
-  /* ⚖️ 팀별 차트 가중치 & 성과 비교표 — 5팀을 같은 축에서 나란히 본다. */
+  /* 📈 팀별 자산 곡선 비교 — 10팀을 같은 축에 색으로 구분해 겹쳐 그린다(원금 1억 기준선 포함). */
+  function paperCurvesHtml(pt) {
+    var teams = pt.teams || {};
+    var keys = (pt.ranking || Object.keys(teams).sort()).filter(function (k) { return teams[k]; });
+    var series = keys.map(function (k) {
+      var t = teams[k] || {}, st = t.stats || {};
+      var c = (st.curve || []).slice();
+      if (c.length < 2) return null;
+      return { k: k, name: t.name || k, emoji: t.emoji || '', color: teamColor(k),
+               curve: c, ret: st.return_pct, rank: st.rank };
+    }).filter(Boolean);
+    if (series.length < 2) return '';
+    var maxLen = 0, vals = [];
+    series.forEach(function (s) { maxLen = Math.max(maxLen, s.curve.length); vals = vals.concat(s.curve); });
+    var lo = Math.min.apply(null, vals.concat([100000000]));
+    var hi = Math.max.apply(null, vals.concat([100000000]));
+    var pad = (hi - lo) * 0.08 || 100000;
+    lo -= pad; hi += pad;
+    var W = 100, H = 40, top = 3, bot = 3;
+    function yOf(v) { return (H - bot - ((v - lo) / (hi - lo || 1)) * (H - top - bot)).toFixed(2); }
+    var lines = series.map(function (s) {
+      var pts = s.curve.map(function (v, i) {
+        var x = maxLen > 1 ? (i / (maxLen - 1) * W) : 0;
+        return x.toFixed(2) + ',' + yOf(v);
+      }).join(' ');
+      return '<polyline points="' + pts + '" fill="none" stroke="' + s.color + '" stroke-width="1.6" ' +
+        'stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke">' +
+        '<title>' + s.emoji + ' ' + s.name + ' ' + pct(s.ret, 2) + '</title></polyline>';
+    }).join('');
+    var baseY = yOf(100000000);
+    var chart = '<svg class="paper-curves-svg" viewBox="0 0 ' + W + ' ' + H + '" ' +
+      'preserveAspectRatio="none" role="img" aria-label="팀별 자산 곡선 비교">' +
+      '<line x1="0" y1="' + baseY + '" x2="' + W + '" y2="' + baseY + '" stroke="currentColor" ' +
+      'stroke-opacity="0.3" stroke-dasharray="2 2" stroke-width="1" vector-effect="non-scaling-stroke"/>' + lines + '</svg>';
+    var legend = series.slice().sort(function (a, b) { return (b.ret || 0) - (a.ret || 0); })
+      .map(function (s) {
+        return '<span class="pc-leg"><i style="background:' + s.color + '"></i>' +
+          s.emoji + ' ' + s.name + ' <b class="' + cls(s.ret) + '">' + pct(s.ret, 2) + '</b></span>';
+      }).join('');
+    return '<div class="card" style="margin:12px 0">' +
+      '<div class="block-title">📈 팀별 자산 곡선 비교 ' +
+      '<span class="hint" style="font-weight:400">원금 1억(점선) → 오늘 · 10팀</span></div>' +
+      '<div class="paper-curves">' + chart + '</div>' +
+      '<div class="pc-legs">' + legend + '</div>' +
+      '</div>';
+  }
+
+  /* ⚖️ 팀별 차트 가중치 & 성과 비교표 — 10팀을 같은 축에서 나란히 본다. */
   function paperWeightsCompareHtml(pt) {
     var teams = pt.teams || {};
     var keys = Object.keys(teams).sort();
@@ -13729,7 +13792,8 @@
       var t = teams[k], s = t.stats || {};
       var top = (t.weights_top || []).map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(' · ');
       return '<tr class="' + (s.rank === 1 ? 'leader' : '') + '">' +
-        '<td class="name-cell"><b>' + (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
+        '<td class="name-cell"><b><i class="pc-dot" style="background:' + teamColor(k) + '"></i>' +
+          (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
         '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
         '<td class="num">' + (s.win_rate === null || s.win_rate === undefined ? '—' : fmt(s.win_rate, 0) + '%') + '</td>' +
         '<td class="num">' + (s.profit_factor === null || s.profit_factor === undefined ? '—' : fmt(s.profit_factor, 2)) + '</td>' +
@@ -13833,7 +13897,8 @@
       var t = teams[k], s = t.stats || {};
       return '<tr class="' + (s.rank === 1 ? 'leader' : '') + '">' +
         '<td class="num"><b>' + (medals[s.rank] || '') + ' ' + (s.rank || '-') + '</b></td>' +
-        '<td class="name-cell"><b>' + (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
+        '<td class="name-cell"><b><i class="pc-dot" style="background:' + teamColor(k) + '"></i>' +
+          (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
         '<td class="num">' + wonFmt(s.equity) + '</td>' +
         '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
         '<td class="num m-full"><span class="' + cls(s.realized) + '">' + signed(s.realized) + '원</span> / ' +
@@ -13853,7 +13918,9 @@
     var teamLabel = teamKeys.join('·');
     var tabs = order.map(function (k) {
       var t = teams[k], s = t.stats || {};
-      return '<button class="chip paper-tab' + (k === sel ? ' on' : '') + '" data-paperteam="' + k + '">' +
+      return '<button class="chip paper-tab' + (k === sel ? ' on' : '') + '" data-paperteam="' + k + '" ' +
+        'style="--tc:' + teamColor(k) + '">' +
+        '<i class="pc-dot" style="background:' + teamColor(k) + '"></i>' +
         (t.emoji || '') + ' ' + (t.name || k) + ' <em class="' + cls(s.return_pct) + '">' + pct(s.return_pct, 2) + '</em></button>';
     }).join('');
 
@@ -13861,7 +13928,7 @@
     var fills = (pt.today_fills || []);
     box.innerHTML =
       '<div class="paper-banner">' +
-        '<div class="pb-left"><b>🤖 원금 1억 원 · ' + teamLabel + ' 자동 모의투자 리그</b>' +
+        '<div class="pb-left"><b>🤖 원금 1억 원 · ' + (teamKeys.length > 1 ? 'A~' + teamKeys[teamKeys.length - 1] + ' ' + teamKeys.length + '팀' : teamLabel) + ' 자동 모의투자 리그</b>' +
         '<span>' + (period.label || '') + ' · ' + (period.note || '') + '</span>' +
         '<span class="hint">마지막 갱신 ' + fmtDateTime(pt.updated_at) + ' · 달러/원 ' + fmt((pt.fx || {}).usdkrw, 2) +
         '원 · ' + (pt.note || '') + '</span></div>' +
@@ -13874,16 +13941,18 @@
         '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
         (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +
         '<span>' + ((pt.macro || {}).regime === 'defense'
-          ? '방어 국면 — A·B·D·E 진입 기준 +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(C팀 현금 20% 유지)'
-          : '진입 기준 그대로 (방어 국면이면 A·B·D·E +3점)') +
+          ? '방어 국면 — 진입 기준이 있는 팀(A·B·D·E·F·H·I) +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(C·G·J는 현금 비중으로 방어)'
+          : '진입 기준 그대로 (방어 국면이면 기준 점수 +3점)') +
         (macroBlock().summary ? ' ' + macroBlock().summary : '') + '</span></div>' : '') +
       '<div class="card">' +
-        '<div class="block-title">🏆 실시간 리더보드</div>' +
+        '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">A~J 10팀</span></div>' +
         '<div class="table-wrap"><table class="paper-table leader"><thead><tr>' +
           '<th>순위</th><th>팀 · 전략</th><th>총 평가자산</th><th>수익률</th><th>실현/평가 손익</th>' +
           '<th>승률</th><th>손익비</th><th>MDD</th><th>코스피 대비</th><th>거래</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '</div>' +
+      (pt.defense_note ? '<div class="paper-def on">🛡 하락장 방어 규칙 — ' + pt.defense_note + '</div>' : '') +
+      paperCurvesHtml(pt) +
       paperWeightsCompareHtml(pt) +
       '<div class="paper-tabs">' + tabs + '</div>' +
       paperTeamHtml(sel, teams[sel], pt) +

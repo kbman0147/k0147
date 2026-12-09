@@ -5863,7 +5863,7 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
 
 
 # --------------------------------------------------------------------------------------
-# A·B·C·D·E 자동 모의투자 리그 (원금 1억 원 · 2026.12.01 ~ 12.31)
+# A~J 자동 모의투자 리그 10팀 (원금 1억 원 · 2026.12.01 ~ 12.31)
 #   · 상태는 market_data.json["paper_trading"] 에 남기고 다음 수집 때 이어받는다.
 #   · 각 시장(한국·미국)의 새 종가가 들어오면 그 시장 종목만 익절·손절 판정 후 신규 매수.
 #   · 같은 종가로 두 번 체결되지 않도록 시장별 마지막 체결 봉 날짜를 기록한다.
@@ -5885,13 +5885,15 @@ PAPER_TEAMS = {
           "max_pos": 6, "day1": 5, "tp": 10.0, "sl": 5.0, "min_score": CHART10_BUY,
           "cash_floor": 0.0, "note": "익절 +10% · 손절 -5% · 최대 6종목",
           "chart_weights": dict(PAPER_STD_WEIGHTS),
-          "weight_focus": "표준 추세 가중치(이동평균·일목·슈퍼트렌드 중심)"},
+          "weight_focus": "표준 추세 가중치(이동평균·일목·슈퍼트렌드 중심)",
+          "defense": True},
     "B": {"name": "B팀", "emoji": "🅱️", "style": "균형형 종합 우선순위",
           "desc": "표준 가중치 차트 점수 60 이상이면서 종합 우선순위 상위권인 한국·미국 우량주",
           "max_pos": 5, "day1": 4, "tp": 15.0, "sl": 7.0, "min_score": 60.0,
           "cash_floor": 0.0, "note": "익절 +15% · 손절 -7% · 최대 5종목",
           "chart_weights": dict(PAPER_STD_WEIGHTS),
-          "weight_focus": "표준 가중치 + 종합 우선순위(차트·목표가·수급·실적)"},
+          "weight_focus": "표준 가중치 + 종합 우선순위(차트·목표가·수급·실적)",
+          "defense": True},
     "C": {"name": "C팀", "emoji": "🅲️", "style": "안정 · 과열억제형",
           "desc": "과열을 억제하는 가중치로 대표 지수·배당 ETF와 저PER·고배당 우량주를 나눠 담고 현금 20% 이상 유지",
           "max_pos": 5, "day1": 4, "tp": 12.0, "sl": 6.0, "min_score": 0.0,
@@ -5915,6 +5917,52 @@ PAPER_TEAMS = {
                              "vwap": 6, "obv": 4, "macd": 2, "ma": 0, "ichimoku": 0, "adx": 0,
                              "supertrend": 0},
           "weight_focus": "RSI·MFI·스토캐스틱·볼린저 — 과매도 반등 탄력"},
+    # ---- 2026-12-09 추가: F~J 5팀(총 10팀 리그) --------------------------------------
+    "F": {"name": "F팀", "emoji": "🅵️", "style": "C7 주도주형",
+          "desc": "지수 200일선 위이면서 60일 상대강도가 지수보다 강한 C7 주도주만 담고, 약세장에서는 현금 대기",
+          "max_pos": 5, "day1": 4, "tp": 20.0, "sl": 8.0, "min_score": 50.0,
+          "cash_floor": 0.0, "note": "익절 +20% · 손절 -8% · 최대 5종목 · 지수 200일선 위 + C7 상대강도 우위만",
+          "chart_weights": {"ma": 16, "ichimoku": 14, "supertrend": 14, "macd": 12, "adx": 12, "vwap": 10,
+                             "obv": 8, "mfi": 6, "rsi": 4, "stoch": 2, "boll": 1, "cci": 0, "fib": 1},
+          "weight_focus": "이동평균·일목·슈퍼트렌드·ADX — 추세 지속력",
+          "c7": True},
+    "G": {"name": "G팀", "emoji": "🅶️", "style": "저평가·고배당 밸류형",
+          "desc": "저PER·저PBR·배당수익률 상위 우량주를 PER·PBR·배당 세 축의 밸류 점수로 담는 가치투자형(현금 10% 이상)",
+          "max_pos": 6, "day1": 5, "tp": 18.0, "sl": 8.0, "min_score": 0.0,
+          "cash_floor": 0.10, "note": "익절 +18% · 손절 -8% · 최대 6종목 · 현금 10% 이상 · PER·PBR·배당 점수 순",
+          "chart_weights": {"boll": 12, "rsi": 12, "fib": 12, "vwap": 12, "mfi": 10, "ma": 10,
+                             "obv": 8, "stoch": 8, "cci": 6, "macd": 4, "supertrend": 2, "ichimoku": 2,
+                             "adx": 2},
+          "weight_focus": "볼린저·RSI·피보나치·VWAP — 저평가 구간과 지지선",
+          "value": True},
+    "H": {"name": "H팀", "emoji": "🅷️", "style": "VCP 거래량 돌파 스윙형",
+          "desc": "변동성 축소(VCP) 뒤 거래량이 터지며 고점을 돌파하는 종목을 짧은 손절·트레일링 익절로 빠르게 회전",
+          "max_pos": 4, "day1": 3, "tp": 14.0, "sl": 4.0, "min_score": 50.0,
+          "cash_floor": 0.0, "note": "익절 +14% · 손절 -4% · 고점 대비 -4% 트레일링 · 최대 4종목 · VCP 돌파·눌림목만",
+          "chart_weights": {"obv": 20, "vwap": 16, "supertrend": 14, "adx": 12, "ma": 12, "macd": 8,
+                             "ichimoku": 6, "boll": 6, "rsi": 6, "mfi": 0, "stoch": 0, "cci": 0, "fib": 0},
+          "weight_focus": "OBV·VWAP·슈퍼트렌드 — 거래량 돌파와 변동성 축소",
+          "vcp": True, "trail": 4.0, "trail_arm": 6.0},
+    "I": {"name": "I팀", "emoji": "🅸️", "style": "외인·기관 쌍끌이 수급형",
+          "desc": "외국인과 기관이 함께 순매수(쌍끌이)하면서 정배열인 한국 종목을 수급 점수 순으로 추종",
+          "max_pos": 5, "day1": 4, "tp": 15.0, "sl": 6.0, "min_score": 55.0,
+          "cash_floor": 0.0, "note": "익절 +15% · 손절 -6% · 최대 5종목 · 외인·기관 쌍끌이 + 정배열",
+          "chart_weights": {"obv": 18, "mfi": 16, "vwap": 16, "adx": 12, "supertrend": 12, "ma": 10,
+                             "macd": 8, "ichimoku": 4, "rsi": 2, "boll": 2, "stoch": 0, "cci": 0, "fib": 0},
+          "weight_focus": "OBV·MFI·VWAP — 실제 자금 유입",
+          "supply": True},
+    "J": {"name": "J팀", "emoji": "🅹️", "style": "글로벌 ETF 자산배분형",
+          "desc": "주식 40%·채권 20%·배당 20%·머니마켓 20%로 나눠 담고 월말까지 그대로 보유하는 올웨더형",
+          "max_pos": 5, "day1": 5, "tp": 0.0, "sl": 0.0, "min_score": 0.0,
+          "cash_floor": 0.0, "note": "주식 40%(코스피200·S&P500) · 채권 20% · 배당 20% · 머니마켓 20% · 익절·손절 없이 보유",
+          "chart_weights": dict(PAPER_STD_WEIGHTS),
+          "weight_focus": "ETF 자산배분 — 차트 가중치는 편입 시점 참고",
+          "hold": True,
+          "alloc": [{"code": "069500", "w": 20, "class": "주식"},
+                    {"code": "SPY", "w": 20, "class": "주식"},
+                    {"code": "TLT", "w": 20, "class": "채권"},
+                    {"code": "SCHD", "w": 20, "class": "배당"},
+                    {"code": "488770", "w": 20, "class": "머니마켓"}]},
 }
 
 # C팀이 담는 대표 ETF(있으면 차트 점수 순으로 고른다)
@@ -6126,6 +6174,41 @@ def _market_bar_dates(stocks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
     return {m: sorted(v, reverse=True) for m, v in days.items()}
 
 
+def _paper_value_points(per: Optional[float], pbr: Optional[float],
+                        div_yield: Optional[float]) -> Optional[tuple]:
+    """G팀(저평가·고배당) 밸류 점수 — PER·PBR·배당 세 축을 0~100점으로 바꿔 평균한다.
+
+    세 축 중 최소 두 축이 있어야 점수를 낸다(한 축만으로는 가치 판단이 약하다).
+    반환: (점수, 근거 문구) 또는 None.
+    """
+    def clamp(v):
+        return 0.0 if v < 0 else (100.0 if v > 100 else v)
+
+    parts: List[float] = []
+    why: List[str] = []
+    if isinstance(per, (int, float)) and per > 0:
+        p = 100.0 if per <= 5 else (90.0 if per <= 8 else (78.0 if per <= 10 else
+             (68.0 if per <= 12 else (52.0 if per <= 15 else 30.0))))
+        parts.append(p)
+        why.append(f"PER {per:.1f}배")
+    if isinstance(pbr, (int, float)) and pbr > 0:
+        p = 100.0 if pbr <= 0.6 else (90.0 if pbr <= 0.9 else (80.0 if pbr <= 1.2 else
+             (68.0 if pbr <= 1.5 else (52.0 if pbr <= 2.0 else 30.0))))
+        parts.append(p)
+        why.append(f"PBR {pbr:.2f}배")
+    if isinstance(div_yield, (int, float)) and div_yield > 0:
+        p = 100.0 if div_yield >= 4.0 else (90.0 if div_yield >= 3.0 else
+             (78.0 if div_yield >= 2.5 else (66.0 if div_yield >= 2.0 else 40.0)))
+        parts.append(p)
+        why.append(f"배당 {div_yield:.1f}%")
+    if len(parts) < 2:
+        return None
+    # 저평가·고배당 조건이 사실상 없는 종목은 제외(밸류형 팀의 정체성 유지)
+    if clamp(sum(parts) / len(parts)) < 62.0:
+        return None
+    return round(clamp(sum(parts) / len(parts)), 1), " · ".join(why)
+
+
 def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
                       c10map: Dict[str, Dict[str, Any]],
                       primap: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -6142,6 +6225,9 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
         score = c10.get("score")
         is_etf = (s.get("asset_type") or "STOCK") == "ETF"
         sector = str(s.get("sector") or "")
+        if key == "J":
+            # J팀은 종목 점수가 아니라 고정 자산배분표로 담는다(아래에서 한 번에 만든다).
+            continue
         if key in ("D", "E"):
             # 신규 두 팀은 팀별 가중치로 계산한 팀 점수로 고른다(ETF 제외 · 한국·미국 종목).
             if is_etf or str(s.get("market")) not in ("KR", "US"):
@@ -6174,6 +6260,60 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
                 continue
             out.append({"s": s, "score": score, "priority": pr, "rank_key": (pr, score),
                         "basis": f"종합 우선순위 {pr:.1f}점 · 차트 {score:.1f}점"})
+        elif key == "F":
+            if is_etf or str(s.get("market")) not in ("KR", "US"):
+                continue
+            cx = s.get("c7") or {}
+            # C7 주도주: 지수 200일선 위 + 60일 상대강도 우위(lead)만
+            if not (cx.get("lead") or (cx.get("index_above_ma200") and cx.get("rs_strong"))):
+                continue
+            sc = score if isinstance(score, (int, float)) else 50.0
+            rs = cx.get("rs_60d")
+            out.append({"s": s, "score": sc,
+                        "rank_key": (rs if isinstance(rs, (int, float)) else -99.0, sc),
+                        "basis": ("C7 주도주 · 상대강도 " +
+                                  (f"{rs:+.2f}%p" if isinstance(rs, (int, float)) else "—") +
+                                  f" · 차트 {sc:.1f}점")})
+        elif key == "G":
+            if is_etf:
+                continue
+            vp = _paper_value_points(s.get("per"), s.get("pbr"), s.get("div_yield"))
+            if vp is None:
+                continue
+            vscore, why = vp
+            out.append({"s": s, "score": vscore,
+                        "rank_key": (vscore, (primap.get(code) or {}).get("value") or 0),
+                        "basis": f"밸류 점수 {vscore:.1f} · {why}"})
+        elif key == "H":
+            if is_etf or str(s.get("market")) not in ("KR", "US"):
+                continue
+            vcp = (s.get("strategies") or {}).get("vcp") or {}
+            if not vcp.get("pass"):
+                continue
+            sc = score if isinstance(score, (int, float)) else 50.0
+            vr = s.get("volume_ratio") or 0
+            fh = vcp.get("from_high52_pct")
+            out.append({"s": s, "score": sc,
+                        "rank_key": (1 if vcp.get("breakout") else 0, vr, sc),
+                        "basis": (("VCP 돌파" if vcp.get("breakout") else "VCP 눌림목") +
+                                  (f" · 52주 고점 {fh:.1f}%" if isinstance(fh, (int, float)) else "") +
+                                  f" · 거래량 {vr:.1f}배 · 차트 {sc:.1f}점")})
+        elif key == "I":
+            if is_etf or str(s.get("market")) != "KR":
+                continue
+            sup = s.get("supply") or {}
+            f0, i0 = sup.get("foreign"), sup.get("institution")
+            if not isinstance(f0, (int, float)) or not isinstance(i0, (int, float)):
+                continue
+            if f0 <= 0 or i0 <= 0:
+                continue                       # 외국인·기관이 함께 살 때만(쌍끌이)
+            ps = (primap.get(code) or {}).get("supply")
+            sc = ps if isinstance(ps, (int, float)) else 50.0
+            avg = s.get("volume_avg20") or 0
+            ratio = ((f0 + i0) / avg * 100) if avg else 0.0
+            out.append({"s": s, "score": sc, "rank_key": (ratio, sc),
+                        "basis": (f"외인 {f0:+,.0f}주 · 기관 {i0:+,.0f}주 쌍끌이" +
+                                  (f" · 20일 평균 거래량 대비 {ratio:.1f}%" if avg else ""))})
         else:  # C — 대표 ETF 와 저평가·고배당 주식을 번갈아 담는다(분산)
             if is_etf:
                 if code not in PAPER_C_ETFS:
@@ -6195,6 +6335,16 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
                     why.append(f"배당 {dy:.1f}%")
                 vals.append({"s": s, "score": score if isinstance(score, (int, float)) else 50.0,
                              "rank_key": (pr, score), "basis": "저평가·고배당 " + "·".join(why)})
+    if key == "J":
+        plan: List[Dict[str, Any]] = []
+        for a in (cfg.get("alloc") or []):
+            s = next((x for x in stocks if x.get("code") == a.get("code")), None)
+            if not s or not s.get("close") or s.get("code") in held:
+                continue
+            plan.append({"s": s, "score": 100.0, "rank_key": (0, 0),
+                         "slot_krw": PAPER_INITIAL * float(a.get("w") or 0) / 100.0,
+                         "basis": f"{a.get('class')} {a.get('w')}% 배분 · {s.get('name')}"})
+        return plan
     if key == "C":
         etfs.sort(key=lambda x: x["rank_key"], reverse=True)
         vals.sort(key=lambda x: x["rank_key"], reverse=True)
@@ -6288,11 +6438,13 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                          indices: List[Dict[str, Any]], fx_rate: float,
                          today: str,
                          now_kst: Optional[dt.datetime] = None,
-                         macro: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """이전 상태를 이어받아 오늘 확정 종가 기준으로 A·B·C·D·E 5팀의 매매·평가를 갱신한다.
+                         macro: Optional[Dict[str, Any]] = None,
+                         reversal: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """이전 상태를 이어받아 오늘 확정 종가 기준으로 A~J 10팀의 매매·평가를 갱신한다.
 
     same bar_date → same result(멱등)이고, 장중에 생성 중인 봉은 매매하지 않는다.
     `macro`(매크로 국면 점수)가 방어(Risk-Off)면 신규 진입 기준 점수를 +3점 올린다(위험 관리).
+    `reversal`(추세 전환 등급)이 경고(2단계 이상)이면 하락장 방어 팀(A·B)은 신규 매수를 멈춘다.
     이미 체결된 내역은 건드리지 않고, 앞으로의 진입 판단에만 적용한다.
     """
     pt: Dict[str, Any] = {}
@@ -6312,8 +6464,9 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                    "label": (macro or {}).get("regime_label") or "중립(Neutral)",
                    "score": (macro or {}).get("score"),
                    "entry_adj": macro_adj,
-                   "note": ("매크로 국면이 방어(Risk-Off)일 때 A·B·D·E 팀의 신규 진입 기준 점수를 "
-                            "+3점 올립니다(C팀은 현금 20% 이상 조건으로 이미 방어적이라 그대로). "
+                   "note": ("매크로 국면이 방어(Risk-Off)일 때 진입 기준 점수가 있는 팀(A·B·D·E·F·H·I)의 "
+                            "신규 진입 기준 점수를 "
+                            "+3점 올립니다(C·G·J는 현금 비중으로 이미 방어적이라 그대로). "
                             "이미 체결된 매매에는 적용하지 않습니다.")}
 
     by_code = {s.get("code"): s for s in stocks}
@@ -6331,6 +6484,17 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
     # 시장별 일봉 날짜(최신순) — 최신 봉이 장중이면 그 앞의 확정 봉까지 거슬러 올라간다.
     market_days = _market_bar_dates(stocks)
 
+    # 🛡 하락장·경고장 방어 판정 재료 — 지수 200일선 위치(시장별)와 추세 전환 등급.
+    idx_above: Dict[str, Optional[bool]] = {}
+    idx_gap: Dict[str, Optional[float]] = {}
+    for i in (indices or []):
+        if i.get("key"):
+            idx_above[i.get("key")] = i.get("above_ma200")
+            idx_gap[i.get("key")] = i.get("ma200_gap_pct")
+    _grade = ((reversal or {}).get("grade") or {})
+    trend_level = int(_grade.get("level") or 0)
+    trend_label = str(_grade.get("label") or "")
+
     facts: List[str] = []
     for key, cfg in PAPER_TEAMS.items():
         team = pt["teams"][key]
@@ -6340,6 +6504,16 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         team["macro"] = {"regime": macro_regime, "label": pt["macro"]["label"],
                          "score": pt["macro"]["score"], "base_min_score": base_min,
                          "min_score": min_score, "adj": min_score - base_min}
+        # 🛡 하락장·경고장 방어(A·B팀) — 지수 200일선 아래 또는 추세전환 경고(2단계 이상)이면 신규 매수 중단.
+        defense = cfg.get("defense") is True
+        dblocks: List[Dict[str, Any]] = list((team.get("defense") or {}).get("blocks") or []) if defense else []
+        stopped: List[Dict[str, Any]] = []
+        if defense:
+            for t in team["trades"]:
+                if t.get("side") == "sell" and str(t.get("reason") or "").startswith("손절"):
+                    if not any(x.get("code") == t.get("code") for x in stopped):
+                        stopped.append({"code": t.get("code"), "name": t.get("name"),
+                                        "date": t.get("date"), "ret_pct": t.get("ret_pct")})
         # --- 1) 새 확정 종가가 들어온 시장만 판정(같은 종가로 두 번 체결 방지)
         for market in ("KR", "US"):
             last = str(team["last_bar"].get(market) or "")
@@ -6356,6 +6530,8 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
             px = {sl.get("code"): (_close_on(sl, bd) or price.get(sl.get("code")))
                   for sl in stocks if (sl.get("market") or "KR") == market}
             # 익절·손절
+            trail = float(cfg.get("trail") or 0)
+            trail_arm = float(cfg.get("trail_arm") or 0)
             for pos in list(team["positions"]):
                 if (pos.get("market") or "KR") != market:
                     continue
@@ -6363,6 +6539,9 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 if not p:
                     continue
                 ret = (p / pos["avg_price"] - 1) * 100
+                if cfg.get("hold"):
+                    # 자산배분형(J팀)은 익절·손절 없이 월말까지 보유한다.
+                    continue
                 # 임계값 경계(예: 정확히 -7.00%)에서 부동소수 오차로 놓치지 않게 아주 작은 여유를 둔다
                 if ret >= cfg["tp"] - 1e-9:
                     _paper_sell(team, pos, p, fx_rate, bd, f"익절 +{cfg['tp']:.0f}% 달성 ({ret:+.1f}%)")
@@ -6370,15 +6549,44 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 elif ret <= -cfg["sl"] + 1e-9:
                     _paper_sell(team, pos, p, fx_rate, bd, f"손절 -{cfg['sl']:.0f}% 이탈 ({ret:+.1f}%)")
                     facts.append(f"{cfg['name']} {pos['name']} 손절 {ret:+.1f}%")
+                elif trail > 0:
+                    # 트레일링 익절(확정봉에서만 고점을 갱신) — 고점 대비 trail% 밀리면 익절
+                    peak = max(float(pos.get("peak_price") or pos["avg_price"]), p)
+                    pos["peak_price"] = peak
+                    peak_ret = (peak / pos["avg_price"] - 1) * 100
+                    give_back = (p / peak - 1) * 100
+                    if ret > 0 and peak_ret >= trail_arm - 1e-9 and give_back <= -trail + 1e-9:
+                        _paper_sell(team, pos, p, fx_rate, bd,
+                                    f"트레일링 익절 고점 대비 {give_back:+.1f}% ({ret:+.1f}%)")
+                        facts.append(f"{cfg['name']} {pos['name']} 트레일링 익절 {ret:+.1f}%")
             # 신규 매수
             free = cfg["max_pos"] - len(team["positions"])
             if not team["day1_done"]:
                 free = min(free, cfg["day1"] - len(team["positions"]))
-            if free > 0:
+            # 🛡 하락장·경고장 방어(A·B): 위험 국면이면 이 시장의 신규 매수를 멈추고 현금을 지킨다.
+            risk: List[str] = []
+            if defense:
+                mname = "코스피" if market == "KR" else "S&P 500"
+                mkey = "KOSPI" if market == "KR" else "SP500"
+                above = idx_above.get(mkey)
+                if above is False:
+                    gap = idx_gap.get(mkey)
+                    risk.append(mname + " 200일선 아래" +
+                                (f"({gap:+.1f}%)" if isinstance(gap, (int, float)) else ""))
+                if trend_level >= 2:
+                    risk.append(f"추세전환 {trend_label or '경고'} {trend_level}단계")
+                if risk and free > 0 and not any(b.get("date") == bd and b.get("market") == market
+                                                 for b in dblocks):
+                    dblocks.append({"date": bd, "market": market, "reasons": risk})
+                    facts.append(f"{cfg['name']} 신규 매수 중단(현금 대기) — " + " · ".join(risk))
+            if free > 0 and not risk:
                 held = {p.get("code") for p in team["positions"]}
                 # 같은 날 판 종목은 그날 다시 사지 않는다(익절·손절 직후 되사기 방지)
                 held |= {t.get("code") for t in team["trades"]
                          if t.get("side") == "sell" and t.get("date") == bd}
+                if defense:
+                    # 손절된 종목은 이 파일럿 기간 동안 재진입하지 않는다(약세장 추격 손절 방지).
+                    held |= {x.get("code") for x in stopped}
                 cands = _paper_candidates(key, stocks, held, c10map, primap)
                 # 새 종가가 들어온 시장의 종목만 신규 매수한다(다른 시장 종목은 그 시장 종가가 확정될 때 산다).
                 # 장중 수집이 그 시장의 장중 현재가로 다른 시장 종목을 사지 않도록 하는 가드.
@@ -6405,14 +6613,46 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                     picked = _strict(cands)[:free]
                 picked = picked[:free]
                 for c in picked:
-                    if team["cash"] < slot * 0.2:
+                    slot_krw = float(c.get("slot_krw") or slot)
+                    if team["cash"] < slot_krw * 0.2:
                         break
                     first_day = not team["day1_done"]
                     why = ("1일 차 초기 분산 매수" if first_day else "신호 매수") + " · " + str(c.get("basis") or "")
-                    if _paper_buy(team, cfg, c, fx_rate, bd, slot, why, px.get(c["s"].get("code"))):
+                    if _paper_buy(team, cfg, c, fx_rate, bd, slot_krw, why, px.get(c["s"].get("code"))):
                         facts.append(f"{cfg['name']} {c['s']['name']} 매수")
             team["last_bar"][market] = bd
         team["day1_done"] = team["day1_done"] or bool(team["positions"] or team["trades"])
+        if defense:
+            # 화면에 한 줄로 보일 방어 상태(현재 지수·등급 기준 — 새 봉이 없어도 매번 계산한다)
+            now_risk: Dict[str, List[str]] = {}
+            for m in ("KR", "US"):
+                mname = "코스피" if m == "KR" else "S&P 500"
+                mkey = "KOSPI" if m == "KR" else "SP500"
+                rs: List[str] = []
+                if idx_above.get(mkey) is False:
+                    gap = idx_gap.get(mkey)
+                    rs.append(mname + " 200일선 아래" +
+                              (f"({gap:+.1f}%)" if isinstance(gap, (int, float)) else ""))
+                if trend_level >= 2:
+                    rs.append(f"추세전환 {trend_label or '경고'} {trend_level}단계")
+                now_risk[m] = rs
+            all_reasons = list(dict.fromkeys([r for rs in now_risk.values() for r in rs]))
+            team["defense"] = {
+                "on": bool(all_reasons),
+                "trend_level": trend_level, "trend_label": trend_label,
+                "markets": {m: {"above_ma200": idx_above.get("KOSPI" if m == "KR" else "SP500"),
+                                "gap_pct": idx_gap.get("KOSPI" if m == "KR" else "SP500"),
+                                "blocked": bool(now_risk[m]), "reasons": now_risk[m]}
+                             for m in ("KR", "US")},
+                "blocks": dblocks[-12:],
+                "stopped": stopped,
+                "rule": ("추세전환 경고(2단계 이상)이거나 해당 시장 지수가 200일선 아래이면 신규 매수를 "
+                         "중단하고 현금을 지킵니다. 손절된 종목은 파일럿 기간 동안 재진입하지 않습니다."),
+                "line": (("🛡 하락장 방어 가동 — 신규 매수 중단(" + " · ".join(all_reasons) +
+                          ") · 손절 종목 재진입 금지 · 현금 대기")
+                         if all_reasons else
+                         "🛡 방어 대기 — 신규 매수 가능(지수 200일선 위 · 추세전환 주의 이하)"),
+            }
 
         # --- 2) 오늘 평가 스냅샷(같은 날짜는 덮어쓴다)
         snap = bar_date.get("KR") or bar_date.get("US") or today
@@ -6498,7 +6738,12 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                      "max_pos": cfg["max_pos"], "tp": cfg["tp"], "sl": cfg["sl"],
                      "chart_weights": dict(cfg["chart_weights"]),
                      "weight_focus": cfg.get("weight_focus"),
-                     "weights_top": _team_top_weights(cfg["chart_weights"], 3)})
+                     "weights_top": _team_top_weights(cfg["chart_weights"], 3),
+                     "defense_rule": bool(cfg.get("defense")),
+                     "defense": team.get("defense") if cfg.get("defense") else None,
+                     "hold": bool(cfg.get("hold")),
+                     "strategy": next((k for k in ("c7", "value", "vcp", "supply") if cfg.get(k)),
+                                      ("asset_alloc" if cfg.get("hold") else "chart"))})
 
     ranking = sorted(PAPER_TEAMS.keys(),
                      key=lambda k: pt["teams"][k]["stats"]["equity"], reverse=True)
@@ -6507,12 +6752,14 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
 
     pt.update({
         "period": {"start": PAPER_START, "end": PAPER_END,
-                   "label": "2026.12.01 ~ 12.31 · 1개월 파일럿",
+                   "label": "2026.12.01 ~ 12.31 · 1개월 파일럿 (A~J 10팀)",
                    "note": "평일 08:30·16:00 수집 때 그 시장의 새 종가로 자동 매수·익절·손절"},
         "initial_capital": PAPER_INITIAL,
         "fx": {"usdkrw": fx_rate, "asof": today},
         "benchmark": bench,
         "ranking": ranking,
+        "defense_note": ("A·B팀은 추세전환 경고(2단계 이상)이거나 해당 시장 지수가 200일선 아래이면 "
+                         "신규 매수를 중단하고 현금으로 대기하며, 손절된 종목은 재진입하지 않습니다."),
         "updated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "bar_dates": bar_date,
         "today_fills": facts,
@@ -7213,12 +7460,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         warn(f"매크로 국면 점수 생성 실패 :: {e}")
         macro = prev.get("macro_regime") or {}
 
-    # A·B·C·D·E 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
+    # A~J 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
     usdkrw = next((x.get("value") for x in (fx.get("items") or [])
                    if x.get("key") == "USDKRW"), None) or 0.0
     try:
         paper = update_paper_trading(prev.get("paper_trading"), stocks, indices, float(usdkrw), today,
-                                     macro=macro)
+                                     macro=macro, reversal=reversal)
     except Exception as e:                     # 모의투자 계산 실패가 전체 수집을 막지 않게 한다
         warn(f"모의투자 갱신 실패 :: {e}")
         paper = prev.get("paper_trading") or {}

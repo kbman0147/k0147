@@ -2397,6 +2397,12 @@ try {
   out.paper.faRows = (ph.match(/class="fa-row"/g) || []).length;
   out.paper.factor = ph.indexOf('13대 차트 기법별 수익 연관성') >= 0;
   out.paper.faReco = ph.indexOf('데이터 기반 추천 가중치') >= 0;
+  out.paper.curves = (ph.match(/class="paper-curves"/g) || []).length;
+  out.paper.legCount = (ph.match(/class="pc-leg"/g) || []).length;
+  out.paper.curveLines = (ph.match(/<polyline /g) || []).length;
+  out.paper.defLine = (ph.match(/class="paper-def on"/g) || []).length;
+  out.paper.defText = ((ph.match(/class="paper-def on"[^>]*>([\s\S]{0,200}?)(?:<\/div>)/) || ["", ""])[1] || "");
+  out.paper.paletteDots = (ph.match(/class="pc-dot"/g) || []).length;
   var bTab = parseEls('[data-paperteam]', ph).filter(function (b) { return b.getAttribute('data-paperteam') === 'B'; })[0];
   if (bTab && bTab._h && bTab._h.click) bTab._h.click();
   var ph2 = (__els['#paperBody'] || {})._html || '';
@@ -5370,22 +5376,27 @@ fetch = function(){ return {
         ("부족 영역 추천·차트 바로가기",
          (strat.get("picks") or 0) >= 1 and bool(strat.get("chartBtn"))),
         ("성향 전환 반영(공격 성장형)", bool(strat.get("switched")) and strat.get("stored") == "growth"),
-        ("모의투자 탭·리더보드 5팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
-            and paper.get("leaderRows") == 5 and bool(paper.get("leaderHasRank"))),
+        ("모의투자 탭·리더보드 10팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
+            and paper.get("leaderRows") == 10 and bool(paper.get("leaderHasRank"))),
         ("모의투자 기간 배너", bool(paper.get("banner"))),
-        ("모의투자 팀 탭 5개", paper.get("teams") == 5),
+        ("모의투자 팀 탭 10개", paper.get("teams") == 10),
+        ("10팀 자산 곡선 비교 차트·범례", (paper.get("curves") or 0) == 1
+            and (paper.get("curveLines") or 0) >= 10 and (paper.get("legCount") or 0) >= 10),
+        ("팀 색 표시(탭·리더보드 10팀)", (paper.get("paletteDots") or 0) >= 20),
+        ("🛡 하락장 방어 규칙 줄", (paper.get("defLine") or 0) >= 1
+            and str(paper.get("defText") or "").count("방어") >= 1),
         ("모의투자 보유 포지션 3종목 이상", (paper.get("posRows") or 0) >= 3),
         ("모의투자 체결 일지", (paper.get("tradeRows") or 0) >= 3),
         ("모의투자 팀 전환", bool(paper.get("switched"))),
         ("팀별 적용 가중치 TOP3 배지", (paper.get("weightBadges") or 0) >= 3
             and paper.get("weightFocus") is True),
-        ("13대 기법 가중치 분포표(13행 × 7열)", (paper.get("wmatrixRows") or 0) == 13
-            and (paper.get("wmatrixCols") or 0) == 7 and bool(paper.get("wperfRows"))),
+        ("13대 기법 가중치 분포표(13행 × 12열)", (paper.get("wmatrixRows") or 0) == 13
+            and (paper.get("wmatrixCols") or 0) == 12 and bool(paper.get("wperfRows"))),
         ("기법별 성과 연관성 13행 분석", (paper.get("faRows") or 0) == 13
             and bool(paper.get("factor")) and bool(paper.get("faReco"))),
         ("모의투자 undefined/NaN 없음", not paper.get("bad")),
-        ("모의투자 원금 1억·5팀 저장", paper_md.get("initial_capital") == 100000000
-            and len(paper_md.get("teams") or {}) == 5),
+        ("모의투자 원금 1억·10팀 저장", paper_md.get("initial_capital") == 100000000
+            and len(paper_md.get("teams") or {}) == 10),
         ("팀별 chart_weights 합계 100 · 13기법", all(
             sum((t.get("chart_weights") or {}).values()) == 100
             and len(t.get("chart_weights") or {}) == 13

@@ -153,6 +153,9 @@ function parseEls(sel, html) {
   else if (sel === '[data-mx]') attr = 'data-mx';
   else if (sel === '[data-usleg]') attr = 'data-usleg';
   else if (sel === '[data-usmode]') attr = 'data-usmode';
+  else if (sel === '[data-fedspan]') attr = 'data-fedspan';
+  else if (sel === '[data-fedmode]') attr = 'data-fedmode';
+  else if (sel === '[data-fedleg]') attr = 'data-fedleg';
   else if (sel === '[data-pfimport]') attr = 'data-pfimport';
   else if (sel === '[data-pfapply]') attr = 'data-pfapply';
   else if (sel === '[data-pftcancel]') attr = 'data-pftcancel';
@@ -660,7 +663,7 @@ try {
   out.macroRegime.html = mh;
   out.macroRegime.head = mh.indexOf('매크로 국면 점수') >= 0;
   out.macroRegime.tiles = (mh.match(/class="mg-tile /g) || []).length;
-  out.macroRegime.names = ['유동성', '국채금리', '원/달러', '국제유가', '미국 실업률', 'D램']
+  out.macroRegime.names = ['유동성', '통화정책', '원/달러', '국제유가', '미국 실업률', 'D램']
     .filter(function (n) { return mh.indexOf(n) >= 0; }).length;
   out.macroRegime.gauge = mh.indexOf('mg-gauge') >= 0 && mh.indexOf('mg-tick at42') >= 0
     && mh.indexOf('mg-tick at62') >= 0;
@@ -670,6 +673,8 @@ try {
   out.macroRegime.advice = (mh.match(/<li>/g) || []).length >= 1;
   out.macroRegime.news = mh.indexOf('D램 업황 근거') >= 0;
   out.macroRegime.basis = mh.indexOf('계산 기준·출처') >= 0;
+  out.macroRegime.fed = mh.indexOf('class="fed-line"') >= 0 && mh.indexOf('연준 기준금리') >= 0
+    && mh.indexOf('2년물') >= 0 && mh.indexOf('괴리') >= 0;
   out.macroRegime.bad = /\bundefined\b/.test(mh) || /\bNaN\b/.test(mh);
 } catch (e) { out.errors.push('macroRegime: ' + e); }
 
@@ -1096,6 +1101,80 @@ try {
         out.usspread.onLines = ((__els['#usHost'] || {})._html.match(/class="us-line /g) || []).length;
       }
     } catch (e) { out.errors.push('us legend: ' + e); }
+  })();
+
+  // 🇺🇸 미국 기준금리 사이클 vs 3대 주가지수 — 채권 탭 세 번째 시계열 카드(out.fed)
+  out.fed = {};
+  var fedh = (__els['#fedHost'] || {})._html || '';
+  out.fed.bytes = fedh.length;
+  out.fed.card = fedh.indexOf('미국 기준금리 사이클 vs 3대 주가지수') >= 0;
+  out.fed.spans = (fedh.match(/data-fedspan="(all|20|10|5)"/g) || []).length;
+  out.fed.defaultOn = fedh.indexOf('class="mx-seg-btn on" role="tab" data-fedspan="all"') >= 0;
+  out.fed.modes = (fedh.match(/data-fedmode="(base|actual)"/g) || []).length;
+  out.fed.lines = (fedh.match(/class="fed-seq /g) || []).length;
+  out.fed.legend = (fedh.match(/data-fedleg=/g) || []).length;
+  out.fed.kpis = (fedh.match(/class="fed-kpi /g) || []).length;
+  out.fed.band = (fedh.match(/class="fed-band"/g) || []).length;
+  out.fed.step = (fedh.match(/class="fed-seq rate"/g) || []).length;
+  out.fed.axisL = (fedh.match(/class="fed-axis rate"/g) || []).length;
+  out.fed.axisR = (fedh.match(/class="fed-axis idx"/g) || []).length;
+  out.fed.tip = fedh.indexOf('class="fed-tip') >= 0;
+  out.fed.cols = (fedh.match(/<th>/g) || []).length;
+  out.fed.rows = (fedh.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1;
+  out.fed.line = fedh.indexOf('class="fed-line"') >= 0 && fedh.indexOf('연준 기준금리') >= 0
+    && fedh.indexOf('괴리') >= 0 && fedh.indexOf('선반영') >= 0;
+  out.fed.gapBadge = (fedh.match(/class="fed-gap (above|below|bal)"/g) || []).length;
+  out.fed.insight = { card: ciOf(fedh) !== '', lines: ciLines(fedh),
+    cycle: ciOf(fedh).indexOf('금리 사이클') >= 0, gap: ciOf(fedh).indexOf('선반영') >= 0,
+    stocks: ciOf(fedh).indexOf('주가') >= 0, bad: /\bundefined\b|\bNaN\b/.test(ciOf(fedh)) };
+  out.fed.bad = /\bundefined\b/.test(fedh) || /\bNaN\b/.test(fedh);
+  out.fed.data = (function () {
+    var U = (DATA || {}).us_rate_series || {};
+    var s = U.series || {}, c = U.cycle || {};
+    return { months: (s.months || []).length,
+      counts: ['rate', 'sp500', 'nasdaq', 'dow', 'us2y', 'gap']
+        .map(function (k) { return (s[k] || []).filter(function (v) { return v !== null; }).length; }),
+      first: (s.months || [])[0], asof: (s.months || [])[(s.months || []).length - 1],
+      label: c.label, gap: c.gap_pctp, gapState: c.gap_state, cycle: c.cycle,
+      chg6: c.chg6m_bp, band: U.gap_months || 0 };
+  })();
+  // 기간·줌·범례 버튼을 실제로 눌러 본다
+  (function () {
+    var spans = fresh('[data-fedspan]', '#fedHost');
+    out.fed.spanCount = spans.length;
+    out.fed.switch = {};
+    var byId = {};
+    spans.forEach(function (b) { byId[b.getAttribute('data-fedspan')] = b; });
+    ['20', '10', '5', 'all'].forEach(function (sid) {
+      try {
+        byId[sid]._h.click();
+        var h = (__els['#fedHost'] || {})._html || '';
+        out.fed.switch[sid] = {
+          on: h.indexOf('class="mx-seg-btn on" role="tab" data-fedspan="' + sid + '"') >= 0,
+          rows: (h.split('<tbody>')[1] || '').split('</tbody>')[0].split('<tr>').length - 1,
+          lines: (h.match(/class="fed-seq /g) || []).length,
+          bad: /\bundefined\b|\bNaN\b/.test(h)
+        };
+      } catch (e) { out.errors.push('fed switch ' + sid + ': ' + e); }
+    });
+    try {
+      var act = fresh('[data-fedmode]', '#fedHost').filter(function (b) { return b.getAttribute('data-fedmode') === 'actual'; })[0];
+      act._h.click();
+      var h2 = (__els['#fedHost'] || {})._html || '';
+      out.fed.actualOn = h2.indexOf('class="fed-mode-btn on" data-fedmode="actual"') >= 0;
+      out.fed.actualBad = /\bundefined\b|\bNaN\b/.test(h2);
+      var base = fresh('[data-fedmode]', '#fedHost').filter(function (b) { return b.getAttribute('data-fedmode') === 'base'; })[0];
+      base._h.click();
+      var h3 = (__els['#fedHost'] || {})._html || '';
+      out.fed.baseBack = h3.indexOf('class="fed-mode-btn on" data-fedmode="base"') >= 0;
+      var leg = fresh('[data-fedleg]', '#fedHost').filter(function (b) { return b.getAttribute('data-fedleg') === 'nasdaq'; })[0];
+      leg._h.click();
+      var h4 = (__els['#fedHost'] || {})._html || '';
+      out.fed.offLines = (h4.match(/class="fed-seq /g) || []).length;
+      out.fed.offLegend = (h4.match(/class="fed-legend-item nasdaq off"/g) || []).length;
+      leg._h.click();
+      out.fed.backLines = ((__els['#fedHost'] || {})._html.match(/class="fed-seq /g) || []).length;
+    } catch (e) { out.errors.push('fed mode/legend: ' + e); }
   })();
 
   // 지수 탭으로 되돌린다
@@ -2851,6 +2930,45 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     }
     """
 
+    FED_JS = r"""
+    () => {
+      const card = document.querySelector('.fed-card');
+      const svg = document.querySelector('.fed-chart');
+      if (!card || !svg) return null;
+      const cr = card.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+      const kp = document.querySelector('.fed-kpis');
+      const segs = [...document.querySelectorAll('[data-fedspan]')];
+      const lines = [...document.querySelectorAll('.fed-chart .fed-seq')];
+      const modes = [...document.querySelectorAll('[data-fedmode]')];
+      const line = document.querySelector('.fed-line');
+      return {
+        vw: innerWidth, docW: document.documentElement.scrollWidth,
+        cardW: cr.width, cardRight: cr.right, svgW: sr.width, svgH: sr.height,
+        segs: segs.map(b => b.getAttribute('data-fedspan')),
+        segLabel: segs.map(b => b.textContent.trim()),
+        on: segs.filter(b => b.classList.contains('on')).map(b => b.getAttribute('data-fedspan')),
+        segNowrap: segs.every(b => getComputedStyle(b).whiteSpace === 'nowrap'),
+        segRows: [...new Set(segs.map(b => Math.round(b.getBoundingClientRect().top)))].length,
+        modes: modes.map(b => b.getAttribute('data-fedmode')),
+        lines: lines.length, paths: lines.map(p => (p.getAttribute('d') || '').slice(0, 1)),
+        badPath: lines.filter(p => /NaN|undefined|null/.test(p.getAttribute('d') || '')).length,
+        band: document.querySelectorAll('.fed-band').length,
+        step: document.querySelectorAll('.fed-seq.rate').length,
+        kpis: document.querySelectorAll('.fed-kpi').length,
+        kpiCols: kp ? getComputedStyle(kp).gridTemplateColumns.split(' ').length : 0,
+        legs: document.querySelectorAll('[data-fedleg]').length,
+        rows: document.querySelectorAll('.fed-table tbody tr').length,
+        cols: document.querySelectorAll('.fed-table thead th').length,
+        lineTxt: line ? (line.innerText || '').replace(/\s+/g, ' ').trim() : '',
+        rangeTxt: (card.querySelector('.block-title .hint') || {}).textContent || '',
+        gapBadges: document.querySelectorAll('.fed-gap.above, .fed-gap.below, .fed-gap.bal').length,
+        bannerOver: line ? line.getBoundingClientRect().right > cr.right + 1 : false,
+        bad: /\bundefined\b|\bNaN\b/.test(card.innerHTML),
+        tip: !!document.querySelector('.fed-tip')
+      };
+    }
+    """
+
     HEAT_JS = r"""
     () => {
       const map = document.querySelector('#sectorMap');
@@ -3134,11 +3252,32 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px 금리차 카드 0.00%p 기준선·상태 배지 {usm.get('badges')}",
                      bool(usm.get("zero")) and len(usm.get("badges") or []) >= 1),
                 ]
+                # (4-b-2-2) 같은 채권 탭 — 미국 기준금리 사이클 vs 3대 주가지수(모바일)
+                pg.wait_for_selector('.fed-chart', timeout=30000)
+                pg.wait_for_timeout(200)
+                fdm = pg.evaluate(FED_JS) or {}
+                out += [
+                    (f"{w}px 기준금리 카드: 선 {fdm.get('lines')}개(계단 {fdm.get('step')}) · KPI {fdm.get('kpis')}개 · "
+                     f"띠 {fdm.get('band')}개 · 범례 {fdm.get('legs')}개",
+                     fdm.get("lines") == 4 and fdm.get("step") == 1 and fdm.get("kpis") == 3
+                     and (fdm.get("band") or 0) >= 100 and (fdm.get("legs") or 0) == 4
+                     and not fdm.get("bad") and fdm.get("badPath") == 0),
+                    (f"{w}px 기준금리 카드 가로 넘침 없음(카드 {fdm.get('cardW', 0):.0f} ≤ 화면 {fdm.get('vw')} · 문서 {fdm.get('docW')})",
+                     (fdm.get("cardRight") or 0) <= (fdm.get("vw") or 0) + 0.5
+                     and (fdm.get("docW") or 0) <= (fdm.get("vw") or 0) + 1 and not fdm.get("bannerOver")),
+                    (f"{w}px 기준금리 카드 KPI 2열(기준금리 칸은 폭 전체)", fdm.get("kpiCols") == 2),
+                    (f"{w}px 기준금리 카드 기간 버튼 {len(fdm.get('segLabel') or [])}개 한 줄({', '.join(fdm.get('segLabel') or [])})",
+                     len(fdm.get("segs") or []) == 4 and bool(fdm.get("segNowrap")) and fdm.get("segRows") == 1),
+                    (f"{w}px 선반영 한 줄: '{str(fdm.get('lineTxt'))[:38]}'",
+                     bool(fdm.get("lineTxt")) and "연준 기준금리" in (fdm.get("lineTxt") or "")
+                     and "괴리" in (fdm.get("lineTxt") or "") and (fdm.get("gapBadges") or 0) >= 1),
+                ]
 
                 # (4-b-3) 💡 차트 해석 박스 — 수익률 곡선·4대 거시 변수·금리차 카드 아래에 3줄씩
                 _cy = insight_probe(pg, '.bond-curve-card')
                 _mxi = insight_probe(pg, '.mx-card')
                 _usi = insight_probe(pg, '.us-card')
+                _fdi = insight_probe(pg, '.fed-card')
                 out += [
                     (f"{w}px 💡 수익률 곡선 해석 박스 {_cy.get('lines')}줄 '{str(_cy.get('tag'))[:14]}'",
                      bool(_cy.get("found")) and _cy.get("lines") == 2 and not _cy.get("over")
@@ -3149,9 +3288,12 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{w}px 💡 금리차 해석 박스 {_usi.get('lines')}줄 '{str(_usi.get('tag'))[:14]}'",
                      bool(_usi.get("found")) and _usi.get("lines") == 3 and not _usi.get("over")
                      and not _usi.get("bad") and ("금리차" in (_usi.get("text") or ""))),
-                    (f"{w}px 해석 박스 3개 모두 카드 폭 안(문서 {(_mxi.get('docW') or 0)} ≤ 화면 {w})",
-                     all((x.get("docW") or 0) <= w + 1 for x in (_cy, _mxi, _usi))
-                     and all((x.get("ciW") or 0) <= (x.get("cardW") or 0) + 0.5 for x in (_cy, _mxi, _usi))),
+                    (f"{w}px 💡 기준금리 해석 박스 {_fdi.get('lines')}줄 '{str(_fdi.get('tag'))[:16]}'",
+                     bool(_fdi.get("found")) and _fdi.get("lines") == 3 and not _fdi.get("over")
+                     and not _fdi.get("bad") and ("선반영" in (_fdi.get("text") or ""))),
+                    (f"{w}px 해석 박스 4개 모두 카드 폭 안(문서 {(_mxi.get('docW') or 0)} ≤ 화면 {w})",
+                     all((x.get("docW") or 0) <= w + 1 for x in (_cy, _mxi, _usi, _fdi))
+                     and all((x.get("ciW") or 0) <= (x.get("cardW") or 0) + 0.5 for x in (_cy, _mxi, _usi, _fdi))),
                 ]
                 # 단위를 바꾸면 해석 문구도 그 단위 데이터로 바뀐다(월 → 연)
                 _mx_before = _mxi.get("text") or ""
@@ -3966,6 +4108,64 @@ def browser_checks(expect_top: str, expect_top_weight: float):
               return { hidden: t.hidden, text: t.textContent.replace(/\\s+/g, ' ').trim() }; }""")
             out.append((f"금리차 카드 툴팁: '{utip['text'][:70]}'",
                         (not utip["hidden"]) and all(k in utip["text"] for k in ("10Y−2Y", "S&P 500", "코스피"))))
+            # (4-e) 🇺🇸 미국 기준금리 사이클 vs 3대 주가지수(데스크톱) — 기간·모드·범례·툴팁
+            pg.wait_for_selector('.fed-chart', timeout=30000)
+            pg.wait_for_timeout(200)
+            fd0 = pg.evaluate(FED_JS) or {}
+            out += [
+                (f"1280px 기준금리 카드: 선 {fd0.get('lines')}개 · KPI {fd0.get('kpis')}개 · 띠 {fd0.get('band')}개 · 표 {fd0.get('cols')}열",
+                 fd0.get("lines") == 4 and fd0.get("kpis") == 3 and (fd0.get("band") or 0) >= 100
+                 and fd0.get("cols") == 8 and not fd0.get("bad") and fd0.get("badPath") == 0),
+                (f"1280px 기준금리 카드 KPI 3열 · 범례 {fd0.get('legs')}개 · 기간 {fd0.get('segs')}(기본 {fd0.get('on')})",
+                 fd0.get("kpiCols") == 3 and (fd0.get("legs") or 0) == 4
+                 and (fd0.get("segs") or []) == ["all", "20", "10", "5"] and (fd0.get("on") or []) == ["all"]),
+            ]
+            _frange = {}
+            for _fid in ("20", "10", "5", "all"):
+                pg.locator(f'[data-fedspan="{_fid}"]').click()
+                pg.wait_for_timeout(220)
+                st = pg.evaluate(FED_JS) or {}
+                _frange[_fid] = str((st.get("rangeTxt") or "").split(" ~ ")[0])
+                out.append((f"1280px 기준금리 '{_fid}' 전환 → 구간 '{str(st.get('rangeTxt'))[:26]}' · 표 {st.get('rows')}행 · 선 {st.get('lines')}개",
+                            (st.get("rows") or 0) >= 12 and st.get("on") == [_fid]
+                            and st.get("lines") == 4 and not st.get("badPath")))
+            out.append((f"1280px 기준금리 기간이 구간 라벨에 그대로 반영({_frange.get('all')}/{_frange.get('20')}/{_frange.get('10')}/{_frange.get('5')})",
+                        _frange.get("all", "").startswith("1992")
+                        and _frange.get("20", "") > _frange.get("all", "zzz")
+                        and _frange.get("10", "") > _frange.get("20", "zzz")
+                        and _frange.get("5", "") > _frange.get("10", "zzz")))
+            pg.locator('[data-fedmode="actual"]').click()
+            pg.wait_for_timeout(220)
+            fact = pg.evaluate("""() => {
+              const ax = [...document.querySelectorAll('.fed-axis.idx')].map(t => t.textContent.trim());
+              const on = [...document.querySelectorAll('[data-fedmode].on')].map(b => b.getAttribute('data-fedmode'));
+              return { axes: ax, on: on, lines: document.querySelectorAll('.fed-chart .fed-seq').length,
+                       bad: /\\bundefined\\b|\\bNaN\\b/.test(document.querySelector('.fed-card').innerHTML) };
+            }""") or {}
+            pg.locator('[data-fedmode="base"]').click()
+            pg.wait_for_timeout(220)
+            fbak = pg.evaluate(FED_JS) or {}
+            out.append((f"1280px 기준금리 '실제 지수' 전환 → 우측 축 {fact.get('axes', [])[:3]}",
+                        fact.get("on") == ["actual"] and fact.get("lines") == 4 and not fact.get("bad")
+                        and any("," in a for a in (fact.get("axes") or []))))
+            pg.locator('[data-fedleg="nasdaq"]').click()
+            pg.wait_for_timeout(200)
+            foff = pg.evaluate(FED_JS) or {}
+            pg.locator('[data-fedleg="nasdaq"]').click()
+            pg.wait_for_timeout(200)
+            fback = pg.evaluate(FED_JS) or {}
+            out.append((f"기준금리 카드 범례 클릭 → 나스닥선 끔(선 {foff.get('lines')}개) → 되살림({fback.get('lines')}개)",
+                        foff.get("lines") == 3 and fback.get("lines") == 4))
+            pg.locator('.fed-chart').scroll_into_view_if_needed()
+            pg.wait_for_timeout(150)
+            _fbox = pg.evaluate("""() => { const r = document.querySelector('.fed-chart').getBoundingClientRect();
+              return { x: r.x, y: r.y, w: r.width, h: r.height }; }""")
+            pg.mouse.move(_fbox["x"] + _fbox["w"] * 0.55, _fbox["y"] + _fbox["h"] * 0.5)
+            pg.wait_for_timeout(250)
+            ftip = pg.evaluate("""() => { const t = document.querySelector('.fed-tip');
+              return { hidden: t.hidden, text: t.textContent.replace(/\\s+/g, ' ').trim() }; }""")
+            out.append((f"기준금리 카드 툴팁: '{ftip['text'][:60]}'",
+                        (not ftip["hidden"]) and all(k in ftip["text"] for k in ("기준금리", "2년물", "S&P 500", "나스닥", "다우"))))
             pg.mouse.move(5, 5)
             ctx.close()
 
@@ -5008,6 +5208,10 @@ fetch = function(){ return {
         ("🧭 2단계 매크로 국면·미 10년 금리", bool(_dec) and (_mr0.get("regime_label") or "###") in _dec
             and ("%.3f%%" % _dec_bond["US10Y"]["value"]) in _dec
             and ("%.3f%%" % _dec_bond["KR10Y"]["value"]) in _dec),
+        ("🧭 2단계 연준 기준금리·2년 괴리(선반영)", bool(_dec)
+            and ((_mr0.get("fed") or {}).get("label") or "###") in _dec
+            and "연준 기준금리" in _dec and "시장 선반영" in _dec
+            and ((_mr0.get("fed") or {}).get("gap_label") or "###") in _dec),
         ("🧭 3단계 외국인 현물·비차익·ADR", bool(_dec) and _dec_f is not None
             and _dec_eok(_dec_f).replace(",", "") in _dec.replace(",", "")
             and _dec_eok(((_sp0.get("program") or {}).get("KOSPI") or {}).get("non_arbitrage")).replace(",", "")
@@ -5739,6 +5943,7 @@ fetch = function(){ return {
             and INDEX_HTML.find('id="indexOpinion"') < INDEX_HTML.find('id="indexRegions"')),
         ("🌐 매크로 국면 카드 자리", INDEX_HTML.find('id="macroRegime"') >= 0),
         ("매크로 6개 변수 타일", (mg.get("tiles") or 0) == 6 and (mg.get("names") or 0) == 6),
+        ("🌐 매크로 카드에 연준 기준금리·2년물 괴리(선반영) 한 줄", bool(mg.get("fed"))),
         ("매크로 점수 게이지·구간 눈금", bool(mg.get("gauge"))),
         ("매크로 판정·점수 표시", bool(mg.get("regime")) and bool(mg.get("score"))),
         ("매크로 변수별 기여도", (mg.get("contrib") or 0) >= 4),
@@ -5839,6 +6044,44 @@ fetch = function(){ return {
          len(set(((usr.get("switch") or {}).get(k) or {}).get("insight") or ""
                  for k in ("daily", "weekly", "monthly", "yearly"))) == 4),
         ("금리차 해석 undefined/NaN 없음", not (usr.get("insight") or {}).get("bad")),
+    ]
+
+    # ---- 🇺🇸 미국 기준금리 사이클 vs 3대 주가지수 (채권 탭 세 번째 시계열 카드) ----
+    fdr = res.get("fed") or {}
+    fdd = fdr.get("data") or {}
+    _fcounts = fdd.get("counts") or [0, 0, 0, 0, 0, 0]
+    _fsw = fdr.get("switch") or {}
+    _f0 = json.loads(DATA).get("us_rate_series") or {}
+    _fc = _f0.get("cycle") or {}
+    checks += [
+        ("기준금리 vs 3대 지수 카드(S&P 500·나스닥·다우)", bool(fdr.get("card"))),
+        ("기준금리 카드 기간 4종(전체·20년·10년·5년, 기본 전체)", (fdr.get("spans") or 0) == 4
+         and bool(fdr.get("defaultOn"))),
+        ("기준금리 카드 지수 표시 전환(시작=100 / 실제 지수)", (fdr.get("modes") or 0) == 2
+         and bool(fdr.get("actualOn")) and bool(fdr.get("baseBack")) and not fdr.get("actualBad")),
+        ("기준금리 계단선 + 목표범위(상·하단) 띠", bool(fdr.get("step")) and (fdr.get("band") or 0) >= 100),
+        ("왼쪽 기준금리(%) 축 + 오른쪽 지수 축", (fdr.get("axisL") or 0) >= 4 and (fdr.get("axisR") or 0) >= 4),
+        ("계열 4개 선 · 범례 4개 · 범례 토글(4→3→4)", (fdr.get("lines") or 0) == 4 and (fdr.get("legend") or 0) == 4
+         and fdr.get("offLines") == 3 and fdr.get("backLines") == 4 and (fdr.get("offLegend") or 0) == 1),
+        ("KPI 3개(기준금리·2년물·시장 선반영)", (fdr.get("kpis") or 0) == 3),
+        ("현재 기준금리 · 2년물 · 괴리(선반영)를 한 줄로", bool(fdr.get("line")) and (fdr.get("gapBadge") or 0) >= 1),
+        ("상세 표 8열(월·기준금리·2년물·괴리·선반영·3지수)", (fdr.get("cols") or 0) == 8 and (fdr.get("rows") or 0) >= 12),
+        ("크로스헤어 툴팁 자리", bool(fdr.get("tip"))),
+        ("기간 전환(20년·10년·5년·전체) 모두 선·표 유지", all((_fsw.get(k) or {}).get("on")
+            and int((_fsw.get(k) or {}).get("rows") or 0) >= 5 and int((_fsw.get(k) or {}).get("lines") or 0) == 4
+            and not (_fsw.get(k) or {}).get("bad") for k in ("20", "10", "5", "all"))),
+        ("기준금리 월별 1992~ · 6계열 400개월 이상", (fdd.get("months") or 0) >= 400 and min(_fcounts) >= 400
+         and str(fdd.get("first"))[:4] == "1992"),
+        ("사이클 판정(기준금리 " + str(_fc.get("label")) + " · 6개월 " + str(_fc.get("chg6m_bp")) +
+         "bp · 2년 괴리 " + str(_fc.get("gap_pctp")) + "%p " + str(_fc.get("gap_label")) + ")",
+         bool(_fc.get("label")) and _fc.get("cycle") in ("hike", "cut", "hold")
+         and _fc.get("gap_state") in ("above", "below", "bal") and _fc.get("us2") is not None),
+        ("기준금리 카드 undefined/NaN 없음", not fdr.get("bad")),
+        ("💡 기준금리 해석 박스(금리 사이클·선반영·주가 3줄)",
+         bool((fdr.get("insight") or {}).get("card")) and (fdr.get("insight") or {}).get("lines") == 3
+         and bool((fdr.get("insight") or {}).get("cycle")) and bool((fdr.get("insight") or {}).get("gap"))
+         and bool((fdr.get("insight") or {}).get("stocks"))),
+        ("기준금리 해석 undefined/NaN 없음", not (fdr.get("insight") or {}).get("bad")),
     ]
 
     # ---- 📊 업종별·테마별 등락 히트맵(트리맵) ----

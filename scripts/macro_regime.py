@@ -8,12 +8,24 @@
 
   · component 6개 (각 0~100점, 50 = 중립)
       1. 유동성         20%  고객예탁금 20거래일 추세 + 신용잔고/예탁금 비율의 안정
-      2. 금리·금리차    20%  미국 10년물 수준·20일 변화 + 10Y−2Y 금리차(역전 해소 방향) + 한국 10년물
+      2. 통화정책·금리  20%  미국 10년물 수준·20일 변화 + **미국 기준금리 사이클과 선반영(2년물 괴리)**
+                             + 10Y−2Y 금리차(역전 해소 방향) + 한국 10년물
       3. 원/달러 환율   15%  1,300원 기준 수준 + 20·60일 원화 강약
       4. 국제유가       15%  WTI 수준(인플레 부담) + 20·60일 급등·급락
       5. 미국 실업률    15%  FRED UNRATE 수준 + 3개월 변화 + 삼 법칙(Sahm rule) 경보
       6. D램·반도체     15%  필라델피아 반도체지수(^SOX) + 마이크론(MU) + 삼성전자·SK하이닉스 모멘텀
   · `score` 가중합(가용 변수만으로 재정규화) → `regime` 공격(≥62)/중립(42~61)/방어(≤41)
+  · `fed` — 지금 기준금리 사이클(목표범위·직전 변동·6개월 누적·2년물 괴리 선반영)
+
+왜 ‘인상’ 자체가 아니라 ‘선반영’을 보나
+--------------------------------------
+기준금리 인상은 결정 전에 이미 시장 금리·주가에 반영된다. 그래서 ‘지난번에 올렸다’를
+새 악재처럼 크게 세면 이미 지나간 재료를 두 번 세게 된다. 시장이 앞으로를 어떻게 값에
+넣고 있는지는 정책금리 기대가 가장 민감하게 붙는 **2년물 − 기준금리 상단**으로 읽는다.
+
+  · US2Y − 기준금리 상단 > +0.50%p → 추가 인상 선반영(긴축 압력, 감점)
+  · US2Y − 기준금리 상단 < −0.50%p → 인하 선반영(완화 기대, 가점)
+  · 그 사이                          → 균형(중립, 최근 기준금리 사이클만 보조 반영)
 
 어디에 쓰나
 -----------
@@ -47,7 +59,7 @@ TRENDFORCE_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StockInsight/1.0)"
 
 WEIGHTS: List[Tuple[str, str, str, int]] = [
     ("liquidity", "유동성", "💧", 20),
-    ("rates", "국채금리·금리차", "🏦", 20),
+    ("rates", "통화정책·금리", "🏦", 20),
     ("fx", "원/달러 환율", "💱", 15),
     ("oil", "국제유가(WTI)", "🛢️", 15),
     ("unemployment", "미국 실업률", "👷", 15),
@@ -259,8 +271,18 @@ def score_liquidity(kr: Optional[Dict[str, Any]], prev: Optional[Dict[str, Any]]
 def score_rates(bonds: Optional[Dict[str, Any]], macro_series: Optional[Dict[str, Any]],
                 us_spread: Optional[Dict[str, Any]],
                 us10_series: Optional[Dict[str, float]] = None,
-                spread_series: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
-    """미국 10년물 수준·변화 + 10Y−2Y(역전 해소 방향) + 한국 10년물."""
+                spread_series: Optional[Dict[str, float]] = None,
+                fed: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """미국 10년물 수준·변화 + 기준금리 사이클·선반영(2년물 괴리) + 10Y−2Y + 한국 10년물.
+
+    기준금리 인상 자체는 시장에 이미 반영돼 있으므로, ‘지난 변동’보다 **2년물 금리가
+    기준금리 상단보다 얼마나 높/낮은지(선반영)** 와 2년물의 최근 방향을 핵심 신호로 본다.
+    """
+    fed = fed or {}
+    fed_gap = _num(fed.get("gap_pctp"))
+    fed_cycle = str(fed.get("cycle") or "")
+    fed_edge = _num(fed.get("gap_edge")) or 0.5
+    us2_chg20 = _num(fed.get("us2_chg20_bp"))
     bitems = (bonds or {}).get("items") or []
     us10 = _num((_item(bitems, "US10Y") or {}).get("value"))
     kr10 = _num(((_item(bitems, "KR10Y") or {}).get("value")))
@@ -281,8 +303,8 @@ def score_rates(bonds: Optional[Dict[str, Any]], macro_series: Optional[Dict[str
         kr10 = _ffill(kr_hist)[-1] if kr_hist else None
     kr10_d = _diff(kr_hist, 20) if kr_hist else None
 
-    if us10 is None and kr10 is None and spread is None:
-        return {"key": "rates", "name": "국채금리·금리차", "emoji": "🏦", "weight": 20,
+    if us10 is None and kr10 is None and spread is None and fed_gap is None:
+        return {"key": "rates", "name": "통화정책·금리", "emoji": "🏦", "weight": 20,
                 "score": None, "state": "자료 없음", "tone": "neutral", "value": "—",
                 "basis": [], "contribution": 0, "source": "CNBC·FRED·ECOS",
                 "asof": (bonds or {}).get("note") and None}
@@ -293,8 +315,35 @@ def score_rates(bonds: Optional[Dict[str, Any]], macro_series: Optional[Dict[str
         s = 50.0 - _cl((us10 - 4.0) * 14.0, -6, 22)
         if us10_d is not None:
             s -= _cl(us10_d * 12.0, -8, 8)        # 금리 급등은 부담
-        subs.append((_clamp(s), 0.5))
+        subs.append((_clamp(s), 0.30))
         basis.append(f"미국 10년물 {us10:.2f}%" + (f" (20일 {us10_d:+.2f}%p)" if us10_d is not None else ""))
+    # ---- 기준금리 사이클 + 선반영(2년물 − 기준금리 상단). 이 변수의 핵심 축이다.
+    if fed_gap is not None:
+        if fed_gap > fed_edge:
+            s = 50.0 - min(20.0, 8.0 + (fed_gap - fed_edge) * 25.0)   # 추가 인상 선반영 = 긴축 압력
+        elif fed_gap < -fed_edge:
+            s = 50.0 + min(18.0, 8.0 + (-fed_edge - fed_gap) * 25.0)  # 인하 선반영 = 완화 기대
+        else:
+            # 균형 구간 — 최근 기준금리 사이클만 보조로 반영한다(연속 인상 = 감점, 인하 전환 = 가점).
+            s = 50.0 + ({"hike": -6.0, "cut": 6.0}.get(fed_cycle, 0.0))
+        subs.append((_clamp(s), 0.28))
+        if fed.get("label"):
+            bits = [f"연준 기준금리 {fed.get('label')}"]
+            if fed.get("last_bp") is not None:
+                bits.append(f"{str(fed.get('last_date') or '')[:10]} {int(fed.get('last_bp')):+d}bp")
+            if fed.get("chg6m_bp") is not None:
+                bits.append(f"6개월 {int(fed.get('chg6m_bp')):+d}bp")
+            bits.append(str(fed.get("cycle_label") or ""))
+            basis.append(" · ".join(b for b in bits if b))
+        if fed.get("us2") is not None:
+            up = _num(fed.get("upper"))
+            basis.append(f"2년물 {float(fed['us2']):.2f}%"
+                         + (f" − 기준금리 상단 {up:.2f}%" if up is not None else "")
+                         + f" = {fed_gap:+.2f}%p → {fed.get('gap_label') or ''}")
+    if us2_chg20 is not None:
+        s = 50.0 - _cl(us2_chg20 / 100.0 * 40.0, -8, 12)     # 2년물 급등(시장 기대 긴축)은 부담
+        subs.append((_clamp(s), 0.12))
+        basis.append(f"2년물 20일 {us2_chg20:+.0f}bp")
     if spread is not None:
         if spread >= 0:
             s = 50.0 + min(14.0, spread * 10.0)
@@ -302,18 +351,27 @@ def score_rates(bonds: Optional[Dict[str, Any]], macro_series: Optional[Dict[str
             s = 50.0 - min(20.0, -spread * 25.0)  # 역전은 경기 둔화 신호
         if spread_d is not None:
             s += _cl(spread_d * 10.0, -4, 8)      # 역전이 풀리는 방향 = 개선
-        subs.append((_clamp(s), 0.3))
+        subs.append((_clamp(s), 0.12))
         basis.append(f"미국 10Y−2Y {spread:+.2f}%p" + (f" (20일 {spread_d:+.2f}%p)" if spread_d is not None else ""))
     if kr10 is not None:
         s = 50.0 - _cl((kr10 - 3.3) * 10.0, -4, 14)
         if kr10_d is not None:
             s -= _cl(kr10_d * 15.0, -6, 8)
-        subs.append((_clamp(s), 0.2))
+        subs.append((_clamp(s), 0.18))
         basis.append(f"한국 10년물 {kr10:.2f}%" + (f" (20일 {kr10_d:+.2f}%p)" if kr10_d is not None else ""))
 
     score = sum(s * w for s, w in subs) / sum(w for _, w in subs)
-    state, tone = _state(score, "금리 부담 완화", "금리 중립", "고금리 부담")
+    if fed_cycle == "cut" or (fed_gap is not None and fed_gap < -fed_edge):
+        state, tone = _state(score, "완화 기대(인하 선반영)", "금리 중립", "금리 부담")
+    elif fed_gap is not None and fed_gap > fed_edge:
+        state, tone = _state(score, "금리 부담 완화", "금리 중립", "추가 인상 선반영·긴축 부담")
+    else:
+        state, tone = _state(score, "금리 부담 완화", "금리 중립", "고금리 부담")
     val = []
+    if fed.get("label"):
+        val.append(f"연준 {fed.get('label')}")
+    if fed_gap is not None:
+        val.append(f"2년 −기준 {fed_gap:+.2f}%p")
     if us10 is not None:
         val.append(f"미 10Y {us10:.2f}%")
     if spread is not None:
@@ -321,12 +379,17 @@ def score_rates(bonds: Optional[Dict[str, Any]], macro_series: Optional[Dict[str
     if kr10 is not None:
         val.append(f"한 10Y {kr10:.2f}%")
     asofs = [x for x in [(_fred_last(us10_series)[0] if us10_series else None),
-                         (_fred_last(spread_series)[0] if spread_series else None)] if x]
-    return {"key": "rates", "name": "국채금리·금리차", "emoji": "🏦", "weight": 20,
+                         (_fred_last(spread_series)[0] if spread_series else None),
+                         str(fed.get("last_date") or "") or None] if x]
+    return {"key": "rates", "name": "통화정책·금리", "emoji": "🏦", "weight": 20,
             "score": round(score, 1), "state": state, "tone": tone,
             "value": " · ".join(val) or "—", "basis": basis, "contribution": 0,
-            "source": "CNBC(Tradeweb) 호가 · FRED DGS10/T10Y2Y · 한국은행 ECOS",
-            "asof": (max(asofs) if asofs else (macro_series or {}).get("asof_day"))}
+            "source": "CNBC(Tradeweb) 호가 · FRED DGS10/DGS2/T10Y2Y · 한국은행 ECOS · fedratecalc.com",
+            "asof": (max(asofs) if asofs else (macro_series or {}).get("asof_day")),
+            "fed": ({k: fed.get(k) for k in ("label", "lower", "upper", "last_date", "last_bp",
+                                             "chg6m_bp", "chg12m_bp", "cycle", "cycle_label", "us2",
+                                             "us2_date", "us2_chg20_bp", "gap_pctp", "gap_state",
+                                             "gap_label", "gap_edge")} if fed else None)}
 
 
 def score_fx(fx: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -530,9 +593,14 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
           liquidity: Optional[Dict[str, Any]] = None,
           macro_series: Optional[Dict[str, Any]] = None,
           us_spread: Optional[Dict[str, Any]] = None,
+          us_rate: Optional[Dict[str, Any]] = None,
           prev: Optional[Dict[str, Any]] = None,
           fetch: bool = True) -> Dict[str, Any]:
-    """6대 변수를 점수화해 `macro_regime` 블록을 만든다(네트워크 실패는 직전 값으로 대체)."""
+    """6대 변수를 점수화해 `macro_regime` 블록을 만든다(네트워크 실패는 직전 값으로 대체).
+
+    `us_rate` 는 `data/us_rate_series.json` 블록(수집기가 미리 만들어 넘긴다). 없으면
+    여기서 기준금리·2년물만 다시 받아 사이클을 계산한다(지수 시계열은 필요 없다).
+    """
     started = dt.datetime.now(dt.timezone.utc)
 
     us10: Dict[str, float] = {}
@@ -541,10 +609,21 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
     sox_series: List[float] = []
     oil_series: List[float] = []
     news = None
+    fed = (us_rate or {}).get("cycle") or {}
+    if not fed:
+        p = (prev or {}).get("fed") or {}
+        if p:
+            fed = p
     if fetch:
         us10 = _fred_daily("DGS10")
         us_spread_d = _fred_daily("T10Y2Y")
         unrate = _fred_monthly("UNRATE")
+        if not fed:
+            try:
+                import us_rate_cycle as _ur          # 기준금리 CSV + FRED DGS2 만 받아 사이클 판단
+                fed = _ur.current_cycle() or {}
+            except Exception as e:                   # noqa: BLE001
+                F.warn(f"기준금리 사이클 수집 실패 — 금리 점수는 2년물·국채금리만으로 계산합니다 :: {e}")
         if not (((macro_series or {}).get("daily") or {}).get("wti")):
             ch_o = F.yahoo_chart("CL=F", "1y")      # 거시 시계열이 없을 때만 직접 받는다
             if ch_o and ch_o.get("rows"):
@@ -563,7 +642,7 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
 
     comps = [
         score_liquidity(liquidity_kr, prev),
-        score_rates(bonds, macro_series, us_spread, us10, us_spread_d),
+        score_rates(bonds, macro_series, us_spread, us10, us_spread_d, fed),
         score_fx(fx),
         score_oil(macro_series, liquidity, oil_series),
         score_unemployment(unrate, prev),
@@ -616,9 +695,13 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
         "components": comps,
         "missing": missing,
         "dram_news": news,
+        "fed": fed or None,
         "sources": [
             {"name": "FRED — UNRATE", "use": "미국 실업률 월별(3개월 변화·삼 법칙 판정)"},
-            {"name": "FRED — DGS10 / T10Y2Y", "use": "미국 10년물·10Y−2Y 금리차 일별(20영업일 변화)"},
+            {"name": "FRED — DGS10 / DGS2 / T10Y2Y",
+             "use": "미국 10년·2년물 금리, 10Y−2Y 금리차 일별(20영업일 변화)"},
+            {"name": "fedratecalc.com — Fed Funds Target Range History",
+             "use": "미국 기준금리 목표범위 변동 이력 — 사이클·6개월 누적·2년물 괴리(선반영) 판정"},
             {"name": "CNBC(Tradeweb)·한국은행 ECOS", "use": "한·미 국채금리 현재 호가, 한국 10년물 일별"},
             {"name": "NAVER 증시자금동향", "use": "고객예탁금·신용잔고 추세(유동성 점수)"},
             {"name": "Yahoo Finance — KRW=X · CL=F · ^SOX",
@@ -627,11 +710,17 @@ def build(fx: Optional[Dict[str, Any]] = None, bonds: Optional[Dict[str, Any]] =
         ],
         "note": ("6개 외부 변수를 각각 0~100점(50=중립)으로 점수화해 가중합한 자체 지표입니다. "
                  f"{OFFENSE_AT:.0f}점 이상 공격(Risk-On), {DEFENSE_AT:.0f}점 이하 방어(Risk-Off), "
-                 "그 사이는 중립입니다. 점수가 없는 변수는 빼고 나머지 가중치로 다시 환산합니다."),
+                 "그 사이는 중립입니다. 점수가 없는 변수는 빼고 나머지 가중치로 다시 환산합니다. "
+                 "통화정책·금리는 기준금리 인상 자체보다 2년물 − 기준금리 상단(선반영)과 2년물의 최근 "
+                 "방향을 핵심으로 봅니다 — 이미 값에 들어간 인상을 새 악재로 두 번 세지 않기 위해서입니다."),
         "limits": [
             "D램 고정거래가격(DRAMeXchange·TrendForce 유료 데이터)은 공개 API 가 없어 수집하지 않았습니다. "
             "반도체지수·마이크론·삼성전자·SK하이닉스의 20·60일 모멘텀으로 업황을 대신 보는 프록시이며, "
             "TrendForce 공개 보도자료의 최신 D램 제목을 근거로 함께 표시합니다(점수에는 미반영).",
+            "기준금리 사이클은 fedratecalc.com 공개 이력(1990-07~)을 쓰고, 2년물 괴리(US2Y − 기준금리 "
+            "상단)는 FRED DGS2 확정치입니다. ±0.50%p 를 ‘선반영’과 ‘균형’의 경계로 보는 자체 기준입니다.",
+            "2년물 괴리는 시장 기대의 대용값이라 기간 프리미엄·국채 수급·해외 수요로도 움직입니다. "
+            "그래서 부호와 방향을 중심으로 읽고, 크기를 정밀한 확률처럼 보지 않습니다.",
             "미국 실업률은 월 1회 발표(전월 확정치)이고, 금리·환율·유가는 각 시장 마감·호가 시점이 달라 "
             "변수마다 기준일(asof)이 다를 수 있습니다.",
             "점수 구간과 가중치는 과거 검증이 아니라 일반적인 매크로 해석에 기반한 참고값이며, 투자 판단의 책임은 본인에게 있습니다.",
@@ -648,6 +737,7 @@ def apply_to(path: str, **kw) -> Optional[Dict[str, Any]]:
                   liquidity_kr=data.get("liquidity_kr"), indices=data.get("indices"),
                   stocks=data.get("stocks"), liquidity=data.get("liquidity"),
                   macro_series=data.get("macro_series"), us_spread=data.get("us_spread_series"),
+                  us_rate=data.get("us_rate_series"),
                   prev=data.get("macro_regime"), **kw)
     data["macro_regime"] = block
     meta = data.setdefault("meta", {})

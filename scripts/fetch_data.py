@@ -7448,12 +7448,40 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     rec_w = fa["recommended_weights"]
     for s in stocks:
         s["chart10_opt"] = opt_chart_block(s, rec_w)
+
+    # 🇺🇸 미국 기준금리 사이클 vs 3대 주가지수(1992~) — 채권 탭 장기 시계열 + 매크로 통화정책 점수의 근거.
+    #   fedratecalc 공개 이력(기준금리 목표범위) + FRED DGS2(2년물) + Yahoo ^GSPC·^IXIC·^DJI 일봉.
+    #   지수 일봉은 부가 데이터라, 실패하면 직전 저장본을 그대로 싣고 전체 수집을 막지 않는다.
+    us_rate = None
+    _rate_path = os.path.join(data_dir, "us_rate_series.json")
+    try:
+        import us_rate_cycle as _ur            # scripts/ 디렉터리(이 파일과 같은 위치)
+        us_rate = _ur.build()
+        if us_rate and us_rate.get("count"):
+            with open(_rate_path, "w", encoding="utf-8") as f:
+                json.dump(us_rate, f, ensure_ascii=False, separators=(",", ":"))
+        else:
+            warn("미국 기준금리 사이클 시계열을 만들지 못했습니다(기존 파일 유지)")
+    except Exception as _e:                    # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"미국 기준금리 사이클 시계열 생성 실패 — {_e}")
+    if not us_rate and os.path.exists(_rate_path):
+        try:
+            with open(_rate_path, encoding="utf-8") as f:
+                us_rate = json.load(f)
+            warn("미국 기준금리 사이클 시계열은 직전 저장본을 그대로 실었습니다(이번 수집 실패)")
+        except Exception:                      # noqa: BLE001
+            pass
+    if not us_rate:
+        us_rate = prev.get("us_rate_series") or None
+
     # 🌐 매크로 국면 점수 — 유동성·금리·유가·실업률·환율·D램 6대 외부 변수를 0~100점으로 묶는다.
     #   모의투자의 신규 진입 기준과 종목 발굴 가점에 쓰이므로 매매 판정보다 먼저 계산한다.
+    #   통화정책·금리 축에는 기준금리 사이클과 2년물 괴리(선반영)를 함께 넣는다.
     try:
         import macro_regime as _mr             # scripts/ 디렉터리(이 파일과 같은 위치)
         macro = _mr.build(fx=fx, bonds=bonds, liquidity_kr=kr_liquidity, indices=indices,
-                          stocks=stocks, liquidity=liquidity, prev=prev.get("macro_regime"))
+                          stocks=stocks, liquidity=liquidity, prev=prev.get("macro_regime"),
+                          us_rate=us_rate)
         print(f"[fetch] 매크로 국면 {macro.get('regime_label')} {macro.get('score')}점 — " +
               " / ".join(f"{c['name']} {c['score']}" for c in macro.get("components") or []))
     except Exception as e:                     # noqa: BLE001 — 실패해도 기존 값으로 화면을 채운다
@@ -7576,6 +7604,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "c7_leaders": (strategy.get("c7") or {}).get("leaders", 0),
                 "c7_rs_strong": (strategy.get("c7") or {}).get("rs_strong", 0),
                 "macro_components": len((macro or {}).get("components") or []),
+                "us_rate_months": (us_rate or {}).get("count"),
+                "us_rate_gap_months": (us_rate or {}).get("gap_months"),
+                "us_rate_cycle": ((us_rate or {}).get("cycle") or {}).get("cycle_label"),
+                "us_rate_gap_pctp": ((us_rate or {}).get("cycle") or {}).get("gap_pctp"),
             },
             "warnings": WARNINGS,
         },
@@ -7594,6 +7626,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "market_events": events,
         "paper_trading": paper,
         "macro_regime": macro,
+        "us_rate_series": us_rate,
         "trend_reversal": reversal,
         "daytrading": daytrading,
         "discovery": discovery,
@@ -7622,6 +7655,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # 매크로 국면 점수의 출처(FRED·TrendForce 등)를 화면 하단 출처 목록에도 남긴다.
     for _s in (macro or {}).get("sources") or []:
+        if not any((x or {}).get("name") == _s.get("name") for x in data["meta"]["sources"]):
+            data["meta"]["sources"].append(_s)
+
+    # 기준금리 사이클 시계열의 출처도 함께 남긴다(채권 탭 장기 차트 근거).
+    for _s in (us_rate or {}).get("sources") or []:
         if not any((x or {}).get("name") == _s.get("name") for x in data["meta"]["sources"]):
             data["meta"]["sources"].append(_s)
 

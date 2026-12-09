@@ -2788,6 +2788,148 @@ html[data-theme="light"] { --buy: var(--up); --sell: var(--down); --neutral: #7b
 }
 
 /* ================================================================
+   2026-12-10 · 채권 탭 — 미국 기준금리 사이클 vs 3대 주가지수(1992~)
+   (계단형 기준금리 · 상·하단 띠 · 2년물 괴리 = 시장 선반영)
+   ================================================================ */
+.fed-card { margin: 12px 0 14px; }
+.fed-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.fed-head .block-title { margin: 0; min-width: 0; }
+.fed-ctrls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
+.fed-mode { display: flex; gap: 4px; flex: 0 0 auto; }
+.fed-mode-btn {
+  white-space: nowrap; padding: 6px 9px; border-radius: 9px;
+  border: 1.5px solid var(--line); background: var(--card); color: var(--text-dim);
+  font-size: 11.5px; font-weight: 700; cursor: pointer; transition: .15s; line-height: 1.2;
+}
+.fed-mode-btn:hover { border-color: var(--accent); color: var(--text); }
+.fed-mode-btn.on { background: color-mix(in srgb, var(--accent) 16%, var(--card)); border-color: var(--accent); color: var(--text); }
+
+.fed-line {
+  margin: 8px 0 2px; padding: 8px 11px; border-radius: 10px;
+  background: var(--bg-soft); border: 1px solid var(--line);
+  font-size: 12px; line-height: 1.65; color: var(--text-dim); word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+}
+.fed-line b { color: var(--text); }
+.fed-gap { font-style: normal; font-weight: 800; }
+.fed-gap.above { color: var(--up); }
+.fed-gap.below { color: var(--down); }
+.fed-gap.bal { color: var(--text-dim); }
+.fed-gap.na { color: var(--text-faint); }
+
+.fed-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.fed-kpi {
+  border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px;
+  background: var(--card-hover); min-width: 0; transition: .15s;
+}
+.fed-kpi.fedrate { border-left: 3px solid #a78bfa; }
+.fed-kpi.usar2 { border-left: 3px solid #7f9cc4; }
+.fed-kpi.fedgap.above { border-left: 3px solid var(--up); }
+.fed-kpi.fedgap.below { border-left: 3px solid var(--down); }
+.fed-kpi.fedgap.bal { border-left: 3px solid var(--text-faint); }
+.fed-kpi-top {
+  display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700;
+  color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fed-kpi-val {
+  display: flex; align-items: baseline; gap: 3px; margin-top: 2px; flex-wrap: wrap;
+  font-size: 21px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums;
+}
+.fed-kpi-val small { font-size: 11.5px; font-weight: 700; color: var(--text-faint); }
+.fed-kpi-sub {
+  margin-top: 2px; font-size: 10.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fed-badge {
+  font-style: normal; font-size: 10px; font-weight: 800; line-height: 1.5;
+  padding: 0 6px; border-radius: 999px; border: 1px solid var(--line);
+  color: var(--text-faint); background: var(--bg-soft); white-space: nowrap; flex: 0 0 auto;
+}
+.fed-badge.inv { color: var(--up); border-color: color-mix(in srgb, var(--up) 48%, transparent); background: color-mix(in srgb, var(--up) 13%, transparent); }
+.fed-badge.narrow { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+
+.fed-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.fed-dot.rate, .fed-hdot.rate { background: #a78bfa; fill: #a78bfa; }
+.fed-dot.sp500, .fed-hdot.sp500, .fed-last.sp500 { background: #4f8cff; fill: #4f8cff; }
+.fed-dot.nasdaq, .fed-hdot.nasdaq, .fed-last.nasdaq { background: #22b8a6; fill: #22b8a6; }
+.fed-dot.dow, .fed-hdot.dow, .fed-last.dow { background: #f5a623; fill: #f5a623; }
+.fed-dot.us2 { background: #7f9cc4; }
+.fed-dot.gap { background: var(--warn); }
+
+.fed-chart-wrap { position: relative; margin-top: 8px; }
+.fed-chart { width: 100%; height: 330px; display: block; }
+.fed-axis { fill: var(--text-faint); font-size: 10px; font-variant-numeric: tabular-nums; }
+.fed-axis.rate { fill: color-mix(in srgb, #a78bfa 80%, var(--text-faint)); font-weight: 700; }
+.fed-seq { fill: none; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.fed-seq.rate { stroke: #a78bfa; stroke-width: 2.2; }
+.fed-seq.sp500 { stroke: #4f8cff; }
+.fed-seq.nasdaq { stroke: #22b8a6; }
+.fed-seq.dow { stroke: #f5a623; }
+.fed-band { fill: #a78bfa; opacity: .22; }
+.fed-cross { pointer-events: none; }
+.fed-hit { cursor: crosshair; }
+
+.fed-tip {
+  position: absolute; top: 0; left: 0; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--card) 94%, transparent); box-shadow: var(--shadow);
+  font-size: 11.5px; color: var(--text-dim); pointer-events: none; z-index: 6;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.fed-tip[hidden] { display: none; }
+.fed-tip b { color: var(--text); font-size: 12px; }
+.fed-tip .rate b { color: #a78bfa; }
+.fed-tip .us2 b { color: #7f9cc4; }
+.fed-tip .sp500 b { color: #4f8cff; }
+.fed-tip .nasdaq b { color: #22b8a6; }
+.fed-tip .dow b { color: #f5a623; }
+.fed-tip .dim { color: var(--text-faint); font-size: 10.5px; }
+
+.fed-legend { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 8px 0 6px; }
+.fed-legend-item {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text-dim); font-size: 11.5px; font-weight: 600;
+  cursor: pointer; transition: .15s; font-variant-numeric: tabular-nums;
+}
+.fed-legend-item:hover { border-color: var(--accent); color: var(--text); }
+.fed-legend-item b { color: var(--text); }
+.fed-legend-item.off { opacity: .45; text-decoration: line-through; }
+.fed-basis { margin: 6px 0 0; font-size: 11.5px; word-break: keep-all; }
+
+.fed-table { font-size: 12px; table-layout: auto; }
+.fed-table th, .fed-table td { padding: 6px 6px; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+.fed-table th { font-size: 11px; font-weight: 700; color: var(--text-faint); }
+.fed-table th:first-child, .fed-table td:first-child { text-align: left; }
+.fed-table td { color: var(--text-dim); border-bottom: 1px solid var(--line-soft); }
+.fed-table tbody tr:last-child td { border-bottom: 0; }
+.fed-table td b { color: var(--text); }
+.fed-table td.fed-d { white-space: nowrap; }
+.fed-table td.fed-st { font-weight: 700; font-size: 11px; }
+.fed-table td.fed-st.above { color: var(--up); }
+.fed-table td.fed-st.below { color: var(--down); }
+.fed-table td.fed-st.bal { color: var(--text-dim); }
+@media (max-width: 700px) {
+  .fed-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fed-kpi.fedrate { grid-column: 1 / -1; }
+  .fed-kpi-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+}
+@media (max-width: 640px) {
+  /* 좁은 화면에서는 표를 월·기준금리·2년물·괴리·선반영 다섯 열로 줄인다(지수는 차트·툴팁에 있다). */
+  .fed-table th:nth-child(n+6), .fed-table td:nth-child(n+6) { display: none; }
+  .fed-chart { height: 268px; }
+  .fed-line { font-size: 11.5px; }
+  .fed-table { font-size: 11px; }
+  .fed-table th, .fed-table td { padding: 5px 4px; }
+  .fed-ctrls { width: 100%; justify-content: flex-start; }
+  .fed-mode-btn { padding: 6px 8px; font-size: 11px; }
+  .fed-kpi-val { font-size: 18px; }
+  .fed-legend { font-size: 11px; gap: 4px 8px; }
+  .fed-legend-item { padding: 4px 8px; }
+}
+
+/* ================================================================
    2026-12-02 · 수급 탭 — 주체별(외국인·기관·개인) 현물·선물 조합 해석
    ================================================================ */
 .sup-actors { margin: 4px 0 12px; }

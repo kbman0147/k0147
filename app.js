@@ -76,6 +76,11 @@
     usPeriod: 'monthly',     // 그 카드의 집계 단위(일·주·월·연)
     usOff: {},               // 범례에서 꺼 둔 계열
     usMode: 'base',          // 오른쪽 지수 축 — base(기준=100) / actual(실제 지수)
+    fed: null,               // 미국 기준금리 사이클 vs 3대 지수(data/us_rate_series.json, 지연 로드)
+    fedLoading: false,
+    fedSpan: 'all',          // 그 카드의 기간(전체/20년/10년/5년)
+    fedOff: {},              // 범례에서 꺼 둔 계열
+    fedMode: 'base',         // 지수 축 — base(시작=100) / actual(실제 지수)
     sectorView: 'industries',  // 업종·테마 히트맵에서 보는 묶음(industries/themes)
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
@@ -1766,6 +1771,7 @@
       '</div>' +
       macroGaugeHtml(score) +
       (m.summary ? '<p class="mg-summary">' + m.summary + '</p>' : '') +
+      fedLineHtml(m.fed) +
       '<div class="mg-grid">' + tiles + '</div>' +
       (advice ? '<ul class="mg-advice">' + advice + '</ul>' : '') +
       newsHtml +
@@ -2830,6 +2836,9 @@
     // 미국 장단기 금리차 vs S&P 500·코스피 — 역전 구간을 주가와 겹쳐 본다.
     html += '<div id="usHost">' + usCardHtml() + '</div>';
 
+    // 미국 기준금리 사이클 vs 3대 주가지수(1992~) — 인상 자체보다 '선반영'(2년물 괴리)을 본다.
+    html += '<div id="fedHost">' + fedCardHtml() + '</div>';
+
     var spreads = (b.spreads || []);
     if (spreads.length) {
       html += '<div class="card bond-spread-card"><div class="block-title">📐 금리차(스프레드)</div>' +
@@ -2889,6 +2898,7 @@
     box.innerHTML = html;
     mxLoad();
     usLoad();
+    fedLoad();
     $$('[data-bond-etf]', box).forEach(function (tr) {
       var go = function () { openEtfLink(tr.getAttribute('data-bond-etf')); };
       tr.addEventListener('click', go);
@@ -4915,7 +4925,7 @@
       '<line class="us-cross" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="var(--text-faint)" ' +
         'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
       '<circle class="us-hdot spread" cx="0" cy="0" r="3.2" opacity="0"/>' +
-      '<circle class="us-hdot sp500" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="fed-hdot sp500" cx="0" cy="0" r="3.2" opacity="0"/>' +
       '<circle class="us-hdot kospi" cx="0" cy="0" r="3.2" opacity="0"/>' +
       '<rect class="us-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent"/>' +
       '</svg>';
@@ -5254,6 +5264,542 @@
     function leave() {
       if (cross) cross.setAttribute('opacity', '0');
       [dotS, dotP, dotK].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
+      tip.hidden = true;
+    }
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  /* ================================================================ 미국 기준금리 사이클 vs 3대 주가지수
+     채권 탭 — 연준 기준금리(목표범위 상단)와 S&P 500 · 나스닥 · 다우를 1992년부터 겹쳐 본다.
+       · 금리는 계단형(변동이 있을 때만 꺾임) + 목표범위(상·하단) 띠
+       · 오른쪽 지수 축은 기본 '시작=100' 정규화, '실제 지수'로 전환 가능
+       · 핵심은 '인상 그 자체'가 아니라 **2년물 − 기준금리 상단**(시장이 무엇을 선반영 중인지)
+     · 자료: data/us_rate_series.json (월별 1992-01~ · 완료된 달까지만) */
+
+  var FED_TITLE = '🏦 미국 기준금리 사이클 vs 3대 주가지수';
+  var FED_SPANS = [
+    { id: 'all', label: '전체', desc: '1992년부터' },
+    { id: '20', label: '20년', desc: '최근 20년' },
+    { id: '10', label: '10년', desc: '최근 10년' },
+    { id: '5', label: '5년', desc: '최근 5년' }
+  ];
+  var FED_DEFS = [
+    { k: 'rate', name: '연준 기준금리', short: '기준금리' },
+    { k: 'sp500', name: 'S&P 500', short: 'S&P 500' },
+    { k: 'nasdaq', name: '나스닥', short: '나스닥' },
+    { k: 'dow', name: '다우', short: '다우' }
+  ];
+
+  function fedData() {
+    var d = STATE.fed || (STATE.data || {}).us_rate_series || null;
+    return (d && d.series && (d.series.months || []).length >= 2) ? d : null;
+  }
+
+  /* 사이클 블록 — 시계열이 없어도 매크로 국면(macro_regime.fed)에서 가져와 한 줄은 늘 보이게 한다. */
+  function fedCycle() {
+    var d = fedData();
+    if (d && d.cycle && d.cycle.label) return d.cycle;
+    var mr = (STATE.data || {}).macro_regime || {};
+    return (mr.fed && mr.fed.label) ? mr.fed : null;
+  }
+
+  function fedOn(k) { return !(STATE.fedOff && STATE.fedOff[k]); }
+
+  function fedDay(s) {
+    var t = String(s || '');
+    return t.length >= 10 ? t.slice(0, 4) + '.' + t.slice(5, 7) + '.' + t.slice(8, 10) : t;
+  }
+  function fedMonthLabel(m, narrow) {
+    var t = String(m || '');
+    if (t.length < 7) return t;
+    return (narrow ? t.slice(2, 4) : t.slice(0, 4)) + '.' + t.slice(5, 7);
+  }
+
+  /* 2년물 괴리 → 선반영 판정(±0.50%p 경계). 데이터가 준 값을 우선 쓰고 없으면 직접 센다. */
+  function fedGapState(gap) {
+    if (gap === null || gap === undefined || !isFinite(gap)) return { key: 'na', label: '판단 보류' };
+    if (gap > 0.5) return { key: 'above', label: '추가 인상 선반영' };
+    if (gap < -0.5) return { key: 'below', label: '인하 선반영' };
+    return { key: 'bal', label: '기준금리와 균형' };
+  }
+  function fedGapTone(gap) {
+    var s = fedGapState(gap).key;
+    return s === 'above' ? 'lv2' : (s === 'below' ? 'lv0' : 'lv1');
+  }
+
+  function fedRows() {
+    var d = fedData();
+    if (!d) return [];
+    var s = d.series, m = s.months || [];
+    var span = STATE.fedSpan || 'all';
+    var keep = (span === 'all') ? m.length : Math.min(m.length, parseInt(span, 10) * 12);
+    var out = [];
+    for (var i = m.length - keep; i < m.length; i++) {
+      out.push({
+        d: m[i], r: (s.rate || [])[i], rl: (s.rate_low || [])[i],
+        p: (s.sp500 || [])[i], n: (s.nasdaq || [])[i], w: (s.dow || [])[i],
+        u2: (s.us2y || [])[i], g: (s.gap || [])[i]
+      });
+    }
+    return out;
+  }
+
+  /* 한 줄 요약 — 현재 기준금리 · 직전 변동 · 2년물 · 괴리(선반영). 채권 카드·매크로 카드·
+     오늘의 투자판단 2단계가 같은 문장을 쓴다(표현이 갈리지 않게). */
+  function fedLineHtml(cycle) {
+    var c = cycle || fedCycle();
+    if (!c || !c.label) return '';
+    var head = ['연준 기준금리 <b>' + escHtml(c.label) + '</b>'];
+    if (c.last_date) {
+      head.push(fedDay(c.last_date) +
+        (c.last_bp ? ' ' + (c.last_bp > 0 ? '+' : '') + fmt(c.last_bp, 0) + 'bp' : ''));
+    }
+    if (c.chg6m_bp !== null && c.chg6m_bp !== undefined) {
+      head.push('6개월 ' + (c.chg6m_bp > 0 ? '+' : '') + fmt(c.chg6m_bp, 0) + 'bp' +
+        (c.cycle_label ? ' · ' + escHtml(c.cycle_label) : ''));
+    }
+    if (c.us2 !== null && c.us2 !== undefined) head.push('2년물 <b>' + fmt(c.us2, 2) + '%</b>');
+    var gap = '';
+    if (c.gap_pctp !== null && c.gap_pctp !== undefined) {
+      var st = fedGapState(c.gap_pctp);
+      gap = ' → 괴리 <b class="fed-gap ' + st.key + '">' + (c.gap_pctp > 0 ? '+' : '') +
+        fmt(c.gap_pctp, 2) + '%p</b> — ' + escHtml(c.gap_label || st.label);
+    }
+    return '<p class="fed-line">' + head.join(' · ') + gap + '</p>';
+  }
+
+  function fedIdxRange(vals) {
+    var got = vals.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    if (!got.length) return [0, 1];
+    var mn = Math.min.apply(null, got), mx = Math.max.apply(null, got);
+    if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
+    var pad = (mx - mn) * 0.08;
+    var lo = mn - pad;
+    if (lo <= 0) lo = mn > 0 ? mn * 0.85 : 0;
+    return [lo, mx + pad];
+  }
+
+  /* 기준금리 계단선 — 값이 바뀐 지점에서만 세로로 꺾인다. */
+  function fedStepPath(vals, px, py) {
+    var out = '', started = false;
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i];
+      if (v === null || v === undefined) { started = false; continue; }
+      var x = px(i).toFixed(1), y = py(v).toFixed(1);
+      out += started ? ('H' + x + 'V' + y) : ('M' + x + ',' + y);
+      started = true;
+    }
+    return out;
+  }
+
+  function fedChartW() {
+    var w = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    return w <= 640 ? 400 : 780;
+  }
+
+  function fedSvg(rows) {
+    if (!rows || rows.length < 2) return '<div class="note">표시할 시계열이 부족합니다.</div>';
+    var mode = STATE.fedMode === 'actual' ? 'actual' : 'base';
+    var W = fedChartW(), H = W <= 640 ? 268 : 330;
+    var narrow = W <= 640;
+    var L = narrow ? 30 : 36, R = narrow ? 44 : 52, T = 14, B = 24;
+    var plotW = W - L - R, plotH = H - T - B;
+    var n = rows.length;
+    var px = function (i) { return L + plotW * (i / (n - 1)); };
+
+    var rs = rows.map(function (r) { return r.r; });
+    var ps = rows.map(function (r) { return r.p; });
+    var ns = rows.map(function (r) { return r.n; });
+    var ws = rows.map(function (r) { return r.w; });
+    var bP = usFirst(rows, 'p'), bN = usFirst(rows, 'n'), bW = usFirst(rows, 'w');
+    var useBase = (mode === 'base') && !!bP && !!bN && !!bW;
+    var np = useBase ? ps.map(function (v) { return v === null ? null : v / bP * 100; }) : ps;
+    var nn = useBase ? ns.map(function (v) { return v === null ? null : v / bN * 100; }) : ns;
+    var nw = useBase ? ws.map(function (v) { return v === null ? null : v / bW * 100; }) : ws;
+
+    var got = rs.filter(function (v) { return v !== null && v !== undefined && isFinite(v); });
+    var rTop = got.length ? Math.max.apply(null, got) : 6;
+    rTop = Math.max(2, Math.ceil(rTop + 0.5));
+    var rr = [0, rTop];
+    var ir = fedIdxRange(np.concat(nn).concat(nw));
+    var pyR = function (v) { return T + plotH * (1 - (v - rr[0]) / (rr[1] - rr[0])); };
+    var pyI = function (v) { return T + plotH * (1 - (v - ir[0]) / (ir[1] - ir[0])); };
+
+    STATE.fedGeo = {
+      W: W, H: H, L: L, R: R, T: T, B: B, plotW: plotW, plotH: plotH, n: n,
+      rr: rr, ir: ir, mode: mode, useBase: useBase, bP: bP, bN: bN, bW: bW, start: rows[0].d
+    };
+
+    // 격자 + 왼쪽 기준금리(%) 축 + 오른쪽 지수 축
+    var grid = '', g, gy, gv, iv;
+    for (g = 0; g <= 3; g++) {
+      gy = T + plotH * g / 3;
+      gv = rr[1] - (rr[1] - rr[0]) * g / 3;
+      iv = ir[1] - (ir[1] - ir[0]) * g / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>' +
+        '<text x="' + (L - 5) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end" class="fed-axis rate">' +
+        fmt(gv, gv < 10 ? 1 : 0) + '</text>' +
+        '<text x="' + (W - R + 5) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="start" class="fed-axis idx">' +
+        fmt(iv, 0) + '</text>';
+    }
+
+    // 목표범위(상·하단) 띠 — 2008년 이후처럼 범위가 있을 때만 두께가 생긴다.
+    var band = '';
+    if (usOn2('rate')) {
+      for (var i = 0; i < n - 1; i++) {
+        var hi = rows[i].r, lo = (rows[i].rl === null || rows[i].rl === undefined) ? rows[i].r : rows[i].rl;
+        if (hi === null || hi === undefined || lo === null || lo === undefined) continue;
+        if (Math.abs(hi - lo) < 1e-9) continue;
+        var x1 = px(i), x2 = px(i + 1), yTop = pyR(hi), yBot = pyR(lo);
+        band += '<rect class="fed-band" x="' + x1.toFixed(1) + '" y="' + Math.min(yTop, yBot).toFixed(1) +
+          '" width="' + Math.max(0.8, (x2 - x1)).toFixed(1) + '" height="' +
+          Math.max(0.6, Math.abs(yBot - yTop)).toFixed(1) + '"/>';
+      }
+    }
+
+    // x축 — 연도 5~6개
+    var ticks = [], tn = Math.min(narrow ? 4 : 6, n), ti;
+    for (ti = 0; ti < tn; ti++) ticks.push(Math.round((n - 1) * ti / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var tx = px(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".55"/>' +
+        '<text x="' + tx + '" y="' + (H - B + 16) + '" text-anchor="middle" class="fed-axis">' +
+        fedMonthLabel(rows[idx].d, narrow) + '</text>';
+    }).join('');
+
+    var lineR = usOn2('rate') ? '<path class="fed-seq rate" d="' + fedStepPath(rs, px, pyR) + '"/>' : '';
+    var lineP = usOn2('sp500') ? '<path class="fed-seq sp500" d="' + usPath(np, px, pyI) + '"/>' : '';
+    var lineN = usOn2('nasdaq') ? '<path class="fed-seq nasdaq" d="' + usPath(nn, px, pyI) + '"/>' : '';
+    var lineW = usOn2('dow') ? '<path class="fed-seq dow" d="' + usPath(nw, px, pyI) + '"/>' : '';
+
+    var lastI = n - 1, lr = rows[lastI], dots = '';
+    if (usOn2('rate') && lr.r !== null && lr.r !== undefined) {
+      dots += '<circle class="fed-dot rate" cx="' + px(lastI).toFixed(1) + '" cy="' + pyR(lr.r).toFixed(1) + '" r="3.2"/>';
+    }
+    if (usOn2('sp500') && np[lastI] !== null && np[lastI] !== undefined) dots += '<circle class="fed-last sp500" cx="' + px(lastI).toFixed(1) + '" cy="' + pyI(np[lastI]).toFixed(1) + '" r="3.2"/>';
+    if (usOn2('nasdaq') && nn[lastI] !== null && nn[lastI] !== undefined) dots += '<circle class="fed-last nasdaq" cx="' + px(lastI).toFixed(1) + '" cy="' + pyI(nn[lastI]).toFixed(1) + '" r="3.2"/>';
+    if (usOn2('dow') && nw[lastI] !== null && nw[lastI] !== undefined) dots += '<circle class="fed-last dow" cx="' + px(lastI).toFixed(1) + '" cy="' + pyI(nw[lastI]).toFixed(1) + '" r="3.2"/>';
+
+    return '<svg class="fed-chart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" ' +
+        'aria-label="미국 기준금리 사이클과 S&amp;P 500·나스닥·다우 장기 비교">' +
+      grid + band + lineP + lineN + lineW + lineR + xlab + dots +
+      '<line class="fed-cross" x1="0" y1="' + T + '" x2="0" y2="' + (T + plotH) + '" stroke="var(--text-faint)" ' +
+        'stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      '<circle class="fed-hdot rate" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="fed-hdot sp500" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="fed-hdot nasdaq" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<circle class="fed-hdot dow" cx="0" cy="0" r="3.2" opacity="0"/>' +
+      '<rect class="fed-hit" x="' + L + '" y="' + T + '" width="' + plotW + '" height="' + plotH + '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  /* 범례·KPI 공용 — 연준 기준금리 선만 켜고 끄는 키가 usOn(금리차 카드)과 겹치지 않게 따로 둔다. */
+  function usOn2(k) { return !(STATE.fedOff && STATE.fedOff[k]); }
+
+  function fedKpis(rows, cycle) {
+    var c = cycle || fedCycle() || {};
+    var st = fedGapState(c.gap_pctp);
+    var lastR = usLast(rows, 'r');
+    var rSub = [];
+    if (c.last_date) rSub.push(fedDay(c.last_date) + (c.last_bp ? ' ' + (c.last_bp > 0 ? '+' : '') + fmt(c.last_bp, 0) + 'bp' : ''));
+    if (c.chg6m_bp !== null && c.chg6m_bp !== undefined) rSub.push('6개월 ' + (c.chg6m_bp > 0 ? '+' : '') + fmt(c.chg6m_bp, 0) + 'bp');
+    if (c.cycle_label) rSub.push(c.cycle_label);
+    var u2Sub = [];
+    if (c.us2_chg20_bp !== null && c.us2_chg20_bp !== undefined) u2Sub.push('20일 ' + (c.us2_chg20_bp > 0 ? '+' : '') + fmt(c.us2_chg20_bp, 0) + 'bp');
+    if (c.gap_pctp !== null && c.gap_pctp !== undefined) u2Sub.push('기준금리보다 ' + (c.gap_pctp > 0 ? '+' : '') + fmt(c.gap_pctp, 2) + '%p');
+    if (c.us2_date) u2Sub.push('기준 ' + fedDay(c.us2_date));
+    return '<div class="fed-kpis">' +
+      '<div class="fed-kpi fedrate">' +
+        '<div class="fed-kpi-top"><i class="fed-dot rate"></i><span>연준 기준금리</span>' +
+          (c.cycle_label ? '<em class="fed-badge ' + (c.cycle === 'hike' ? 'inv' : (c.cycle === 'cut' ? 'narrow' : '')) + '">' + escHtml(c.cycle_label) + '</em>' : '') + '</div>' +
+        '<div class="fed-kpi-val">' + (c.label ? escHtml(c.label) : (lastR.v === null ? '—' : fmt(lastR.v, 2) + '%')) + '</div>' +
+        '<div class="fed-kpi-sub">' + (rSub.join(' · ') || '—') + '</div></div>' +
+      '<div class="fed-kpi usar2">' +
+        '<div class="fed-kpi-top"><i class="fed-dot us2"></i><span>미 국채 2년물</span></div>' +
+        '<div class="fed-kpi-val">' + (c.us2 === null || c.us2 === undefined ? '—' : fmt(c.us2, 2)) + '<small>%</small></div>' +
+        '<div class="fed-kpi-sub">' + (u2Sub.join(' · ') || '—') + '</div></div>' +
+      '<div class="fed-kpi fedgap ' + st.key + '">' +
+        '<div class="fed-kpi-top"><i class="fed-dot gap"></i><span>시장 선반영(2년−기준)</span></div>' +
+        '<div class="fed-kpi-val">' + (c.gap_pctp === null || c.gap_pctp === undefined ? '—' : (c.gap_pctp > 0 ? '+' : '') + fmt(c.gap_pctp, 2)) + '<small>%p</small></div>' +
+        '<div class="fed-kpi-sub"><em class="fed-gap ' + st.key + '">' + escHtml(c.gap_label || st.label) + '</em> · ±0.50%p 경계</div></div>' +
+      '</div>';
+  }
+
+  /* 해석 — ① 사이클 ② 선반영(무엇이 이미 값에 들어갔나) ③ 주가. */
+  function fedInsightHtml(rows) {
+    var c = fedCycle();
+    if (!c || !c.label) return '';
+    var n = rows.length, last = rows[n - 1];
+    var st = fedGapState(c.gap_pctp);
+    var unit = '개월';
+    var tone = st.key === 'above' ? 'warn' : (st.key === 'below' ? 'good' : 'neutral');
+
+    var l1 = '기준금리 <b>' + escHtml(c.label) + '</b>' +
+      (c.last_date ? ', ' + fedDay(c.last_date) + ' ' + (c.last_bp ? (c.last_bp > 0 ? '+' : '') + fmt(c.last_bp, 0) + 'bp' : '동결') : '') +
+      (c.chg6m_bp !== null && c.chg6m_bp !== undefined ? ' · 6개월 ' + (c.chg6m_bp > 0 ? '+' : '') + fmt(c.chg6m_bp, 0) + 'bp' : '') +
+      ' — ' + escHtml(c.cycle_label || '') + '입니다. ' +
+      (c.cycle === 'hike' ? '인상은 대개 발표 전에 이미 주가·금리에 반영되므로, 인상 자체보다 <b>시장이 몇 번 더 올릴 것으로 보는지</b>가 주가에 더 크게 작용합니다.'
+        : (c.cycle === 'cut' ? '인하 기대는 위험자산에 우호적이지만, 인하가 경기 둔화 때문이면 주가에는 부담이 될 수 있습니다.'
+          : '기준금리가 6개월째 그대로여서 정책 자체는 중립입니다.'));
+
+    var l2;
+    if (c.gap_pctp === null || c.gap_pctp === undefined) {
+      l2 = '2년물 자료가 없어 시장 선반영을 판단하지 못했습니다.';
+    } else if (st.key === 'above') {
+      l2 = '2년물 <b>' + fmt(c.us2, 2) + '%</b>가 기준금리 상단 <b>' + fmt(c.upper, 2) +
+        '%</b>보다 <b class="fed-gap above">+' + fmt(c.gap_pctp, 2) + '%p</b> 높습니다 — 시장은 <b>추가 인상</b>을 이미 값에 넣고 있습니다. ' +
+        '그래서 다음 인상이 단행돼도 새 악재가 아니고, 반대로 2년물이 내려와 괴리가 줄면 그것이 완화 신호입니다.';
+    } else if (st.key === 'below') {
+      l2 = '2년물 <b>' + fmt(c.us2, 2) + '%</b>가 기준금리 상단 <b>' + fmt(c.upper, 2) +
+        '%</b>보다 <b class="fed-gap below">' + fmt(c.gap_pctp, 2) + '%p</b> 낮습니다 — 시장은 <b>인하</b>를 선반영하고 있습니다. ' +
+        '금리를 내려도 새 재료가 아니며, 괴리가 더 벌어지면 경기 둔화 우려가 커진 것으로 읽습니다.';
+    } else {
+      l2 = '2년물 <b>' + fmt(c.us2, 2) + '%</b>와 기준금리 상단 <b>' + fmt(c.upper, 2) +
+        '%</b>의 차이가 <b class="fed-gap bal">' + fmt(c.gap_pctp, 2) + '%p</b>로 ±0.50%p 안입니다 — 시장 기대와 기준금리가 균형입니다. ' +
+        '이 구간에서는 다음 FOMC의 신호(점도표·성명)가 방향을 가릅니다.';
+    }
+
+    // 현재 인상·인하 국면의 시작 달 찾기 — 금리가 같은 방향으로 움직인 구간
+    var startI = 0;
+    for (var i = n - 1; i > 0; i--) {
+      var a = rows[i].r, b = rows[i - 1].r;
+      if (a === null || a === undefined || b === null || b === undefined) continue;
+      if ((c.cycle === 'hike' && a < b) || (c.cycle === 'cut' && a > b)) { startI = i; break; }
+    }
+    var sp = rows[startI].p, lp = last.p, sn = rows[startI].n, ln = last.n, sw = rows[startI].w, lw = last.w;
+    var rets = [];
+    if (sp && lp) rets.push('S&amp;P 500 ' + ciSigned((lp / sp - 1) * 100, 1, '%'));
+    if (sn && ln) rets.push('나스닥 ' + ciSigned((ln / sn - 1) * 100, 1, '%'));
+    if (sw && lw) rets.push('다우 ' + ciSigned((lw / sw - 1) * 100, 1, '%'));
+    var l3 = (rows[startI] && rows[startI].d ? fedMonthLabel(rows[startI].d) + '부터 이 국면에서 ' : '') +
+      (rets.length ? rets.join(' · ') + '. ' : '') +
+      (c.cycle === 'hike'
+        ? '금리를 올리는 국면에서도 주가는 실적·유동성에 따라 오릅니다 — 인상 횟수보다 인상이 끝나는 시점(2년물 괴리 축소)이 매수 타이밍과 겹치는 경우가 많습니다.'
+        : (c.cycle === 'cut' ? '금리를 내리는 국면의 주가 흐름입니다. 인하가 경기 둔화 때문인지 확인이 필요합니다.'
+          : '기준금리가 멈춘 구간의 주가 흐름입니다.'));
+
+    return ciHtml({
+      title: '이 차트가 말하는 의미', tag: (c.cycle_label || '') + (c.gap_pctp === null || c.gap_pctp === undefined ? '' : ' · ' + st.label), tone: tone,
+      rows: [{ label: '금리 사이클', text: l1 }, { label: '선반영', text: l2 }, { label: '주가', text: l3 }],
+      foot: '기준금리 = 목표범위 상단(fedratecalc 공개 이력) · 2년물 = FRED DGS2' +
+        (c.us2_date ? ' (' + fedDay(c.us2_date) + ' 확정)' : '') +
+        ' · 괴리 > +0.50%p = 추가 인상 선반영, < −0.50%p = 인하 선반영 · 표시 구간 ' +
+        fedMonthLabel(rows[0].d) + '~' + fedMonthLabel(last.d) + ' (' + n + unit + ')'
+    });
+  }
+
+  function fedTableHtml(rows) {
+    var shown = rows.slice(-18).reverse();
+    var body = shown.map(function (r) {
+      var st = fedGapState(r.g);
+      var rng = (r.rl === null || r.rl === undefined || Math.abs(r.r - r.rl) < 1e-9)
+        ? fmt(r.r, 2) + '%' : fmt(r.rl, 2) + '~' + fmt(r.r, 2) + '%';
+      return '<tr>' +
+        '<td class="fed-d">' + fedMonthLabel(r.d) + '</td>' +
+        '<td><b>' + rng + '</b></td>' +
+        '<td>' + (r.u2 === null || r.u2 === undefined ? '—' : fmt(r.u2, 2) + '%') + '</td>' +
+        '<td class="' + (r.g > 0 ? 'up' : (r.g < 0 ? 'down' : '')) + '">' + (r.g === null || r.g === undefined ? '—' : (r.g > 0 ? '+' : '') + fmt(r.g, 2) + '%p') + '</td>' +
+        '<td class="fed-st ' + st.key + '">' + st.label + '</td>' +
+        '<td>' + fmt(r.p, 2) + '</td>' +
+        '<td>' + fmt(r.n, 2) + '</td>' +
+        '<td>' + fmt(r.w, 2) + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="table-wrap"><table class="fed-table">' +
+      '<thead><tr><th>월</th><th>기준금리</th><th>2년물</th><th>괴리</th><th>선반영</th><th>S&amp;P 500</th><th>나스닥</th><th>다우</th></tr></thead>' +
+      '<tbody>' + (body || '<tr><td colspan="8">표시할 값이 없습니다.</td></tr>') + '</tbody></table></div>' +
+      '<div class="hint">최근 ' + shown.length + '개월 표시 · 전체 ' + rows.length + '개월(선택 구간) · 괴리 = 2년물 − 기준금리 상단</div>';
+  }
+
+  function fedCardHtml() {
+    var M = fedData();
+    var cycle = fedCycle();
+    if (!M) {
+      return '<div class="card fed-card"><div class="block-title">' + FED_TITLE +
+        ' <span class="hint" style="font-weight:400">미국 기준금리 vs S&amp;P 500·나스닥·다우</span></div>' +
+        fedLineHtml(cycle) +
+        '<div class="note">시계열(data/us_rate_series.json)을 불러오는 중입니다.</div></div>';
+    }
+    var rows = fedRows();
+    if (!rows.length) {
+      return '<div class="card fed-card"><div class="block-title">' + FED_TITLE + '</div>' +
+        fedLineHtml(cycle) +
+        '<div class="note">시계열을 만들지 못했습니다. (원천: fedratecalc · FRED DGS2 · Yahoo ^GSPC·^IXIC·^DJI)</div></div>';
+    }
+    var span = STATE.fedSpan || 'all';
+    var seg = FED_SPANS.map(function (p) {
+      return '<button class="mx-seg-btn' + (p.id === span ? ' on' : '') + '" role="tab" data-fedspan="' + p.id +
+        '" aria-selected="' + (p.id === span ? 'true' : 'false') + '" title="' + p.desc + '">' + p.label + '</button>';
+    }).join('');
+    var mode = STATE.fedMode === 'actual' ? 'actual' : 'base';
+    var modeBtns = [['base', '시작=100'], ['actual', '실제 지수']].map(function (m) {
+      return '<button class="fed-mode-btn' + (m[0] === mode ? ' on' : '') + '" data-fedmode="' + m[0] + '" ' +
+        'aria-pressed="' + (m[0] === mode ? 'true' : 'false') + '" title="' + (m[0] === 'base'
+          ? '선택 구간 시작값=100 으로 맞춰 상대 수익률을 봅니다' : '지수 실제 값을 그대로 봅니다') +
+        '">' + m[1] + '</button>';
+    }).join('');
+    var lastRow = rows[rows.length - 1];
+    var legend = FED_DEFS.map(function (def) {
+      var lv = usLast(rows, def.k === 'rate' ? 'r' : (def.k === 'sp500' ? 'p' : (def.k === 'nasdaq' ? 'n' : 'w')));
+      var val = lv.v === null ? '—' : (def.k === 'rate' ? fmt(lv.v, 2) + '%' : fmt(lv.v, 2));
+      return '<button type="button" class="fed-legend-item ' + def.k + (fedOn(def.k) ? '' : ' off') + '" data-fedleg="' + def.k +
+        '" aria-pressed="' + (fedOn(def.k) ? 'true' : 'false') + '" title="눌러서 이 선을 켜고 끕니다">' +
+        '<i class="fed-dot ' + def.k + '"></i><span>' + def.name + '</span> <b>' + val + '</b></button>';
+    }).join('');
+
+    return '<div class="card fed-card">' +
+      '<div class="fed-head">' +
+        '<div class="block-title">' + FED_TITLE +
+          ' <span class="hint" style="font-weight:400">' + fedMonthLabel(rows[0].d) + ' ~ ' +
+          fedMonthLabel(lastRow.d) + ' · 월 · 계단 = 기준금리 변동</span></div>' +
+        '<div class="fed-ctrls">' +
+          '<div class="mx-seg us-seg" role="tablist" aria-label="기간">' + seg + '</div>' +
+          '<div class="fed-mode" role="group" aria-label="지수 표시 방식">' + modeBtns + '</div>' +
+        '</div></div>' +
+      fedLineHtml(cycle) +
+      fedKpis(rows, cycle) +
+      '<div class="fed-chart-wrap">' + fedSvg(rows) + '<div class="fed-tip" hidden></div></div>' +
+      fedInsightHtml(rows) +
+      '<div class="fed-legend" role="group" aria-label="계열 켜기/끄기">' + legend + '</div>' +
+      '<p class="hint fed-basis">왼쪽 = 연준 기준금리(%, 상·하단 띠) · 오른쪽 = 3대 지수 · 괴리 = 2년물 − 기준금리 상단(시장 선반영) · 범례 클릭으로 켜기</p>' +
+      fedTableHtml(rows) +
+      foldNote('시계열 기준·출처·한계', (M.note || '') +
+        '<p class="fed-basis">' + (M.basis || '') + '</p>' +
+        ((M.limits || []).length ? '<ul>' + M.limits.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ul>' : '') +
+        ((M.sources || []).length ? '<p>출처: ' + M.sources.map(function (s) { return s.name + ' — ' + s.use; }).join(' / ') + '</p>' : '')) +
+      '</div>';
+  }
+
+  function fedRenderHost() {
+    var host = $('#fedHost');
+    if (!host) return;
+    host.innerHTML = fedCardHtml();
+    bindFed();
+  }
+
+  function fedLoad() {
+    if (!STATE.fed && STATE.data && STATE.data.us_rate_series) {
+      STATE.fed = STATE.data.us_rate_series;
+      fedRenderHost();
+      return;
+    }
+    if (STATE.fed || STATE.fedLoading) { if (STATE.fed) fedRenderHost(); return; }
+    STATE.fedLoading = true;
+    fetch('data/us_rate_series.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { STATE.fed = d || null; STATE.fedLoading = false; fedRenderHost(); })
+      .catch(function () { STATE.fedLoading = false; });
+  }
+
+  /* 기간·모드·범례 전환 + 크로스헤어 */
+  function bindFed() {
+    var host = $('#fedHost');
+    if (!host) return;
+    var btns = host.querySelectorAll('[data-fedspan]');
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.fedSpan = btn.getAttribute('data-fedspan');
+          fedRenderHost();
+        });
+      })(btns[i]);
+    }
+    var modes = host.querySelectorAll('[data-fedmode]');
+    for (var m = 0; m < modes.length; m++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          STATE.fedMode = btn.getAttribute('data-fedmode') === 'actual' ? 'actual' : 'base';
+          fedRenderHost();
+        });
+      })(modes[m]);
+    }
+    var legs = host.querySelectorAll('[data-fedleg]');
+    for (var j = 0; j < legs.length; j++) {
+      (function (btn) {
+        btn.addEventListener('click', function () {
+          var k = btn.getAttribute('data-fedleg');
+          STATE.fedOff = STATE.fedOff || {};
+          var onCount = FED_DEFS.filter(function (d) { return fedOn(d.k); }).length;
+          if (!STATE.fedOff[k] && onCount <= 1) return;      // 마지막 하나는 끄지 않는다
+          STATE.fedOff[k] = !STATE.fedOff[k];
+          fedRenderHost();
+        });
+      })(legs[j]);
+    }
+
+    var svg = host.querySelector('.fed-chart');
+    var tip = host.querySelector('.fed-tip');
+    var geo = STATE.fedGeo;
+    if (!svg || !tip || !geo) return;
+    var rows = fedRows();
+    var n = geo.n;
+    if (rows.length !== n || n < 2) return;
+    var W = geo.W, L = geo.L, T = geo.T, plotW = geo.plotW, plotH = geo.plotH;
+    var narrow = W <= 640;
+    var px = function (idx) { return L + plotW * idx / (n - 1); };
+    var pyR = function (v) { return T + plotH * (1 - (v - geo.rr[0]) / (geo.rr[1] - geo.rr[0])); };
+    var pyI = function (v) { return T + plotH * (1 - (v - geo.ir[0]) / (geo.ir[1] - geo.ir[0])); };
+    var cross = svg.querySelector('.fed-cross');
+    var dotR = svg.querySelector('.fed-hdot.rate');
+    var dotP = svg.querySelector('.fed-hdot.sp500');
+    var dotN = svg.querySelector('.fed-hdot.nasdaq');
+    var dotW = svg.querySelector('.fed-hdot.dow');
+
+    function norm(v, base) { return (geo.useBase && v !== null && v !== undefined) ? v / base * 100 : v; }
+    function put(el, idx, val, py) {
+      if (!el) return;
+      if (val === null || val === undefined) { el.setAttribute('opacity', '0'); return; }
+      el.setAttribute('cx', px(idx).toFixed(1));
+      el.setAttribute('cy', py(val).toFixed(1));
+      el.setAttribute('opacity', '1');
+    }
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * W;
+      var idx = Math.round((vx - L) / plotW * (n - 1));
+      idx = Math.max(0, Math.min(n - 1, idx));
+      var r = rows[idx];
+      var x = px(idx).toFixed(1);
+      if (cross) { cross.setAttribute('x1', x); cross.setAttribute('x2', x); cross.setAttribute('opacity', '1'); }
+      if (fedOn('rate')) put(dotR, idx, r.r, pyR); else if (dotR) dotR.setAttribute('opacity', '0');
+      if (fedOn('sp500')) put(dotP, idx, norm(r.p, geo.bP), pyI); else if (dotP) dotP.setAttribute('opacity', '0');
+      if (fedOn('nasdaq')) put(dotN, idx, norm(r.n, geo.bN), pyI); else if (dotN) dotN.setAttribute('opacity', '0');
+      if (fedOn('dow')) put(dotW, idx, norm(r.w, geo.bW), pyI); else if (dotW) dotW.setAttribute('opacity', '0');
+      var baseP = usFirst(rows, 'p'), baseN = usFirst(rows, 'n'), baseW = usFirst(rows, 'w');
+      var rp = (baseP && r.p !== null) ? (r.p / baseP - 1) * 100 : null;
+      var rn = (baseN && r.n !== null) ? (r.n / baseN - 1) * 100 : null;
+      var rw = (baseW && r.w !== null) ? (r.w / baseW - 1) * 100 : null;
+      var st = fedGapState(r.g);
+      var rng = (r.rl === null || r.rl === undefined || Math.abs(r.r - r.rl) < 1e-9)
+        ? fmt(r.r, 2) + '%' : fmt(r.rl, 2) + '~' + fmt(r.r, 2) + '%';
+      tip.hidden = false;
+      tip.innerHTML = '<b>' + fedMonthLabel(r.d) + '</b>' +
+        '<span class="rate">기준금리 <b>' + rng + '</b></span>' +
+        '<span class="us2">2년물 <b>' + (r.u2 === null || r.u2 === undefined ? '—' : fmt(r.u2, 2) + '%') +
+          '</b> <em class="fed-gap ' + st.key + '">' + (r.g === null || r.g === undefined ? '—' : (r.g > 0 ? '+' : '') + fmt(r.g, 2) + '%p') + ' · ' + st.label + '</em></span>' +
+        '<span class="sp500">S&amp;P 500 <b>' + fmt(r.p, 2) + '</b>' +
+          (rp === null ? '' : ' <span class="dim">' + pct(rp, 1) + '</span>') + '</span>' +
+        '<span class="nasdaq">나스닥 <b>' + fmt(r.n, 2) + '</b>' +
+          (rn === null ? '' : ' <span class="dim">' + pct(rn, 1) + '</span>') + '</span>' +
+        '<span class="dow">다우 <b>' + fmt(r.w, 2) + '</b>' +
+          (rw === null ? '' : ' <span class="dim">' + pct(rw, 1) + '</span>') + '</span>' +
+        (narrow ? '' : '<span class="dim">괄호 = 구간 시작 대비 수익률</span>');
+      var left = px(idx) / W * rect.width;
+      left = Math.max(narrow ? 72 : 90, Math.min(rect.width - (narrow ? 72 : 90), left));
+      tip.style.left = left + 'px';
+    }
+    function leave() {
+      if (cross) cross.setAttribute('opacity', '0');
+      [dotR, dotP, dotN, dotW].forEach(function (d) { if (d) d.setAttribute('opacity', '0'); });
       tip.hidden = true;
     }
     svg.addEventListener('mousemove', move);
@@ -7332,6 +7878,15 @@
     if (sp102 && decNum(sp102.value) !== null) b2.push('10Y−2Y ' + pct(sp102.value, 2).replace('%', '%p'));
     if (b2.length) t2 += '. ' + b2.join(' · ');
     if (liq && liq.value) t2 += '. ' + liq.value;
+    // 연준 기준금리와 2년물 괴리(선반영) — 인상 자체보다 시장이 무엇을 미리 값에 넣었는지를 한 줄로.
+    var fedc = c.mr.fed || null;
+    if (fedc && fedc.label) {
+      t2 += '. 연준 ' + fedc.label +
+        (fedc.chg6m_bp !== null && fedc.chg6m_bp !== undefined ? '(6개월 ' + (fedc.chg6m_bp > 0 ? '+' : '') + fmt(fedc.chg6m_bp, 0) + 'bp)' : '') +
+        (fedc.gap_pctp !== null && fedc.gap_pctp !== undefined
+          ? ' · 2년−기준 ' + hl((fedc.gap_pctp > 0 ? '+' : '') + fmt(fedc.gap_pctp, 2) + '%p ' + (fedc.gap_label || ''), fedc.gap_state === 'above' ? 'warn' : 'key')
+          : '');
+    }
     out.push(t2);
 
     var spot = (c.sp.spot || {}).KOSPI || {};
@@ -7481,6 +8036,22 @@
       t: 'warn', s: spKr.value < 0 ? '미국이 높음 — 원화 자금 이탈 압력' : '한국이 높음' });
     if (liq) k += decKpi({ l: '국내 유동성', v: decNum(liq.score) === null ? '—' : fmt(liq.score, 0) + '점',
       t: liq.score >= 60 ? 'lv0' : (liq.score <= 41 ? 'lv2' : 'lv1'), s: liq.value || '' });
+    // 연준 기준금리 + 2년물 괴리(선반영) — '인상은 이미 값에 들어갔다'를 숫자로 보여 준다.
+    var fedc = c.mr.fed || null;
+    if (fedc && fedc.label) {
+      var fedSub = [];
+      if (fedc.last_date) fedSub.push(fedDay(fedc.last_date) + (fedc.last_bp ? ' ' + (fedc.last_bp > 0 ? '+' : '') + fmt(fedc.last_bp, 0) + 'bp' : ''));
+      if (fedc.chg6m_bp !== null && fedc.chg6m_bp !== undefined) fedSub.push('6개월 ' + (fedc.chg6m_bp > 0 ? '+' : '') + fmt(fedc.chg6m_bp, 0) + 'bp');
+      if (fedc.cycle_label) fedSub.push(fedc.cycle_label);
+      k += decKpi({ l: '연준 기준금리', v: escHtml(fedc.label),
+        t: fedc.cycle === 'hike' ? 'lv2' : (fedc.cycle === 'cut' ? 'lv0' : 'lv1'), s: fedSub.join(' · ') });
+      if (fedc.gap_pctp !== null && fedc.gap_pctp !== undefined) {
+        k += decKpi({ l: '시장 선반영(2년−기준)',
+          v: (fedc.gap_pctp > 0 ? '+' : '') + fmt(fedc.gap_pctp, 2) + '%p',
+          t: fedGapTone(fedc.gap_pctp),
+          s: (fedc.gap_label || '') + (fedc.us2 !== null && fedc.us2 !== undefined ? ' · 2년 ' + fmt(fedc.us2, 2) + '%' : '') });
+      }
+    }
     if (temp && temp.level) {
       k += decKpi({ l: '실질유동성 온도', v: temp.level, t: temp.tone === 'buy' ? 'lv0' : (temp.tone === 'sell' ? 'lv2' : 'lv1'),
         s: (decNum(temp.score) === null ? '달러·금리·유가·VIX 6개 지표' : '온도 ' + signed(temp.score, 1) + '점') });
@@ -7493,7 +8064,9 @@
       { k: '43~61 중립', v: '방어(배당·저PER)와 공격(수출·성장)을 반반 — 업종별 온도차를 보고 고릅니다.', on: ms !== null && ms >= 43 && ms < 62 },
       { k: '42점↓ 채권·현금 유리', v: '돈이 조여지는 구간 — 주식 비중을 줄이고 단기채·현금·배당 방어로 옮깁니다.', on: ms !== null && ms < 43 }
     ]) + '<p class="dec-note">10Y−2Y가 역전(−)이면 경기 둔화 신호로 봅니다. 금리가 오르면(수익률 ↑) 주식 밸류에이션에는 부담, ' +
-      '내려가면 완화 재료입니다. 국내 유동성은 예탁금·신용잔고 추이로 봅니다.</p>';
+      '내려가면 완화 재료입니다. 국내 유동성은 예탁금·신용잔고 추이로 봅니다. ' +
+      '기준금리는 인상 자체보다 <b>2년물 − 기준금리 상단(선반영)</b>을 봅니다 — +0.50%p 넘으면 시장이 추가 인상을 이미 값에 넣은 것, ' +
+      '−0.50%p 아래면 인하를 넣은 것입니다.</p>';
 
     var msRule = ms === null ? '판단 보류' : (ms >= 62 ? '주식 비중 확대 가능' : (ms >= 43 ? '방어·공격 반반' : '채권·현금으로 이동'));
     var body = '<div class="dec-kpis">' + k + '</div>' + read +

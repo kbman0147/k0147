@@ -5565,24 +5565,50 @@
         '이 구간에서는 다음 FOMC의 신호(점도표·성명)가 방향을 가릅니다.';
     }
 
-    // 현재 인상·인하 국면의 시작 달 찾기 — 금리가 같은 방향으로 움직인 구간
-    var startI = 0;
+    /* 지금 국면(연속 인상·인하)의 시작 달 — 마지막으로 금리를 올린 달의 **직전 달**부터 센다.
+       (예: 2026-09·12 두 번 올렸다면 2026-08 부터가 이 인상 국면이다) */
+    var startI = Math.max(0, n - 1);
     for (var i = n - 1; i > 0; i--) {
       var a = rows[i].r, b = rows[i - 1].r;
       if (a === null || a === undefined || b === null || b === undefined) continue;
-      if ((c.cycle === 'hike' && a < b) || (c.cycle === 'cut' && a > b)) { startI = i; break; }
+      var up = a > b, down = a < b;
+      if (c.cycle === 'hike') {
+        if (up) startI = i - 1;
+        else if (down) break;                     // 인상 이전 구간으로 벗어나면 멈춘다
+      } else if (c.cycle === 'cut') {
+        if (down) startI = i - 1;
+        else if (up) break;
+      } else break;
     }
+    startI = Math.max(0, Math.min(startI, n - 2));
     var sp = rows[startI].p, lp = last.p, sn = rows[startI].n, ln = last.n, sw = rows[startI].w, lw = last.w;
-    var rets = [];
-    if (sp && lp) rets.push('S&amp;P 500 ' + ciSigned((lp / sp - 1) * 100, 1, '%'));
-    if (sn && ln) rets.push('나스닥 ' + ciSigned((ln / sn - 1) * 100, 1, '%'));
-    if (sw && lw) rets.push('다우 ' + ciSigned((lw / sw - 1) * 100, 1, '%'));
-    var l3 = (rows[startI] && rows[startI].d ? fedMonthLabel(rows[startI].d) + '부터 이 국면에서 ' : '') +
-      (rets.length ? rets.join(' · ') + '. ' : '') +
-      (c.cycle === 'hike'
-        ? '금리를 올리는 국면에서도 주가는 실적·유동성에 따라 오릅니다 — 인상 횟수보다 인상이 끝나는 시점(2년물 괴리 축소)이 매수 타이밍과 겹치는 경우가 많습니다.'
-        : (c.cycle === 'cut' ? '금리를 내리는 국면의 주가 흐름입니다. 인하가 경기 둔화 때문인지 확인이 필요합니다.'
-          : '기준금리가 멈춘 구간의 주가 흐름입니다.'));
+    var rets = [], retVals = [];
+    function addRet(name, a, b) {
+      if (!a || !b) return;
+      var v = (b / a - 1) * 100;
+      retVals.push(v);
+      rets.push(name + ' ' + ciSigned(v, 1, '%'));
+    }
+    addRet('S&amp;P 500', sp, lp);
+    addRet('나스닥', sn, ln);
+    addRet('다우', sw, lw);
+    var allUp = retVals.length > 0 && retVals.every(function (v) { return v > 0; });
+    var allDown = retVals.length > 0 && retVals.every(function (v) { return v < 0; });
+    var phaseWord = c.cycle === 'hike' ? '인상 국면' : (c.cycle === 'cut' ? '인하 국면' : '동결 구간');
+    var tail;
+    if (c.cycle === 'hike') {
+      tail = allDown
+        ? '이번 인상 국면에서 3대 지수가 모두 조정을 받았습니다 — 이미 값을 넣은 인상(선반영)이 식는지, 즉 2년물이 내려와 괴리가 줄어드는지가 반등의 단서입니다.'
+        : (allUp
+          ? '인상에도 주가는 올랐습니다 — 실적·유동성 같은 다른 재료가 더 컸다는 뜻입니다. 인상이 끝나는 시점(2년물 괴리 축소)이 매수 타이밍과 겹치는 경우가 많습니다.'
+          : '인상 국면에서도 업종별 온도차가 큽니다 — 인상 횟수보다 인상이 끝나는 시점(2년물 괴리 축소)이 매수 타이밍과 겹치는 경우가 많습니다.');
+    } else if (c.cycle === 'cut') {
+      tail = '금리를 내리는 국면의 주가 흐름입니다. 인하가 경기 둔화 때문인지(실업률·신용 스프레드) 확인이 필요합니다.';
+    } else {
+      tail = '기준금리가 멈춘 구간의 주가 흐름입니다.';
+    }
+    var l3 = (rows[startI] && rows[startI].d ? fedMonthLabel(rows[startI].d) + '부터 ' + phaseWord + ' ' : '') +
+      (rets.length ? rets.join(' · ') + '. ' : '') + tail;
 
     return ciHtml({
       title: '이 차트가 말하는 의미', tag: (c.cycle_label || '') + (c.gap_pctp === null || c.gap_pctp === undefined ? '' : ' · ' + st.label), tone: tone,

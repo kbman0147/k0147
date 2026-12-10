@@ -2497,6 +2497,8 @@ try {
   if (bTab && bTab._h && bTab._h.click) bTab._h.click();
   var ph2 = (__els['#paperBody'] || {})._html || '';
   out.paper.switched = ph2.indexOf('균형형 종합 우선순위') >= 0;
+  // 🎯 팀 상세 → 종목발굴 그 팀 기준으로 전체 보기(양방향 연결) 버튼
+  out.paper.disc = ph.indexOf('data-papertodisc="A"') >= 0 && ph.indexOf('종목발굴에서 이 팀 기준으로') >= 0;
   out.paper.bad = /undefined|NaN/.test(ph) || /undefined|NaN/.test(ph2);
   // ---- 🔍 투자종목 통합 조회 — A~J 전 팀 보유·체결 종목 검색·필터·이동 ----
   (function () {
@@ -4607,6 +4609,51 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 기간 전체 복귀(" + str(per_back) + "행 · 배지 " + str(per_badges) + "개)",
                         per_back == per_all and per_badges > 0))
 
+            # 🏆 종목발굴 ↔ 모의투자 — 팀별 발굴 선택 · 보유/다음 후보 배지 · 양방향 이동
+            _tvals = jss("() => [...document.querySelectorAll('#screenTeamSel option')].map(o => o.value)")
+            _ptall = json.loads(DATA).get("paper_trading", {}).get("teams", {})
+            if len(_tvals) >= 11:
+                click_sel("[data-reset]")            # 앞 단계의 시장·프리셋 필터를 모두 풀고 전체에서 본다
+                pg.wait_for_timeout(200)
+                pg.select_option("#screenTeamSel", "E")
+                pg.wait_for_timeout(400)
+                _e = jss("() => ({ rows: document.querySelectorAll('#screenBody tbody tr').length,"
+                         " hold: document.querySelectorAll('#screenBody .pt-flag.hold').length,"
+                         " next: document.querySelectorAll('#screenBody .pt-flag.next').length,"
+                         " scope: (document.querySelector('#screenBody .ss-scope')||{}).textContent || '',"
+                         " ranks: [...document.querySelectorAll('#screenBody .rank-cell')]"
+                         ".map(c => (c.textContent||'').trim()).filter(t => /^[0-9]+$/.test(t)).slice(0, 6),"
+                         " min: (document.querySelector('#screenBody .scr-team-info')||{}).textContent || '' })")
+                _eheld = len((_ptall.get("E") or {}).get("positions") or [])
+                _eranks = [str(i) for i in range(1, min(6, len(_e["ranks"])) + 1)]
+                out.append(("버튼: 종목 발굴 🏆 E팀 발굴(보유 " + str(_e["hold"]) + " · 다음 후보 " +
+                            str(_e["next"]) + " · " + str(_e["rows"]) + "행 · 순위 " + str(_e["ranks"]) + ")",
+                            "E팀 발굴" in _e["scope"] and 0 < _e["hold"] <= _eheld and _e["rows"] > 0
+                            and _e["rows"] == _e["hold"] + _e["next"] and _e["ranks"] == _eranks))
+                pg.select_option("#screenTeamSel", "")
+                pg.wait_for_timeout(300)
+                _back = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
+                out.append(("버튼: 팀 해제 → 전체 종목 복귀(" + str(_back) + "행)", _back > _e["rows"]))
+                _pt_n = jss("() => document.querySelectorAll('#screenBody .ptag').length")
+                if _pt_n:
+                    click_sel("#screenBody .ptag")
+                    pg.wait_for_timeout(600)
+                    _onpaper = jss("() => { const p = document.querySelector('#panel-paper');"
+                                   " return !!p && !p.hidden && !!document.querySelector('#paperTeamDetail'); }")
+                    out.append(("버튼: 종목 발굴 보유 배지(" + str(_pt_n) + "개) → 모의투자 팀 상세", bool(_onpaper)))
+                    _disc = jss("() => { const b = document.querySelector('#paperBody [data-papertodisc]');"
+                                " if (!b) return null; const k = b.getAttribute('data-papertodisc'); b.click(); return k; }")
+                    pg.wait_for_timeout(600)
+                    _selv = jss("() => { const s = document.querySelector('#screenTeamSel'); return s ? s.value : ''; }")
+                    out.append(("버튼: 모의투자 팀 상세 → 종목발굴 그 팀 기준(" + str(_disc) + "→" + str(_selv) + ")",
+                                bool(_disc) and _selv == _disc))
+                    if _selv:
+                        pg.select_option("#screenTeamSel", "")
+                        pg.wait_for_timeout(250)
+                    click_view("screener")
+                else:
+                    out.append(("버튼: 종목 발굴 보유 배지 → 모의투자 팀 상세(배지 없음)", True))
+
             # 6) 매집 포착 — 기간(5·10·20일)·조건·시장 필터·종목 이동
             click_view("rising")
             _per_seen = []
@@ -5323,7 +5370,9 @@ fetch = function(){ return {
             and 'data-skx="KOSDAQ"' in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
         ("스크리너 프리셋 9종(기존 4 + 검증 전략 4 + C7)", res["html"]["#screenBody"].count("data-preset=") == 9),
-        ("스크리너 조건 10종(상대강도>지수 포함)", res["html"]["#screenBody"].count('data-tag=') == 10),
+        ("스크리너 조건 11종(상대강도>지수·🏆 모의투자 보유 포함)", res["html"]["#screenBody"].count('data-tag=') == 11),
+        ("🏆 팀별 발굴 선택줄(A~J 10팀 + 전체)", 'id="screenTeamSel"' in res["html"]["#screenBody"]
+            and res["html"]["#screenBody"].count('<option value=') >= 11),
         ("스크리너 시장 세그먼트·타이밍 칩", 'class="mkt-seg"' in res["html"]["#screenBody"]
             and all(f'data-asset="{i}"' in res["html"]["#screenBody"] for i in ("KR", "US", "ETF", "ALL"))
             and "타이밍 신호" in res["html"]["#screenBody"]),
@@ -5776,6 +5825,7 @@ fetch = function(){ return {
         ("모의투자 보유 포지션 3종목 이상", (paper.get("posRows") or 0) >= 3),
         ("모의투자 체결 일지", (paper.get("tradeRows") or 0) >= 3),
         ("모의투자 팀 전환", bool(paper.get("switched"))),
+        ("🎯 팀 상세 → 종목발굴 이 팀 기준 버튼", bool(paper.get("disc"))),
         ("팀별 적용 가중치 TOP3 배지", (paper.get("weightBadges") or 0) >= 3
             and paper.get("weightFocus") is True),
         ("13대 기법 가중치 분포표(13행 × 12열)", (paper.get("wmatrixRows") or 0) == 13

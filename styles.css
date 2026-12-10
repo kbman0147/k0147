@@ -6002,3 +6002,65 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
   .dec-rule { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .dec-pick { padding-right: 26px; }
 }
+
+/* ---------- 🏆 종목발굴 ↔ 모의투자 연결 (2026-12-10) ----------
+   · 스크리너 맨 위 '팀별 발굴' 선택 줄 — 한 줄만 차지하게 select + 요약 문구로 둔다.
+   · 보유 팀 배지(.ptag)는 색을 팀 고정색(--tc)에 맞춰 라이트·다크 모두 같은 대비를 낸다. */
+.scr-team {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  margin: 0 0 8px; min-width: 0;
+}
+.scr-team-k { font-size: 11.5px; font-weight: 800; color: var(--text-dim); white-space: nowrap; }
+.scr-team select {
+  max-width: 100%; padding: 6px 9px; border-radius: 9px; font-family: inherit; font-size: 12px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); cursor: pointer;
+}
+.scr-team select:focus { outline: none; border-color: var(--accent); }
+.scr-team.on select {
+  font-weight: 700; color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.scr-team-info { flex: 1 1 240px; min-width: 0; font-size: 11.5px; color: var(--text-dim); line-height: 1.5; white-space: normal; }
+.scr-team-info b { color: var(--text); font-variant-numeric: tabular-nums; }
+.scr-team-info .st { font-style: normal; font-weight: 600; color: var(--text-dim); }
+.scr-team-hint { font-size: 11.5px; color: var(--text-faint); }
+.scr-team .chip.ghost { flex: 0 0 auto; padding: 4px 9px; font-size: 11.5px; white-space: nowrap; }
+
+.ptag {
+  display: inline-flex; align-items: center; gap: 2px; vertical-align: 1px; margin-left: 4px;
+  padding: 0 6px; border-radius: 999px; line-height: 1.6; font-size: 10px; font-weight: 800;
+  font-family: inherit; cursor: pointer; white-space: nowrap;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--tc, var(--accent)) 55%, transparent);
+  background: color-mix(in srgb, var(--tc, var(--accent)) 14%, transparent);
+}
+.ptag:hover { border-color: var(--tc, var(--accent)); background: color-mix(in srgb, var(--tc, var(--accent)) 24%, transparent); }
+.ptag.sm { font-size: 9.5px; padding: 0 5px; }
+
+.pt-flag {
+  display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 5px; vertical-align: 1px;
+  font-size: 10px; font-weight: 800; line-height: 1.6; white-space: nowrap; border: 1px solid transparent;
+}
+.pt-flag.hold {
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.pt-flag.next { color: var(--text-dim); border-color: var(--line); background: var(--bg-soft); }
+.rank-num.pteam-held { font-size: 10px; font-weight: 800; color: var(--accent); }
+
+.pt-disc-btn {
+  margin-top: 7px; padding: 5px 11px; border-radius: 999px; font-family: inherit;
+  font-size: 11.5px; font-weight: 700; cursor: pointer; color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.pt-disc-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
+
+@media (max-width: 700px) {
+  .scr-team { gap: 5px; margin-bottom: 7px; }
+  .scr-team-k { font-size: 11px; }
+  .scr-team select { flex: 1 1 140px; min-width: 0; padding: 5px 7px; font-size: 11.5px; }
+  .scr-team-info { flex: 1 1 auto; font-size: 11px; }
+  .scr-team-info .st, .scr-team-hint { display: none; }
+  .scr-team .chip.ghost { padding: 3px 8px; font-size: 11px; }
+}

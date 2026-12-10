@@ -87,6 +87,9 @@
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
     screenShow: 50,            // 종목 발굴 — 표에 보여 줄 행 수(더 보기로 늘린다)
+    screenTeam: null,          // 종목 발굴 — 🏆 모의투자 팀별 발굴 기준(A~J, null=전체)
+    pteamView: null,           // 🏆 팀별 발굴 계산 캐시(종목 데이터가 바뀌면 다시 계산)
+    ptHeld: null,              // 🏆 모의투자 보유 종목 색인 캐시(종목코드 → 팀 배열)
     periodSel: 'ALL',          // 종목 발굴 — 투자 기간 세그먼트(ALL/d/m/l)
     hmSort: 'cap',             // 업종·테마 소속 종목 정렬(cap 시총순 / chg 등락률순)
     hmAll: false,              // 소속 종목 전체 펼침
@@ -742,6 +745,7 @@
     try { STATE.dartKey = localStorage.getItem('si-dart-key') || ''; } catch (e) { STATE.dartKey = ''; }
     $('#reloadBtn').addEventListener('click', function () { loadData(true); });
     bindShare();
+    bindPaperLinks();      // 🏆 모의투자 보유 배지 → 그 팀 상세(화면마다 다시 그려져도 한 곳에서 받는다)
     initRealtime();
     initHistory();
     loadData(false);
@@ -6243,7 +6247,9 @@
     { id: 'upside', label: '목표가 여력 15%+', hint: '증권가 목표주가까지 15% 이상 남은 종목',
       test: function (s) { var u = targetUpside(s); return u !== null && u >= 15; } },
     { id: 'foreign', label: '외인+기관 순매수', hint: '외국인과 기관 합계가 순매수',
-      test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } }
+      test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } },
+    { id: 'paperhold', label: '🏆 모의투자 보유', hint: '모의투자 A~J 10팀이 지금 실제로 보유 중인 종목만',
+      test: function (s) { return paperHeldTeams(s.code).length > 0; } }
   ];
   var SORTS = [
     { key: 'priority', label: '투자 우선순위 순', dir: -1 },
@@ -6814,6 +6820,367 @@
       '</div>';
   }
 
+  /* ================================================================
+     🏆 종목발굴 ↔ 모의투자 연결
+     스크리너에서 '모의투자 A~J 각 팀이 오늘 새로 살 종목'을 그 팀 기준으로 바로 본다.
+     · 기준은 백엔드 scripts/fetch_data.py 의 _paper_candidates 와 같다
+       (팀 chart_weights 로 가중평균한 팀 점수 · 팀별 조건 · 팀별 진입 기준 점수).
+     · 진입 기준 점수는 데이터의 teams[key].macro.min_score 를 쓴다(매크로 방어 국면이면 +3점이 이미 반영된 값).
+     · 보유 여부는 teams[key].positions 로만 판단한다(추정하지 않는다).
+     ================================================================ */
+  var PT_SHORT = { A: '공격', B: '균형', C: '안정', D: '수급추세', E: '눌림목',
+                   F: 'C7', G: '밸류', H: 'VCP', I: '외인기관', J: '자산배분' };
+  /* 백엔드 PAPER_TEAMS.min_score — 데이터에 macro.min_score 가 없을 때만 쓰는 기본값 */
+  var PT_MIN_DEFAULT = { A: 62, B: 60, C: 0, D: 62, E: 60, F: 50, G: 0, H: 50, I: 55, J: 0 };
+  /* 백엔드 PAPER_C_ETFS(C팀 대표 ETF) · PAPER_TEAMS["J"].alloc(J팀 고정 자산배분) */
+  var PT_C_ETFS = ['069500', '360750', '133690', '458730', '488770', 'SPY', 'QQQ', 'SCHD', 'TLT'];
+  var PT_J_ALLOC = [{ code: '069500', w: 20, cls: '주식' }, { code: 'SPY', w: 20, cls: '주식' },
+                    { code: 'TLT', w: 20, cls: '채권' }, { code: 'SCHD', w: 20, cls: '배당' },
+                    { code: '488770', w: 20, cls: '머니마켓' }];
+
+  function ptTeams() {
+    return (((STATE.data || {}).paper_trading || {}).teams) || {};
+  }
+
+  /* 팀 키 순서 — 리더보드 순위(pt.ranking)를 앞에 두고 나머지 키를 뒤에 붙인다. */
+  function ptOrder() {
+    var pt = (STATE.data || {}).paper_trading || {};
+    var teams = pt.teams || {};
+    var out = (pt.ranking || []).filter(function (k) { return teams[k]; });
+    Object.keys(teams).sort().forEach(function (k) { if (out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+
+  /* 종목코드 → 보유 팀 배열(['E','D']). 종목 데이터가 바뀌면 다시 만든다. */
+  function ptHeldMap() {
+    var teams = ptTeams();
+    if (STATE.ptHeld && STATE.ptHeld.src === teams) return STATE.ptHeld.map;
+    var map = {};
+    ptOrder().forEach(function (k) {
+      (((teams[k] || {}).positions) || []).forEach(function (p) {
+        if (!p || !p.code) return;
+        var c = String(p.code);
+        if (!map[c]) map[c] = [];
+        if (map[c].indexOf(k) < 0) map[c].push(k);
+      });
+    });
+    STATE.ptHeld = { src: teams, map: map };
+    return map;
+  }
+
+  /* 이 종목을 지금 보유 중인 모의투자 팀 배열 — 없으면 빈 배열. */
+  function paperHeldTeams(code) { return ptHeldMap()[String(code)] || []; }
+
+  /* 🏆 모의투자 보유 팀 배지 — 누르면 그 팀 상세(#paperTeamDetail)로 이동한다. */
+  function ptHoldBadge(code, sm) {
+    var ts = paperHeldTeams(code);
+    if (!ts.length) return '';
+    var teams = ptTeams();
+    var tip = ts.map(function (k) {
+      var t = teams[k] || {};
+      var pos = (t.positions || []).filter(function (p) { return String(p.code) === String(code); })[0] || {};
+      return (t.name || (k + '팀')) + ' 보유' +
+        ((pos.ret_pct === undefined || pos.ret_pct === null) ? '' : ' ' + pct(pos.ret_pct, 2));
+    }).join(' · ');
+    return '<button type="button" class="ptag' + (sm ? ' sm' : '') + '" data-ptgoto="' + ts.join('·') +
+      '" style="--tc:' + teamColor(ts[0]) + '" title="' +
+      escHtml('🏆 모의투자 보유 — ' + tip + ' · 누르면 ' + ts[0] + '팀 상세로') + '" aria-label="' +
+      escHtml('모의투자 보유 팀 ' + ts.join('·') + ' 상세로 이동') + '">🏆 ' + ts.join('·') + '</button>';
+  }
+
+  /* 팀 점수 — 종목의 13대 기법 점수를 그 팀 chart_weights 로 가중평균(_team_chart_score 와 같은 식). */
+  function ptTeamScore(s, w) {
+    if (!w) return null;
+    var items = (s.chart10 || {}).items || [];
+    if (!items.length) return null;
+    var by = {}, tot = 0, wsum = 0;
+    items.forEach(function (it) { by[it.key] = it.score; });
+    Object.keys(w).forEach(function (k) {
+      var sc = by[k], ww = w[k];
+      if (sc === null || sc === undefined || !ww) return;
+      tot += Number(sc) * Number(ww);
+      wsum += Number(ww);
+    });
+    return wsum ? Math.round(tot / wsum * 10) / 10 : null;
+  }
+
+  /* G팀 밸류 점수 — PER·PBR·배당 세 축 중 최소 두 축이 있어야 점수를 낸다(_paper_value_points 와 같음). */
+  function ptValuePoints(s) {
+    var parts = [], why = [];
+    var per = s.per, pbr = s.pbr, dy = s.div_yield;
+    if (typeof per === 'number' && per > 0) {
+      parts.push(per <= 5 ? 100 : (per <= 8 ? 90 : (per <= 10 ? 78 : (per <= 12 ? 68 : (per <= 15 ? 52 : 30)))));
+      why.push('PER ' + fmt(per, 1) + '배');
+    }
+    if (typeof pbr === 'number' && pbr > 0) {
+      parts.push(pbr <= 0.6 ? 100 : (pbr <= 0.9 ? 90 : (pbr <= 1.2 ? 80 : (pbr <= 1.5 ? 68 : (pbr <= 2 ? 52 : 30)))));
+      why.push('PBR ' + fmt(pbr, 2) + '배');
+    }
+    if (typeof dy === 'number' && dy > 0) {
+      parts.push(dy >= 4 ? 100 : (dy >= 3 ? 90 : (dy >= 2.5 ? 78 : (dy >= 2 ? 66 : 40))));
+      why.push('배당 ' + fmt(dy, 1) + '%');
+    }
+    if (parts.length < 2) return null;
+    var v = parts.reduce(function (a, b) { return a + b; }, 0) / parts.length;
+    if (v < 62) return null;          // 저평가·고배당 조건이 사실상 없는 종목은 제외(밸류형 정체성 유지)
+    return { score: Math.round(v * 10) / 10, why: why.join(' · ') };
+  }
+
+  /* 한 종목이 그 팀의 발굴 기준에 맞는지 — 맞으면 {score, sortVals, basis} 를 돌려준다.
+     sortVals 는 백엔드 rank_key 와 같은 순서(앞에서부터 큰 값이 먼저 정렬). */
+  function ptCandOf(key, s) {
+    if (!key || !s || !s.close) return null;
+    var cfg = ptTeams()[key] || {};
+    var c10 = s.chart10 || {};
+    var score = (typeof c10.score === 'number') ? c10.score : null;
+    var isEtf = (s.asset_type || 'STOCK') === 'ETF';
+    var market = String(s.market || 'KR');
+    var sector = String(s.sector || '');
+    var vr = (typeof s.volume_ratio === 'number') ? s.volume_ratio : 0;
+    var pr = s.priority || {};
+    var sc50 = (score === null ? 50 : score);
+    if (key === 'J') {                       // 고정 자산배분표로만 담는다
+      var slot = PT_J_ALLOC.filter(function (a) { return a.code === String(s.code); })[0];
+      if (!slot) return null;
+      return { score: 100, sortVals: [-PT_J_ALLOC.indexOf(slot)],
+               basis: slot.cls + ' ' + slot.w + '% 배분 · ' + s.name };
+    }
+    if (key === 'D' || key === 'E') {        // 팀 가중치로 계산한 팀 점수(ETF 제외 · 한국·미국)
+      if (isEtf || (market !== 'KR' && market !== 'US')) return null;
+      var ts = ptTeamScore(s, cfg.chart_weights);
+      if (ts === null) return null;
+      var wtop = (cfg.weights_top || []).slice(0, 2).map(function (x) { return x.name + ' ' + x.weight + '%'; });
+      return { score: ts, sortVals: [ts, vr],
+               basis: (cfg.name || (key + '팀')) + ' 팀 점수 ' + fmt(ts, 1) +
+                      (wtop.length ? ' · ' + wtop.join(' · ') : '') };
+    }
+    if (key === 'A') {                       // 공격형 — 주식 + 레버리지 ETF(인버스 제외)
+      if (sector.indexOf('인버스') >= 0) return null;
+      if (isEtf && sector.indexOf('레버리지') < 0) return null;
+      if (score === null) return null;
+      return { score: score, sortVals: [score, vr],
+               basis: '13대 점수 ' + fmt(score, 1) + ' · 거래량 ' + fmt(vr, 1) + '배' };
+    }
+    if (key === 'B') {                       // 표준 점수 + 종합 우선순위
+      if (isEtf || (market !== 'KR' && market !== 'US')) return null;
+      var pv = (typeof pr.value === 'number') ? pr.value : null;
+      if (score === null || pv === null) return null;
+      return { score: score, priority: pv, sortVals: [pv, score],
+               basis: '종합 우선순위 ' + fmt(pv, 1) + '점 · 차트 ' + fmt(score, 1) + '점' };
+    }
+    if (key === 'C') {                       // 대표 ETF + 저평가·고배당 주식을 번갈아
+      if (isEtf) {
+        if (PT_C_ETFS.indexOf(String(s.code)) < 0) return null;
+        return { score: sc50, isEtf: true, sortVals: [sc50, -(s.value_krw || 0)],
+                 basis: '대표 ETF · 차트 ' + fmt(sc50, 1) + '점' };
+      }
+      var per = s.per, dyv = s.div_yield;
+      var cheap = (typeof per === 'number' && per > 0 && per <= 10);
+      var highdiv = (typeof dyv === 'number' && dyv >= 3);
+      if (!cheap && !highdiv) return null;
+      var why = [];
+      if (cheap) why.push('PER ' + fmt(per, 1) + '배');
+      if (highdiv) why.push('배당 ' + fmt(dyv, 1) + '%');
+      return { score: sc50, sortVals: [(pr.value || 0), sc50], basis: '저평가·고배당 ' + why.join('·') };
+    }
+    if (key === 'F') {                       // C7 주도주(지수 200일선 위 + 상대강도 우위)
+      if (isEtf || (market !== 'KR' && market !== 'US')) return null;
+      var cx = s.c7 || {};
+      if (!(cx.lead || (cx.index_above_ma200 && cx.rs_strong))) return null;
+      var rs = (typeof cx.rs_60d === 'number') ? cx.rs_60d : -99;
+      return { score: sc50, sortVals: [rs, sc50],
+               basis: 'C7 주도주 · 상대강도 ' + (rs === -99 ? '—' : signed(rs, 2) + '%p') +
+                      ' · 차트 ' + fmt(sc50, 1) + '점' };
+    }
+    if (key === 'G') {                       // 저PER·저PBR·고배당 밸류
+      if (isEtf) return null;
+      var vp = ptValuePoints(s);
+      if (!vp) return null;
+      return { score: vp.score, sortVals: [vp.score, (pr.value || 0)],
+               basis: '밸류 점수 ' + fmt(vp.score, 1) + ' · ' + vp.why };
+    }
+    if (key === 'H') {                       // VCP 돌파·눌림목
+      if (isEtf || (market !== 'KR' && market !== 'US')) return null;
+      var vcp = (s.strategies || {}).vcp || {};
+      if (!vcp.pass) return null;
+      var fh = vcp.from_high52_pct;
+      return { score: sc50, sortVals: [vcp.breakout ? 1 : 0, vr, sc50],
+               basis: (vcp.breakout ? 'VCP 돌파' : 'VCP 눌림목') +
+                      (typeof fh === 'number' ? ' · 52주 고점 ' + fmt(fh, 1) + '%' : '') +
+                      ' · 거래량 ' + fmt(vr, 1) + '배 · 차트 ' + fmt(sc50, 1) + '점' };
+    }
+    if (key === 'I') {                       // 외국인·기관 쌍끌이(한국 종목)
+      if (isEtf || market !== 'KR') return null;
+      var sup = s.supply || {};
+      var f0 = sup.foreign, i0 = sup.institution;
+      if (typeof f0 !== 'number' || typeof i0 !== 'number') return null;
+      if (f0 <= 0 || i0 <= 0) return null;
+      var ps = (typeof pr.supply === 'number') ? pr.supply : 50;
+      var avg = s.volume_avg20 || 0;
+      var ratio = avg ? (f0 + i0) / avg * 100 : 0;
+      return { score: ps, sortVals: [ratio, ps],
+               basis: '외인 ' + fmt(f0, 0) + '주 · 기관 ' + fmt(i0, 0) + '주 쌍끌이' +
+                      (avg ? ' · 20일 평균 거래량 대비 ' + fmt(ratio, 1) + '%' : '') };
+    }
+    return null;
+  }
+
+  /* 한 팀의 발굴 결과 — 보유 중(기준 미달이어도 표시) → 다음 후보(진입 기준 점수를 넘은 종목) 순위. */
+  function ptTeamView(key) {
+    var teams = ptTeams();
+    if (!key || !teams[key]) return null;
+    var src = (STATE.data || {}).stocks || [];
+    if (!STATE.pteamView || STATE.pteamView.src !== src) STATE.pteamView = { src: src, views: {} };
+    if (STATE.pteamView.views[key]) return STATE.pteamView.views[key];
+    var held = ptHeldMap();
+    var cfg = teams[key] || {};
+    var mmin = (cfg.macro && typeof cfg.macro.min_score === 'number')
+      ? cfg.macro.min_score : (PT_MIN_DEFAULT[key] || 0);
+    var heldRows = [], nextRows = [];
+    src.forEach(function (s) {
+      var c = ptCandOf(key, s);
+      if (!c) return;
+      c.s = s;
+      if ((held[String(s.code)] || []).indexOf(key) >= 0) { c.held = true; heldRows.push(c); return; }
+      if (mmin && c.score < mmin) return;                   // 팀 진입 기준 점수 미달
+      if (key === 'B' && (c.priority || 0) < 50) return;    // B팀은 우선순위 50점 이상만
+      nextRows.push(c);
+    });
+    function cmp(a, b) {
+      var x = a.sortVals || [], y = b.sortVals || [];
+      var n = Math.max(x.length, y.length);
+      for (var i = 0; i < n; i++) {
+        var u = (x[i] === undefined || x[i] === null) ? -1e9 : x[i];
+        var v = (y[i] === undefined || y[i] === null) ? -1e9 : y[i];
+        if (u !== v) return v - u;
+      }
+      return String(a.s.name).localeCompare(String(b.s.name), 'ko');
+    }
+    heldRows.sort(cmp);
+    if (key === 'C') {
+      // C팀은 대표 ETF 와 저평가·고배당 주식을 번갈아 담는다(백엔드와 같은 순서).
+      var eR = nextRows.filter(function (c) { return c.isEtf; }).sort(cmp);
+      var vR = nextRows.filter(function (c) { return !c.isEtf; }).sort(cmp);
+      var mix = [];
+      for (var i = 0; i < Math.max(eR.length, vR.length); i++) {
+        if (i < eR.length) mix.push(eR[i]);
+        if (i < vR.length) mix.push(vR[i]);
+      }
+      nextRows = mix;
+    } else {
+      nextRows.sort(cmp);
+    }
+    nextRows.forEach(function (c, i) { c.rank = i + 1; });
+    var rows = heldRows.concat(nextRows);
+    var byCode = {}, order = {};
+    rows.forEach(function (c, i) { byCode[String(c.s.code)] = c; order[String(c.s.code)] = i; });
+    var view = { key: key, rows: rows, byCode: byCode, order: order,
+                 held: heldRows, next: nextRows, min: mmin,
+                 label: (cfg.emoji || '') + ' ' + (cfg.name || key) + ' · ' + (PT_SHORT[key] || ''),
+                 style: cfg.style || '', rule: cfg.rule || '', focus: cfg.weight_focus || '' };
+    STATE.pteamView.views[key] = view;
+    return view;
+  }
+
+  /* 🏆 팀별 발굴 선택 줄 — 팀을 고르면 스크리너가 그 팀 기준 발굴 화면이 된다. */
+  function ptTeamBarHtml() {
+    var teams = ptTeams();
+    var keys = ptOrder();
+    if (keys.length < 2) return '';
+    var cur = (STATE.screenTeam && teams[STATE.screenTeam]) ? STATE.screenTeam : '';
+    var opts = '<option value="">선택 안 함 — 스크리너 전체 종목</option>' + keys.map(function (k) {
+      var t = teams[k] || {}, st = t.stats || {};
+      var v = ptTeamView(k);
+      var rank = st.rank ? st.rank + '위 ' : '';
+      return '<option value="' + k + '"' + (cur === k ? ' selected' : '') + '>' +
+        escHtml(rank + (t.emoji || '') + ' ' + k + '·' + (PT_SHORT[k] || '') +
+          ' — 다음 후보 ' + (v ? v.next.length : 0) + '종목') + '</option>';
+    }).join('');
+    var info = '';
+    if (cur) {
+      var v2 = ptTeamView(cur);
+      info = '<span class="scr-team-info" title="' +
+        escHtml(v2.style + (v2.focus ? ' · ' + v2.focus : '') + (v2.rule ? ' · ' + v2.rule : '')) + '">' +
+        '<b style="color:' + teamColor(cur) + '">' + escHtml((teams[cur].emoji || '') + ' ' + (teams[cur].name || (cur + '팀'))) + '</b>' +
+        '<em class="st">' + escHtml(v2.style) + '</em> · 보유 <b>' + v2.held.length + '</b> · 기준 ' +
+        (v2.min ? fmt(v2.min, 0) + '점↑' : '없음') + '</span>' +
+        '<button type="button" class="chip ghost" data-ptteamgoto="' + cur + '" title="이 팀의 모의투자 상세로">🏆 ' + cur + '팀 상세 →</button>' +
+        '<button type="button" class="chip ghost" data-teamclear="1">↺ 해제</button>';
+    } else {
+      info = '<span class="scr-team-hint">모의투자 A~J 팀이 오늘 새로 살 종목을 그 팀 기준으로 모아 봅니다</span>';
+    }
+    return '<div class="scr-team' + (cur ? ' on' : '') + '">' +
+      '<span class="scr-team-k">🏆 팀별 발굴</span>' +
+      '<select id="screenTeamSel" aria-label="모의투자 팀별 발굴 기준">' + opts + '</select>' +
+      info + '</div>';
+  }
+
+  /* 🏆 배지 → 모의투자 그 팀 상세로 (종목발굴·오늘의 종목·매집·VCP 어디서든) */
+  function ptDiscToPaper(t) {
+    var k = String(t || '').split('·')[0].trim();
+    if (!k || !ptTeams()[k]) return;
+    STATE.paperTeam = k;
+    if (STATE.tab === 'paper') renderPaper();
+    else switchTab('paper');
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { requestAnimationFrame(scrollToPaperTeam); });
+    } else {
+      scrollToPaperTeam();
+    }
+  }
+
+  /* 모의투자 팀 상세 → 종목발굴 그 팀 기준 화면 */
+  function ptTeamToScreen(k) {
+    if (!k || !ptTeams()[k]) return;
+    STATE.screenTeam = k;
+    STATE.screenShow = 50;
+    STATE.sort = { key: 'priority', dir: -1 };
+    STATE.filters = [];
+    STATE.preset = null;
+    STATE.favOnly = false;
+    STATE.screenQuery = '';
+    STATE.screenKrx = 'ALL';
+    STATE.asset = 'ALL';
+    STATE.timing = 'ALL';
+    STATE.periodSel = 'ALL';
+    if (STATE.tab !== 'screener') switchTab('screener');
+    renderScreener();
+    if (typeof showToast === 'function') {
+      showToast('🏆 ' + k + '팀 기준으로 발굴 — 보유 중 · 다음 후보 순으로 정렬했습니다');
+    }
+  }
+
+  /* 배지·이동 버튼은 화면마다 다시 그려지므로 문서 한 곳에서 받는다(행 클릭=차트 보다 먼저). */
+  function bindPaperLinks() {
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      var el = (t && t.closest) ? t.closest('[data-ptgoto]') : null;
+      if (!el) return;
+      if (e.preventDefault) e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      ptDiscToPaper(el.getAttribute('data-ptgoto'));
+    }, true);
+  }
+
+  /* 팀 발굴 화면의 순위칸 — 보유 중이면 '보유', 다음 후보는 그 팀 기준 순위. */
+  function ptRankCell(t) {
+    if (!t) return '';
+    var tip = t.held ? ('이 팀이 지금 보유 중 · ' + (t.basis || ''))
+      : ('다음 후보 ' + (t.rank || '-') + '순위 · ' + (t.basis || ''));
+    if (t.held) return '<span class="rank-num pteam-held" title="' + escHtml(tip) + '">보유</span>';
+    if (t.rank && t.rank <= 3) return '<span class="rank-badge r' + t.rank + '" title="' + escHtml(tip) + '">' + t.rank + '</span>';
+    return '<span class="rank-num" title="' + escHtml(tip) + '">' + (t.rank || '—') + '</span>';
+  }
+
+  /* 종목 이름 앞 배지 — 팀 발굴 화면에서는 보유/다음 후보 상태,
+     다른 화면에서는 모의투자 보유 팀(🏆 E·D, 누르면 팀 상세)을 보여 준다. */
+  function ptNameFlag(s, pr) {
+    var t = pr && pr.pteam;
+    if (!t) return ptHoldBadge(s.code);
+    if (t.held) return '<span class="pt-flag hold" title="' + escHtml('이 팀이 지금 보유 중 · ' + (t.basis || '')) + '">🏆 보유 중</span>';
+    return '<span class="pt-flag next" title="' + escHtml('오늘 새로 살 후보 ' + (t.rank || '') + '순위 · ' + (t.basis || '')) + '">다음 후보</span>';
+  }
+
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
@@ -6821,6 +7188,10 @@
     if (!STATE.sort) STATE.sort = { key: 'priority', dir: -1 };
     var all = STATE.data.stocks || [];
     var counts = allTags();
+    // 🏆 팀별 발굴 — 팀을 골랐으면 그 팀 기준으로 거르고 그 팀 순위로 정렬한다.
+    if (STATE.screenTeam && !ptTeams()[STATE.screenTeam]) STATE.screenTeam = null;
+    var teamView = STATE.screenTeam ? ptTeamView(STATE.screenTeam) : null;
+    var teamHtml = ptTeamBarHtml();
 
     var preset = activePreset();
     var asset = assetFilter(STATE.asset);
@@ -6898,6 +7269,7 @@
         if (pv0 === null || pv0 === undefined || pv0 < minFit) return false;
       }
       if (preset && !preset.test(s)) return false;
+      if (teamView && !teamView.byCode[String(s.code)]) return false;
       for (var i = 0; i < conds.length; i++) if (!conds[i].test(s)) return false;
       return true;
     });
@@ -6934,6 +7306,18 @@
       return String(a.name).localeCompare(String(b.name), 'ko');
     });
     ranked.forEach(function (s, i) { STATE.pmap[String(s.code)].rank = i + 1; });
+    if (teamView) {
+      // 팀 발굴 레이어에서는 그 팀의 기준 순서(보유 중 → 다음 후보 1위…)가 기본 정렬이다.
+      ranked.sort(function (a, b) {
+        return (teamView.order[String(a.code)] || 0) - (teamView.order[String(b.code)] || 0);
+      });
+      ranked.forEach(function (s) {
+        var r = teamView.byCode[String(s.code)] || {};
+        var pm = STATE.pmap[String(s.code)];
+        pm.rank = r.rank || 0;
+        pm.pteam = { rank: r.rank || 0, held: !!r.held, score: r.score, basis: r.basis };
+      });
+    }
 
     // 시장별 순위 — '전체'에서 한국·미국 TOP 3를 따로 보여 주기 위한 묶음
     var groups = { KR: [], US: [], ETF: [] };
@@ -6968,7 +7352,8 @@
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
       '<span class="ss-scope">' + asset.emoji + ' ' + asset.label +
-        (per === 'ALL' ? '' : ' · ' + periodDef(per).emoji + ' ' + periodDef(per).label + ' ' + minFit + '점↑') + '</span>' +
+        (per === 'ALL' ? '' : ' · ' + periodDef(per).emoji + ' ' + periodDef(per).label + ' ' + minFit + '점↑') +
+        (teamView ? ' · 🏆 ' + escHtml(teamView.key) + '팀 발굴' : '') + '</span>' +
       (STATE.asset === 'ALL' ? '' : '<span class="ss-of">/ 전체 ' + all.length + '종목</span>') +
       '<span class="ss-stats">' +
       triPill('buy', '매수 ' + buyN, 'sm') + triPill('neutral', '중립 ' + neuN, 'sm') + triPill('sell', '매도 ' + sellN, 'sm') +
@@ -7004,10 +7389,10 @@
       var pwhy = (ps && ps.why) ? (ps.why[showId] || '') : '';
       return '<tr data-mkt="' + marketGroup(s) + '"' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
-        '<td class="rank-cell">' + rankCell(pr.rank, pr.value) + '</td>' +
+        '<td class="rank-cell">' + (pr.pteam ? ptRankCell(pr.pteam) : rankCell(pr.rank, pr.value)) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
-        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) +
+        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) + ' ' + ptNameFlag(s, pr) +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm scr-sig') + '</td>' +
         '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
@@ -7045,6 +7430,7 @@
     //  표가 첫 화면에 들어오지 않았다. 설명은 상자를 지우지 않고 한 줄 요약으로 줄였다.
     $('#screenBody').innerHTML =
       '<div class="scr-top">' + assetHtml + periodHtml + '</div>' +
+      teamHtml +
       '<div class="preset-bar"><span class="preset-label">투자 스타일</span>' + presetHtml +
       '<button class="chip ghost" data-reset="1">↺ 초기화</button>' +
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
@@ -7074,7 +7460,10 @@
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
       '<span class="hint">☆ 관심 · 종목을 누르면 차트</span></div>' +
       '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.</td></tr>') +
+      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">' +
+        (teamView
+          ? '이 팀의 발굴 기준에 맞는 종목이 지금은 없습니다 — 아래 「팀 해제」로 전체 종목을 보거나 다른 팀을 골라 보세요.'
+          : '조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.') + '</td></tr>') +
       '</tbody></table></div>' +
       (stocks.length > shown.length
         ? '<button type="button" class="scr-more" data-screenmore="1">' +
@@ -7085,7 +7474,13 @@
         ' (각 0~100점, 값이 없는 지표는 빼고 환산 · ' + minFit + '점 이상이면 그 기간에 적합). ' +
         '순위 = 차트·타이밍 27% + 목표가 여력 18% + 수급·거래량 13% + 실적·밸류 13% + 검증 전략 18% + C7 시장·상대강도 11%. ' +
         'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주), 지수가 200일선 아래면 매수 강도를 낮깁니다. ' +
-        'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.');
+        'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.' +
+        (teamView ? ' 🏆 ' + teamView.key + '팀 발굴 = 모의투자 ' + teamView.key + '팀과 같은 기준으로 거른 뒤 그 팀 순서로 정렬했습니다 — ' +
+          teamView.style + ' · ' + teamView.rule + '. 진입 기준 ' + (teamView.min ? fmt(teamView.min, 0) + '점 이상' : '없음(조건만)') +
+          (teamView.focus ? ' · 팀 점수 = ' + teamView.focus : '') + '. ' +
+          '보유 종목은 기준에 못 미쳐도 함께 보여 주고(🏆 보유 중), 다음 후보 순위는 지금 사지 않은 종목만으로 매깁니다. ' +
+          '종목에 그 팀이 보는 지표가 없으면 그 종목은 빠집니다 — G팀은 PER·PBR·배당 중 두 축 이상, ' +
+          'I팀은 외인·기관 수급(한국 종목만), J팀은 고정 자산배분 5종(069500·SPY·TLT·SCHD·488770)을 씁니다.' : ''));
 
     var box = $('#screenBody');
     var fbox = $('.scr-filter-box', box);
@@ -7097,6 +7492,30 @@
         STATE.screenShow = 50;
         STATE.sort = { key: 'priority', dir: -1 };   // 기간을 고르면 그 기간 점수 순으로
         renderScreener();
+      });
+    });
+
+    // 🏆 팀별 발굴 — 팀 선택/해제, 그리고 이 팀의 모의투자 상세로
+    var tsel = $('#screenTeamSel', box);
+    if (tsel) {
+      tsel.addEventListener('change', function () {
+        STATE.screenTeam = tsel.value || null;
+        STATE.screenShow = 50;
+        STATE.sort = { key: 'priority', dir: -1 };   // 팀을 고르면 그 팀 순서로
+        renderScreener();
+      });
+    }
+    $$('[data-teamclear]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.screenTeam = null;
+        STATE.screenShow = 50;
+        renderScreener();
+      });
+    });
+    $$('[data-ptteamgoto]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        ptDiscToPaper(b.getAttribute('data-ptteamgoto'));
       });
     });
 
@@ -7163,6 +7582,7 @@
         STATE.filters = []; STATE.preset = null; STATE.favOnly = false;
         STATE.asset = 'ALL'; STATE.timing = 'ALL'; STATE.periodSel = 'ALL';
         STATE.screenQuery = ''; STATE.screenKrx = 'ALL'; STATE.screenShow = 50;
+        STATE.screenTeam = null;
         STATE.sort = { key: 'priority', dir: -1 };
         renderScreener();
       });
@@ -7628,7 +8048,8 @@
     var flag = (showCond2Flag && v.cond2)
       ? '<span class="rise-flag" title="조건 2(' + P + '영업일 주가 +3% 이하)도 충족 — ' + P + '영업일 등락률 ' + pct(p30) + '">주가 ≤ +3%</span>' : '';
     return '<tr class="rise-row' + (v.cond2 ? ' is-cond2' : '') + '" data-mkt="' + marketGroup(s) + '">' +
-      '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name + ' ' + marketBadge(s) + flag +
+      '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name + ' ' + marketBadge(s) + flag + ' ' +
+      ptHoldBadge(s.code, true) +
       '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
       (s.sector ? ' · ' + s.sector : '') + '</small></td>' +
       '<td class="num">' + fmtPrice(s.close, cur) + '</td>' +
@@ -8636,7 +9057,8 @@
     return '<article class="vcp-card ' + v.status + (strong ? ' strong' : '') + '" data-target="stock:' +
       escHtml(v.code) + '" role="button" tabindex="0" aria-label="' + escHtml(v.name) + ' — 차트 분석 열기">' +
       '<div class="vcp-top">' +
-        '<div class="vcp-id"><b>' + escHtml(v.name) + '</b><small>' + escHtml(v.code) + ' · ' +
+        '<div class="vcp-id"><b>' + escHtml(v.name) + '</b> ' + ptHoldBadge(v.code, true) +
+          '<small>' + escHtml(v.code) + ' · ' +
           (v.etf ? 'ETF' : (v.market === 'US' ? '미국' : '한국')) +
           (v.sector ? ' · ' + escHtml(v.sector) : '') + '</small></div>' +
         '<span class="vcp-state ' + (isBo ? 'bo' : 'near') + (strong ? ' strong' : '') + '">' +
@@ -10593,7 +11015,7 @@
       '<div class="dt-main">' +
         '<div class="dt-name">' +
           '<b>' + escHtml(p.name) + '</b>' +
-          '<small>' + escHtml(p.code || '') + '</small>' + badge +
+          '<small>' + escHtml(p.code || '') + '</small>' + badge + ' ' + ptHoldBadge(p.code, true) +
           '<span class="dt-badge t-' + escHtml(p.type_key) + '">' + escHtml(p.type) + '</span>' +
         '</div>' +
         '<div class="dt-nums">' +
@@ -14638,7 +15060,9 @@
       '<div class="paper-team-head">' +
       '<div><b>' + (t.emoji || '') + ' ' + (t.name || key) + '</b> <span class="hint">' + (t.style || '') + '</span>' +
       macChip +
-      '<p class="hint">' + (t.desc || '') + ' · ' + (t.rule || '') + '</p></div>' +
+      '<p class="hint">' + (t.desc || '') + ' · ' + (t.rule || '') + '</p>' +
+      '<button type="button" class="pt-disc-btn" data-papertodisc="' + key + '" title="🔍 종목 스크리너를 ' + key + '팀 발굴 기준으로 열기">' +
+        '🎯 종목발굴에서 이 팀 기준으로 전체 보기 →</button></div>' +
       '<div class="paper-team-kpi"><b class="' + cls(st.return_pct) + '">' + pct(st.return_pct, 2) + '</b>' +
       '<span>' + wonFmt(st.equity) + '</span></div>' +
       '</div>' +
@@ -14910,6 +15334,13 @@
       b.addEventListener('click', function () {
         STATE.paperTeam = b.getAttribute('data-paperteam');
         renderPaper();
+      });
+    });
+    // 🎯 팀 상세 → 종목발굴에서 그 팀 기준으로 전체 보기(양방향 연결)
+    $$('#paperBody [data-papertodisc]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        ptTeamToScreen(b.getAttribute('data-papertodisc'));
       });
     });
     $$('#paperBody tr[data-paperrow]').forEach(function (tr) {

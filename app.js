@@ -7387,6 +7387,10 @@
       var showId = per !== 'ALL' ? per : (ps && ps.best ? ps.best : 'm');
       var pv = ps && ps.scores ? ps.scores[showId] : null;
       var pwhy = (ps && ps.why) ? (ps.why[showId] || '') : '';
+      // 🏆 팀 발굴에서는 이 칸의 작은 글씨를 '그 팀이 왜 이 종목을 사는지'(팀 점수·근거)로 바꿔 단다
+      //   — 줄을 하나 더 넣어 표를 높이지 않으면서 팀 기준이 바로 보이게 한다.
+      var teamWhy = pr.pteam ? ('🏆 ' + (pr.pteam.basis || '')) : '';
+      if (teamWhy) pwhy = teamWhy;
       return '<tr data-mkt="' + marketGroup(s) + '"' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="rank-cell">' + (pr.pteam ? ptRankCell(pr.pteam) : rankCell(pr.rank, pr.value)) + '</td>' +

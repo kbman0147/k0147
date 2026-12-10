@@ -845,6 +845,8 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
   padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .paper-table td { padding: 7px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
 .paper-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 이름·근거 칸은 왼쪽 정렬 — 표 기본값(th, td)이 오른쪽 정렬이라 긴 이름이 어색하게 붙는다 */
+.paper-table td.name-cell, .paper-table td.paper-basis, .paper-table td.paper-reason { text-align: left; }
 .paper-table tr.leader td { background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .paper-table .name-cell small { display: block; font-size: 10.5px; color: var(--text-faint); }
 .paper-table td.num small { font-size: 10.5px; color: var(--text-faint); }
@@ -872,11 +874,88 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .paper-table.wmatrix td.w2 { background: color-mix(in srgb, var(--accent) 17%, transparent); font-weight: 700; }
 .paper-table.wmatrix td.w3 { background: color-mix(in srgb, var(--accent) 28%, transparent); font-weight: 800; }
 .paper-table.wmatrix td.w4 { background: color-mix(in srgb, var(--accent) 42%, transparent); font-weight: 800; color: var(--text); }
-.paper-table.wmatrix th.num, .paper-table.wperf td.num { white-space: nowrap; }
+.paper-table.wmatrix th.num { white-space: nowrap; }
 .paper-table.wmatrix { min-width: 760px; }
 .paper-table.wmatrix th, .paper-table.wmatrix td { text-align: center; border-left: 1px solid var(--line-soft); }
 .paper-table.wmatrix th:first-child, .paper-table.wmatrix td:first-child { border-left: 0; }
 .paper-table.wmatrix td.name-cell { text-align: left; }
+
+/* 모의투자 — 리더보드 행 클릭(팀 상세로) · 팀·전략 칸의 적용 가중치 TOP2 */
+/* 다시 그릴 때 위쪽 내용 높이가 바뀌어도 브라우저 스크롤 앵커링이 위치를 되돌리지 않게 한다. */
+#paperBody, #paperTeamDetail { overflow-anchor: none; }
+.paper-table.leader tr.paper-lb-row { cursor: pointer; }
+.paper-table.leader tr.paper-lb-row:hover td { background: var(--card-hover); }
+.paper-table.leader tr.paper-lb-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.paper-table .lb-w { display: block; margin-top: 2px; font-size: 10.5px; color: var(--text-faint);
+  font-variant-numeric: tabular-nums; }
+.paper-table td.name-cell.clickable { cursor: pointer; }
+.paper-table td.name-cell.clickable:hover { color: var(--accent); }
+.paper-table td.name-cell.clickable:hover .pd-go { text-decoration: underline; }
+.paper-table .name-cell .pd-go { color: var(--accent); font-weight: 700; }
+
+/* 모의투자 — 13대 기법 가중치 접이식(리더보드와 중복되는 성과표 대신) */
+.paper-wfold { margin: 12px 0; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--card); overflow: hidden; }
+.paper-wfold > summary { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; cursor: pointer;
+  padding: 11px 14px; font-size: 13.5px; font-weight: 800; list-style: none; }
+.paper-wfold > summary::-webkit-details-marker { display: none; }
+.paper-wfold > summary:hover { background: var(--card-hover); }
+.paper-wfold .pwf-caret { margin-left: auto; font-style: normal; color: var(--text-faint);
+  transition: transform .15s; }
+.paper-wfold[open] .pwf-caret { transform: rotate(90deg); }
+.paper-wfold-body { padding: 0 14px 12px; }
+
+/* 모의투자 — 🔍 투자종목 통합 조회 */
+.paper-find { margin: 12px 0; }
+.ph-search-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 2px 0 8px; }
+.paper-search { flex: 1 1 260px; min-width: 0; padding: 9px 13px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); font-size: 13px;
+  font-family: inherit; }
+.paper-search:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.paper-search::placeholder { color: var(--text-faint); }
+.ph-count { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ph-count b { color: var(--text); font-size: 13px; }
+.ph-filters { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.ph-frow { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+.ph-fgroup { font-size: 10.5px; font-weight: 800; color: var(--text-faint); min-width: 30px; }
+.ph-chip { font-size: 11.5px; padding: 3px 9px; }
+.ph-chip em { font-style: normal; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ph-chip.on em { color: var(--accent); }
+.ph-chip .pc-dot { margin-right: 3px; }
+.ph-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); }
+.ph-row { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.4fr) auto;
+  grid-template-areas: "id teams chart" "meta meta chart";
+  gap: 3px 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line-soft); }
+.ph-row.closed { opacity: .74; }
+.ph-id { grid-area: id; display: flex; gap: 6px; align-items: baseline; min-width: 0; flex-wrap: wrap; }
+.ph-name { font-size: 13px; }
+.ph-code { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ph-id .mkt-badge { margin-left: 0; }
+.ph-teams { grid-area: teams; display: flex; gap: 4px; flex-wrap: wrap; }
+.ph-team { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 800;
+  padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-soft);
+  color: var(--text-dim); cursor: pointer; font-variant-numeric: tabular-nums; font-family: inherit; }
+.ph-team.hold { border-color: color-mix(in srgb, var(--tc, var(--accent)) 55%, transparent);
+  background: color-mix(in srgb, var(--tc, var(--accent)) 14%, transparent); color: var(--text); }
+.ph-team:hover { border-color: var(--tc, var(--accent)); }
+.ph-team em { font-style: normal; }
+.ph-meta { grid-area: meta; font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ph-chart { grid-area: chart; align-self: center; margin-right: 0; }
+.ph-noc { grid-area: chart; font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
+.ph-empty { padding: 18px 6px; font-size: 12.5px; color: var(--text-faint); text-align: center;
+  line-height: 1.6; }
+.ph-more { margin: 8px auto 2px; padding: 6px 14px; border-radius: 999px; border: 1px dashed var(--line);
+  background: var(--bg-soft); color: var(--text-dim); font-size: 12px; cursor: pointer; font-family: inherit; }
+.ph-more:hover { border-color: var(--accent); color: var(--accent); }
+.ph-foot { margin-top: 8px; }
+@media (max-width: 640px) {
+  .ph-row { grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "id chart" "teams chart" "meta chart"; }
+  .ph-fgroup { min-width: 0; flex-basis: 100%; }
+  .ph-search-row { row-gap: 2px; }
+  .paper-search { flex: 1 1 100%; }
+  .ph-count { display: block; margin-left: auto; }
+}
 
 /* 모의투자 — 기법별 성과 연관성 분석 */
 .fa-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0 12px; }

@@ -55,6 +55,8 @@
     etfAllShow: 50,          // 📊 전체 ETF — 보여 줄 행 수(더 보기 50개씩)
     strategy: 'balanced',    // 성향별 포트폴리오 전략(안정형·균형·공격)
     paperTeam: 'A',          // 모의투자에서 보고 있는 팀
+    paperFind: { q: '', market: 'all', state: 'all', team: 'all' },  // 🔍 투자종목 통합 조회 — 검색어·필터
+    paperFindAll: false,     // 🔍 투자종목 통합 조회 — 앞 8종목만 보여 줄지, 전부 펼칠지
     rising: 'cond1',         // 매집 세력 포착 — 보고 있는 조건(cond1/cond2)
     risingAsset: 'ALL',      // 매집 세력 포착 — 시장 필터(전체/한국/미국/ETF)
     risingPeriod: '5',       // 매집 세력 포착 — 평균 기간(5일/10일/20일)
@@ -14245,12 +14247,335 @@
     return fmt(v, 0) + '원';
   }
 
+  /* ---------------------------------------------------------------- 🔍 투자종목 통합 조회
+     A~J 10팀의 보유 포지션과 자동 체결 일지를 종목코드 하나로 합쳐, 팀 탭을 하나하나 열지 않고
+     종목명·코드로 바로 찾는다. 청산된 종목도 '체결 포함'에 남겨 그 팀이 무엇을 사고팔았는지 보인다.
+     · 검색어 입력은 목록 영역(#paperFindBody)만 다시 그린다 → 입력창·커서가 그대로 유지된다.
+     · 필터 칩도 같은 영역만 갱신해 세로 스크롤 위치를 뺏지 않는다. */
+  var PAPER_FIND_TOP = 8;    // 검색어가 없을 때 먼저 보여 주는 줄 수(넘으면 '모두 보기')
+
+  function paperFindState() {
+    if (!STATE.paperFind) STATE.paperFind = { q: '', market: 'all', state: 'all', team: 'all' };
+    return STATE.paperFind;
+  }
+
+  /* 차트 탭에서 열 수 있는 종목인지 — 일봉이 있거나 ETF 목록에 있는 코드만 버튼을 단다. */
+  function paperChartable(code) {
+    var a = assetByCode(String(code || ''));
+    return !!(a && a.hasChart);
+  }
+
+  /* 팀별 보유·체결을 종목코드 하나로 합산한 목록을 만든다(보유 팀 수 많은 순 → 평가금액 순). */
+  function paperHoldIndex(pt) {
+    var teams = (pt && pt.teams) || {};
+    var idx = {}, list = [];
+    function slot(code, name, market) {
+      var c = String(code);
+      if (!idx[c]) {
+        idx[c] = { code: c, name: name || c, market: market || 'KR',
+                   holders: {}, holderCount: 0, trades: {}, teamSet: {},
+                   buy: 0, sell: 0, value: 0,
+                   lastBuy: '', lastTrade: '', lastPrice: null, lastTradePrice: null,
+                   avgLow: null, avgHigh: null, chart: false, priceFromTrade: false };
+        list.push(idx[c]);
+      }
+      if (name) idx[c].name = String(name);
+      if (market) idx[c].market = String(market);
+      return idx[c];
+    }
+    Object.keys(teams).sort().forEach(function (k) {
+      var t = teams[k] || {};
+      (t.positions || []).forEach(function (p) {
+        if (!p || !p.code) return;
+        var o = slot(p.code, p.name, p.market);
+        if (o.holders[k]) return;
+        o.holders[k] = { ret: p.ret_pct, avg: p.avg_price, qty: p.qty, current: p.current,
+                         value: p.value_krw, pnl: p.pnl_krw, entry: p.entry_date || '' };
+        o.holderCount++;
+        o.teamSet[k] = 1;
+        if (typeof p.value_krw === 'number') o.value += p.value_krw;
+        if (typeof p.current === 'number' && p.current > 0) o.lastPrice = p.current;
+        var ed = p.entry_date ? String(p.entry_date) : '';
+        if (ed && ed > o.lastBuy) o.lastBuy = ed;
+      });
+      (t.trades || []).forEach(function (tr) {
+        if (!tr || !tr.code) return;
+        var o = slot(tr.code, tr.name, tr.market);
+        var s = o.trades[k] || (o.trades[k] = { buy: 0, sell: 0 });
+        if (tr.side === 'buy') { s.buy++; o.buy++; } else { s.sell++; o.sell++; }
+        o.teamSet[k] = 1;
+        var td = tr.date ? String(tr.date) : '';
+        if (td && td >= o.lastTrade) {
+          o.lastTrade = td;
+          if (typeof tr.price === 'number' && tr.price > 0) o.lastTradePrice = tr.price;
+        }
+        if (tr.side === 'buy' && td && td > o.lastBuy) o.lastBuy = td;
+      });
+    });
+    list.forEach(function (o) {
+      o.teamKeys = Object.keys(o.teamSet).sort();
+      var avgs = o.teamKeys.map(function (k) { return o.holders[k] ? o.holders[k].avg : null; })
+        .filter(function (v) { return typeof v === 'number' && v > 0; });
+      if (avgs.length) {
+        o.avgLow = Math.min.apply(null, avgs);
+        o.avgHigh = Math.max.apply(null, avgs);
+      }
+      if ((o.lastPrice === null || !(o.lastPrice > 0)) && typeof o.lastTradePrice === 'number') {
+        o.lastPrice = o.lastTradePrice;
+        o.priceFromTrade = true;
+      }
+      o.chart = paperChartable(o.code);
+    });
+    list.sort(function (a, b) {
+      if (b.holderCount !== a.holderCount) return b.holderCount - a.holderCount;
+      if (b.value !== a.value) return b.value - a.value;
+      return String(a.name).localeCompare(String(b.name), 'ko');
+    });
+    return list;
+  }
+
+  function paperHoldMatch(r, f) {
+    if (!f) return true;
+    if (f.market && f.market !== 'all' && r.market !== f.market) return false;
+    if (f.state === 'hold' && !r.holderCount) return false;
+    if (f.team && f.team !== 'all' && !r.holders[f.team] && !r.trades[f.team]) return false;
+    if (f.q) {
+      var q = String(f.q).toLowerCase().replace(/\s+/g, '');
+      var hay = (String(r.name) + ' ' + r.code).toLowerCase().replace(/\s+/g, '');
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+
+  function paperMktBadge(r) {
+    if (etfByCode(r.code)) return '<span class="mkt-badge etf">📊 ETF</span>';
+    if (r.market === 'US') return '<span class="mkt-badge us">🇺🇸 미국</span>';
+    return '<span class="mkt-badge kr">🇰🇷 한국</span>';
+  }
+
+  /* 한 종목 줄 — 팀 배지(색 점 + 수익률, 누르면 그 팀 상세로) · 현재가·평단 범위·최근 매수일 · [📊 차트] */
+  function paperHoldRowHtml(r) {
+    var cur = r.market === 'US' ? 'USD' : 'KRW';
+    var badges = r.teamKeys.map(function (k) {
+      var h = r.holders[k], tr = r.trades[k], tip = [];
+      if (h) {
+        tip.push('보유 · 수익률 ' + pct(h.ret, 2));
+        if (h.avg) tip.push('평단 ' + fmtPrice(h.avg, cur));
+        if (h.entry) tip.push('매수 ' + h.entry);
+      }
+      if (tr) {
+        tip.push('체결 ' + (tr.buy ? '매수 ' + tr.buy + '회' : '') +
+          (tr.buy && tr.sell ? ' · ' : '') + (tr.sell ? '매도 ' + tr.sell + '회' : ''));
+      }
+      tip.push('누르면 ' + k + '팀 상세로');
+      return '<button type="button" class="ph-team' + (h ? ' hold' : '') + '" data-phgoto="' + k + '"' +
+        ' style="--tc:' + teamColor(k) + '" title="' + escHtml(tip.join(' · ')) + '" aria-label="' + escHtml(k + '팀 상세로 이동') + '">' +
+        '<i class="pc-dot" style="background:' + teamColor(k) + '"></i>' + k +
+        (h ? ' <em class="' + cls(h.ret) + '">' + pct(h.ret, 1) + '</em>'
+           : ' <em class="flat">체결 ' + fmt((tr && (tr.buy + tr.sell)) || 0, 0) + '</em>') +
+        '</button>';
+    }).join('');
+    var avg = '';
+    if (r.avgLow !== null) {
+      avg = (r.avgLow === r.avgHigh) ? fmtPrice(r.avgLow, cur)
+        : fmtPrice(r.avgLow, cur) + '~' + fmtPrice(r.avgHigh, cur);
+    }
+    var meta = [];
+    if (typeof r.lastPrice === 'number' && r.lastPrice > 0) {
+      meta.push('현재 ' + fmtPrice(r.lastPrice, cur) + (r.priceFromTrade ? '(체결가)' : ''));
+    }
+    if (avg) meta.push('평단 ' + avg);
+    if (r.lastBuy) meta.push('최근 매수 ' + r.lastBuy.slice(5));
+    else if (r.lastTrade) meta.push('최근 체결 ' + r.lastTrade.slice(5));
+    return '<div class="ph-row' + (r.holderCount ? '' : ' closed') + '" data-code="' + escHtml(r.code) + '">' +
+      '<div class="ph-id"><b class="ph-name">' + escHtml(r.name) + '</b>' +
+        '<span class="ph-code">' + escHtml(r.code) + '</span>' + paperMktBadge(r) + '</div>' +
+      '<div class="ph-teams">' + badges + '</div>' +
+      '<div class="ph-meta">' + meta.join(' · ') + '</div>' +
+      (r.chart
+        ? '<button type="button" class="mini-btn ph-chart" data-target="stock:' + escHtml(r.code) + '" title="' +
+          escHtml(r.name + ' 📊 종목·차트분석으로') + '">📊 차트</button>'
+        : '<span class="ph-noc" title="수집 일봉이 없는 종목이라 차트를 열 수 없습니다">차트 없음</span>') +
+      '</div>';
+  }
+
+  /* 빠른 필터 칩 — 시장 · 상태 · 팀 (앞의 숫자는 걸리는 종목 수) */
+  function paperFindChipsHtml(all, f) {
+    var c = { all: all.length, KR: 0, US: 0, hold: 0 }, teamCnt = {};
+    all.forEach(function (r) {
+      if (r.market === 'US') c.US++; else c.KR++;
+      if (r.holderCount) c.hold++;
+      r.teamKeys.forEach(function (k) { teamCnt[k] = (teamCnt[k] || 0) + 1; });
+    });
+    function chip(kind, val, label, count) {
+      var on = (f[kind] || 'all') === val;
+      return '<button type="button" class="chip ph-chip' + (on ? ' on' : '') + '" data-ph' + kind + '="' + val + '"' +
+        ' aria-pressed="' + (on ? 'true' : 'false') + '">' + label +
+        (count === undefined ? '' : ' <em>' + fmt(count, 0) + '</em>') + '</button>';
+    }
+    var mkt = '<span class="ph-fgroup">시장</span>' +
+      chip('market', 'all', '전체', c.all) +
+      chip('market', 'KR', '🇰🇷 한국', c.KR) +
+      chip('market', 'US', '🇺🇸 미국', c.US);
+    var st = '<span class="ph-fgroup">상태</span>' +
+      chip('state', 'all', '🔄 체결 포함', c.all) +
+      chip('state', 'hold', '📦 보유 중', c.hold);
+    var tm = '<span class="ph-fgroup">팀</span>' + chip('team', 'all', '전체');
+    Object.keys(teamCnt).sort().forEach(function (k) {
+      tm += chip('team', k, '<i class="pc-dot" style="background:' + teamColor(k) + '"></i>' + k, teamCnt[k]);
+    });
+    return '<div class="ph-filters"><div class="ph-frow">' + mkt + '</div>' +
+      '<div class="ph-frow">' + st + '</div><div class="ph-frow">' + tm + '</div></div>';
+  }
+
+  function paperFindCountText(rows) {
+    var hold = 0;
+    rows.forEach(function (r) { if (r.holderCount) hold++; });
+    return '<b>' + fmt(rows.length, 0) + '</b>종목' + (rows.length ? ' · 보유 ' + fmt(hold, 0) : '');
+  }
+
+  function paperFindListHtml(rows, f) {
+    if (!rows.length) {
+      return '<div class="ph-empty">' + (f.q
+        ? '‘' + escHtml(f.q) + '’ 에 맞는 종목이 없습니다 — 이름·코드를 다시 확인하거나 필터를 [전체]로 바꿔 보세요.'
+        : '조건에 맞는 종목이 없습니다 — 필터를 [전체]로 바꿔 보세요.') + '</div>';
+    }
+    var openAll = !!f.q || !!STATE.paperFindAll;
+    var shown = openAll ? rows : rows.slice(0, PAPER_FIND_TOP);
+    var more = '';
+    if (!openAll && rows.length > PAPER_FIND_TOP) {
+      more = '<button type="button" class="ph-more" data-phmore="1">' + fmt(rows.length, 0) +
+        '종목 모두 보기 (앞 ' + PAPER_FIND_TOP + '종목 표시 중) ▾</button>';
+    } else if (!f.q && STATE.paperFindAll && rows.length > PAPER_FIND_TOP) {
+      more = '<button type="button" class="ph-more" data-phmore="0">접기 ▴</button>';
+    }
+    return '<div class="ph-list' + (openAll ? ' is-open' : '') + '">' + shown.map(paperHoldRowHtml).join('') +
+      more + '</div>';
+  }
+
+  /* 🔍 통합 조회 카드 — 검색창(#paperSearch)과 결과 영역(#paperFindBody)을 나눠 둔다.
+     검색·필터 때 결과 영역만 다시 그리므로 입력창의 글자·커서가 그대로 남는다. */
+  function paperFindHtml(pt) {
+    var f = paperFindState();
+    var all = paperHoldIndex(pt);
+    var rows = all.filter(function (r) { return paperHoldMatch(r, f); });
+    var nt = Object.keys(pt.teams || {}).length;
+    return '<div class="card paper-find" id="paperFind">' +
+      '<div class="block-title">🔍 모의투자 투자종목 통합 조회 ' +
+        '<span class="hint" style="font-weight:400">' + nt + '팀의 보유·체결 종목을 종목명·코드 하나로 찾습니다</span></div>' +
+      '<div class="ph-search-row">' +
+        '<input type="search" id="paperSearch" class="paper-search" autocomplete="off" spellcheck="false"' +
+          ' value="' + escHtml(f.q) + '"' +
+          ' placeholder="종목명·코드 검색 — 셀트리온 · 068270 · NVDA"' +
+          ' aria-label="모의투자 투자종목 검색(종목명·종목코드)">' +
+        '<span class="ph-count" id="paperHoldCount">' + paperFindCountText(rows) + '</span>' +
+      '</div>' +
+      '<div id="paperFindBody">' + paperFindChipsHtml(all, f) + paperFindListHtml(rows, f) + '</div>' +
+      '<p class="hint ph-foot">팀 배지를 누르면 그 팀 상세로, <b>📊 차트</b>를 누르면 종목·차트분석으로 갑니다. ' +
+        '수익률은 팀별 평가 손익 기준이고, 청산된 종목은 <b>체결 포함</b>에서 보입니다.</p>' +
+      '</div>';
+  }
+
+  /* 검색 결과 영역만 다시 그린다 — 입력창(#paperSearch)은 건드리지 않는다. */
+  function paperFindRefresh() {
+    var pt = (STATE.data || {}).paper_trading;
+    if (!pt || !pt.teams) return;
+    var f = paperFindState();
+    var all = paperHoldIndex(pt);
+    var rows = all.filter(function (r) { return paperHoldMatch(r, f); });
+    var cnt = $('#paperHoldCount');
+    if (cnt) cnt.innerHTML = paperFindCountText(rows);
+    var body = $('#paperFindBody');
+    if (body) body.innerHTML = paperFindChipsHtml(all, f) + paperFindListHtml(rows, f);
+    paperFindBind(true);
+  }
+
+  /* 통합 조회 안의 누를 것들을 연결한다.
+     withTarget=true 는 목록만 다시 그린 뒤(검색·필터) — 그때는 차트 버튼도 여기서 연결한다. */
+  function paperFindBind(withTarget) {
+    $$('#paperFindBody [data-phmarket]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        paperFindState().market = String(b.getAttribute('data-phmarket') || 'all');
+        paperFindRefresh();
+      });
+    });
+    $$('#paperFindBody [data-phstate]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        paperFindState().state = String(b.getAttribute('data-phstate') || 'all');
+        paperFindRefresh();
+      });
+    });
+    $$('#paperFindBody [data-phteam]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        paperFindState().team = String(b.getAttribute('data-phteam') || 'all');
+        paperFindRefresh();
+      });
+    });
+    $$('#paperFindBody [data-phmore]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.paperFindAll = b.getAttribute('data-phmore') === '1';
+        paperFindRefresh();
+      });
+    });
+    $$('#paperFindBody [data-phgoto]').forEach(function (b) {
+      b.addEventListener('click', function () { paperGotoTeam(b.getAttribute('data-phgoto')); });
+    });
+    if (withTarget) {
+      $$('#paperFindBody [data-target]').forEach(function (b) {
+        if (b._phChart) return;
+        b._phChart = true;
+        b.addEventListener('click', function () {
+          var v = String(b.getAttribute('data-target') || '').split(':');
+          if (v.length !== 2) return;
+          STATE.target = { type: v[0], key: v[1] };
+          switchTab('chart');
+          pushHistory();
+        });
+      });
+    }
+  }
+
+  /* 팀 배지·리더보드 행에서 그 팀 상세로 — 화면을 다시 그린 뒤 상세 카드로 부드럽게 내려간다.
+     다시 그리면 위쪽 내용 높이가 바뀌므로, 한 프레임(레이아웃)이 끝난 뒤 목표 위치를 직접 계산해 내려간다
+     (scrollIntoView 는 다시 그린 직후 목표를 잘못 잡아 엉뚱한 곳으로 가는 경우가 있었다). */
+  function paperGotoTeam(k) {
+    if (!k) return;
+    STATE.paperTeam = k;
+    renderPaper();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(function () { requestAnimationFrame(scrollToPaperTeam); });
+    } else {
+      scrollToPaperTeam();
+    }
+  }
+
+  /* 팀 상세 카드의 위쪽이 고정 헤더·탭 바 바로 아래에 오도록 창을 스크롤한다. */
+  function scrollToPaperTeam() {
+    var el = $('#paperTeamDetail');
+    if (!el || !el.getBoundingClientRect || !window || !window.scrollTo) return;
+    var stick = stickyStackHeight();
+    var tabs = document.querySelector('.tabs');
+    if (tabs && tabs.getBoundingClientRect) {
+      var tb = tabs.getBoundingClientRect();
+      if (tb && tb.bottom) stick = tb.bottom;
+    }
+    var y = el.getBoundingClientRect().top + (window.pageYOffset || window.scrollY || 0) - stick - 8;
+    y = Math.max(0, Math.round(y));
+    try { window.scrollTo({ top: y, left: 0, behavior: 'smooth' }); }
+    catch (e) { try { window.scrollTo(0, y); } catch (e2) {} }
+  }
+
   function paperTeamHtml(key, t, pt) {
     var st = t.stats || {};
     var cur = function (market) { return market === 'US' ? 'USD' : 'KRW'; };
     var posRows = (t.positions || []).map(function (p) {
+      var can = paperChartable(p.code);
       return '<tr>' +
-        '<td class="name-cell">' + p.name + '<small>' + p.code + ' · ' + (p.market === 'US' ? '미국' : '한국') + '</small></td>' +
+        '<td class="name-cell' + (can ? ' clickable' : '') + '"' +
+          (can ? ' data-target="stock:' + escHtml(p.code) + '" role="button" tabindex="0" title="' +
+            escHtml(p.name + ' · 📊 종목·차트분석으로') + '"' : '') + '>' +
+          escHtml(p.name) + '<small>' + escHtml(p.code) + ' · ' + (p.market === 'US' ? '미국' : '한국') +
+          (can ? ' <span class="pd-go">📊 차트</span>' : '') + '</small></td>' +
         '<td class="num">' + fmt(p.qty, p.market === 'US' ? 3 : 0) + '</td>' +
         '<td class="num">' + fmtPrice(p.avg_price, cur(p.market)) + '</td>' +
         '<td class="num">' + fmtPrice(p.current, cur(p.market)) + '</td>' +
@@ -14262,10 +14587,14 @@
     }).join('');
     var tradeRows = (t.trades || []).slice().reverse().map(function (tr) {
       var side = tr.side === 'buy' ? '<span class="paper-side buy">매수</span>' : '<span class="paper-side sell">매도</span>';
+      var can = paperChartable(tr.code);
       return '<tr>' +
         '<td>' + tr.date + '</td>' +
         '<td>' + side + '</td>' +
-        '<td class="name-cell">' + tr.name + '<small>' + tr.code + '</small></td>' +
+        '<td class="name-cell' + (can ? ' clickable' : '') + '"' +
+          (can ? ' data-target="stock:' + escHtml(tr.code) + '" role="button" tabindex="0" title="' +
+            escHtml(tr.name + ' · 📊 종목·차트분석으로') + '"' : '') + '>' +
+          escHtml(tr.name) + '<small>' + escHtml(tr.code) + (can ? ' <span class="pd-go">📊 차트</span>' : '') + '</small></td>' +
         '<td class="num">' + fmt(tr.qty, tr.market === 'US' ? 3 : 0) + '</td>' +
         '<td class="num">' + fmtPrice(tr.price, cur(tr.market)) + '</td>' +
         '<td class="num">' + wonFmt(tr.amount_krw) + '</td>' +
@@ -14305,7 +14634,7 @@
         (mac.label || mm.regime_label) + (adj ? ' · 진입 기준 +' + fmt(adj, 0) + '점' : ' · 기준 그대로') +
         '</span>'
       : '';
-    return '<div class="paper-team">' +
+    return '<div class="paper-team" id="paperTeamDetail">' +
       '<div class="paper-team-head">' +
       '<div><b>' + (t.emoji || '') + ' ' + (t.name || key) + '</b> <span class="hint">' + (t.style || '') + '</span>' +
       macChip +
@@ -14383,26 +14712,16 @@
       '</div>';
   }
 
-  /* ⚖️ 팀별 차트 가중치 & 성과 비교표 — 10팀을 같은 축에서 나란히 본다. */
+  /* ⚖️ 팀별 차트 기법 가중치 — 위 리더보드와 같은 숫자(수익률·승률·손익비·MDD)를 두 번 보여 주지 않도록
+     성과표는 걷어내고, 13대 기법 × 10팀 가중치 매트릭스만 접이식(<details>)으로 둔다.
+     리더보드의 '팀 · 전략' 칸에 적용 가중치 TOP2를 작은 글씨로 붙여 그 정보도 한 곳에서 본다. */
   function paperWeightsCompareHtml(pt) {
     var teams = pt.teams || {};
     var keys = Object.keys(teams).sort();
     if (keys.length < 2) return '';
-    var perf = keys.map(function (k) {
-      var t = teams[k], s = t.stats || {};
-      var top = (t.weights_top || []).map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(' · ');
-      return '<tr class="' + (s.rank === 1 ? 'leader' : '') + '">' +
-        '<td class="name-cell"><b><i class="pc-dot" style="background:' + teamColor(k) + '"></i>' +
-          (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
-        '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
-        '<td class="num">' + (s.win_rate === null || s.win_rate === undefined ? '—' : fmt(s.win_rate, 0) + '%') + '</td>' +
-        '<td class="num">' + (s.profit_factor === null || s.profit_factor === undefined ? '—' : fmt(s.profit_factor, 2)) + '</td>' +
-        '<td class="num down">' + pct(s.mdd, 2) + '</td>' +
-        '<td class="paper-basis">' + (top || '—') + '</td></tr>';
-    }).join('');
 
     var head = '<th>차트 기법</th><th class="num">표준</th>' + keys.map(function (k) {
-      return '<th class="num">' + (teams[k].emoji || '') + ' ' + k + '</th>';
+      return '<th class="num"><i class="pc-dot" style="background:' + teamColor(k) + '"></i>' + (teams[k].emoji || '') + ' ' + k + '</th>';
     }).join('');
     function cell(w, max) {
       if (!w) return '<td class="num w0">0</td>';
@@ -14417,17 +14736,17 @@
         keys.map(function (k, i) { return cell(ws[i], mx); }).join('') + '</tr>';
     }).join('');
 
-    return '<div class="card" style="margin:12px 0">' +
-      '<div class="block-title">⚖️ 팀별 차트 가중치 & 성과 비교표 ' +
-      '<span class="hint" style="font-weight:400">13대 기법 · 가중치 %</span></div>' +
-      '<div class="table-wrap"><table class="paper-table wperf"><thead><tr>' +
-      '<th>팀 · 전략</th><th>수익률</th><th>승률</th><th>손익비</th><th>MDD</th><th>적용 가중치 TOP3</th>' +
-      '</tr></thead><tbody>' + perf + '</tbody></table></div>' +
-      '<div class="paper-sec-h">13대 기법 가중치 분포</div>' +
-      '<div class="table-wrap"><table class="paper-table wmatrix no-mcards"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-      foldNote('가중치 비교 기준',
-        '팀 점수 = 13대 기법 점수(0~100)의 가중평균입니다. 표준 열은 차트·시그널·종목 발굴의 표준 가중치이고 A·B팀이 씁니다. 승률·손익비는 청산이 끝난 매매 기준입니다.') +
-      '</div>';
+    return '<details class="paper-wfold">' +
+      '<summary><span class="pwf-t">⚖️ 팀별 13대 기법 가중치 상세 비교</span>' +
+        '<span class="hint">13대 기법 × ' + keys.length + '팀 · 표준 대비 %</span>' +
+        '<i class="pwf-caret" aria-hidden="true">▸</i></summary>' +
+      '<div class="paper-wfold-body">' +
+        '<div class="table-wrap"><table class="paper-table wmatrix no-mcards"><thead><tr>' + head +
+          '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+        foldNote('가중치 비교 기준',
+          '팀 점수 = 13대 기법 점수(0~100)의 가중평균입니다. 표준 열은 차트·시그널·종목 발굴의 표준 가중치이고 A·B팀이 씁니다. ' +
+          '팀별 성과(수익률·승률·손익비·MDD)는 위 실시간 리더보드에 있습니다.') +
+      '</div></details>';
   }
 
   /* 🔬 13대 기법별 실제 수익 연관성 & 최적 가중치 분석 */
@@ -14495,10 +14814,13 @@
     var medals = { 1: '🥇', 2: '🥈', 3: '🥉' };
     var rows = order.map(function (k) {
       var t = teams[k], s = t.stats || {};
-      return '<tr class="' + (s.rank === 1 ? 'leader' : '') + '">' +
+      var w2 = (t.weights_top || []).slice(0, 2).map(function (x) { return x.name + ' ' + x.weight + '%'; }).join(' · ');
+      return '<tr class="paper-lb-row' + (s.rank === 1 ? ' leader' : '') + '" data-paperrow="' + k + '"' +
+        ' tabindex="0" title="' + escHtml((t.name || k) + ' 상세로 이동') + '">' +
         '<td class="num"><b>' + (medals[s.rank] || '') + ' ' + (s.rank || '-') + '</b></td>' +
         '<td class="name-cell"><b><i class="pc-dot" style="background:' + teamColor(k) + '"></i>' +
-          (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small></td>' +
+          (t.emoji || '') + ' ' + (t.name || k) + '</b><small>' + (t.style || '') + '</small>' +
+          (w2 ? '<span class="lb-w">⚖️ ' + w2 + '</span>' : '') + '</td>' +
         '<td class="num">' + wonFmt(s.equity) + '</td>' +
         '<td class="num ' + cls(s.return_pct) + '"><b>' + pct(s.return_pct, 2) + '</b></td>' +
         '<td class="num m-full"><span class="' + cls(s.realized) + '">' + signed(s.realized) + '원</span> / ' +
@@ -14540,13 +14862,13 @@
         '<em>' + fmt(bench.start_close, 2) + ' → ' + fmt(bench.now_close, 2) + '</em></div>' +
       '</div>' +
       (fills.length ? '<div class="paper-fills"><b>최근 수집 체결 ' + fills.length + '건</b><span>' + fillsShow.join(' · ') + fillsMore + '</span></div>' : '') +
-      (macroBlock() ? '<div class="paper-macro ' + ((macroBlock().tone) || 'neutral') + '">' +
+      (macroBlock() ? '<div class="paper-macro ' + ((macroBlock().tone) || 'neutral') + '" title="' +
+        escHtml(macroBlock().summary || '') + '">' +
         '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
         (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +
         '<span>' + ((pt.macro || {}).regime === 'defense'
-          ? '방어 국면 — 진입 기준이 있는 팀(A·B·D·E·F·H·I) +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(C·G·J는 현금 비중으로 방어)'
-          : '진입 기준 그대로 (방어 국면이면 기준 점수 +3점)') +
-        (macroBlock().summary ? ' ' + macroBlock().summary : '') + '</span></div>' : '') +
+          ? '방어 국면 — 진입 기준 +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(A·B·D·E·F·H·I) · C·G·J는 현금 비중으로 대응'
+          : '진입 기준 그대로 — 팀별 적용은 팀 상세 배지에') + '</span></div>' : '') +
       '<div class="card">' +
         '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">A~J 10팀</span></div>' +
         '<div class="table-wrap"><table class="paper-table leader"><thead><tr>' +
@@ -14554,19 +14876,47 @@
           '<th>승률</th><th>손익비</th><th>MDD</th><th>코스피 대비</th><th>거래</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '</div>' +
-      (pt.defense_note ? '<div class="paper-def on">🛡 하락장 방어 규칙 — ' + pt.defense_note + '</div>' : '') +
+      (pt.defense_note ? '<div class="paper-def on" title="' + escHtml(pt.defense_note) + '">' +
+        '🛡 하락장 방어 규칙 — 200일선 아래·추세전환 경고 2단계면 신규 매수 중단, 손절 종목은 재진입 금지' +
+        ' <span class="pd-stop">적용 팀·종목은 팀 상세에</span></div>' : '') +
       paperCurvesHtml(pt) +
       paperWeightsCompareHtml(pt) +
+      paperFindHtml(pt) +
       '<div class="paper-tabs">' + tabs + '</div>' +
       paperTeamHtml(sel, teams[sel], pt) +
       paperFactorHtml(pt) +
       foldNote('모의투자 계산 기준',
         '실제 주문이 아닌 가상 매매입니다. 평일 08:30·16:00 수집 때 그 시장의 새 확정 종가로만 체결하고(같은 종가로 두 번 체결하지 않음), ' +
         '미국 종목은 수집한 달러/원으로 원화 환산합니다. 수수료·세금·슬리피지는 반영하지 않습니다.');
+    paperFindBind(false);
+    // 표 카드 모드(≤768px)를 이 자리에서 한 번에 적용한다 —
+    // MutationObserver 가 90ms 뒤에 하면, 그 전에 잰 위치로 스크롤할 때 어긌아 들어간다.
+    if (typeof decorateTables === 'function') decorateTables(box);
+    var pin = $('#paperSearch');
+    if (pin) {
+      pin.addEventListener('input', function () {
+        paperFindState().q = String(pin.value || '');
+        paperFindRefresh();
+      });
+      pin.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && pin.value) {
+          pin.value = '';
+          paperFindState().q = '';
+          paperFindRefresh();
+        }
+      });
+    }
     $$('#paperBody [data-paperteam]').forEach(function (b) {
       b.addEventListener('click', function () {
         STATE.paperTeam = b.getAttribute('data-paperteam');
         renderPaper();
+      });
+    });
+    $$('#paperBody tr[data-paperrow]').forEach(function (tr) {
+      var go = function () { paperGotoTeam(tr.getAttribute('data-paperrow')); };
+      tr.addEventListener('click', go);
+      tr.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
       });
     });
     $$('#paperBody [data-target]').forEach(function (b) {

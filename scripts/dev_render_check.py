@@ -174,6 +174,13 @@ function parseEls(sel, html) {
   else if (sel === '[data-krr]') attr = 'data-krr';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-wmode]') attr = 'data-wmode';
+  else if (sel === '[data-paperrow]') attr = 'data-paperrow';
+  else if (sel === '#paperBody tr[data-paperrow]') attr = 'data-paperrow';
+  else if (sel === '#paperFindBody [data-phmarket]') attr = 'data-phmarket';
+  else if (sel === '#paperFindBody [data-phstate]') attr = 'data-phstate';
+  else if (sel === '#paperFindBody [data-phteam]') attr = 'data-phteam';
+  else if (sel === '#paperFindBody [data-phgoto]') attr = 'data-phgoto';
+  else if (sel === '#paperFindBody [data-phmore]') attr = 'data-phmore';
   else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
   else if (sel === '[data-preset]') attr = 'data-preset';
@@ -2473,6 +2480,10 @@ try {
   out.paper.wmatrixRows = Math.max(0, (wm.match(/<tr><td class="name-cell">/g) || []).length);
   out.paper.wmatrixCols = (wm.match(/<th[ >]/g) || []).length;
   out.paper.wperfRows = (ph.match(/<table class="paper-table wperf">/) || []).length > 0;
+  out.paper.wfold = ph.indexOf('details class="paper-wfold"') >= 0
+      && ph.indexOf('팀별 13대 기법 가중치 상세 비교') >= 0;
+  out.paper.lbWeights = (ph.match(/class="lb-w"/g) || []).length;
+  out.paper.lbRowsClickable = (ph.match(/data-paperrow="/g) || []).length;
   out.paper.faRows = (ph.match(/class="fa-row"/g) || []).length;
   out.paper.factor = ph.indexOf('13대 차트 기법별 수익 연관성') >= 0;
   out.paper.faReco = ph.indexOf('데이터 기반 추천 가중치') >= 0;
@@ -2487,6 +2498,113 @@ try {
   var ph2 = (__els['#paperBody'] || {})._html || '';
   out.paper.switched = ph2.indexOf('균형형 종합 우선순위') >= 0;
   out.paper.bad = /undefined|NaN/.test(ph) || /undefined|NaN/.test(ph2);
+  // ---- 🔍 투자종목 통합 조회 — A~J 전 팀 보유·체결 종목 검색·필터·이동 ----
+  (function () {
+    var _ptd = __DATA__.paper_trading || {};
+    var _idx = {};
+    Object.keys(_ptd.teams || {}).forEach(function (k) {
+      var t = _ptd.teams[k] || {};
+      (t.positions || []).forEach(function (p) {
+        if (!p || !p.code) return;
+        var o = _idx[p.code] || (_idx[p.code] = { m: p.market, name: p.name, teams: {}, hold: 0 });
+        o.teams[k] = 1; o.hold = 1;
+      });
+      (t.trades || []).forEach(function (tr) {
+        if (!tr || !tr.code) return;
+        var o = _idx[tr.code] || (_idx[tr.code] = { m: tr.market, name: tr.name, teams: {}, hold: 0 });
+        o.teams[k] = 1;
+      });
+    });
+    var _codes = Object.keys(_idx);
+    var _held = _codes.filter(function (c) { return _idx[c].hold; });
+    var _us = _codes.filter(function (c) { return _idx[c].m === 'US'; });
+    var _tm = {};
+    _codes.forEach(function (c) {
+      Object.keys(_idx[c].teams).forEach(function (k) { _tm[k] = (_tm[k] || 0) + 1; });
+    });
+    var _tmBest = Object.keys(_tm).sort(function (a, b) { return _tm[b] - _tm[a]; })[0] || 'A';
+    var _sample = null;
+    _held.some(function (c) {
+      var nm = _idx[c].name || '';
+      if (nm.length < 2) return false;
+      var hit = _codes.filter(function (c2) { return (_idx[c2].name || '').indexOf(nm) >= 0; });
+      if (hit.length === 1) { _sample = { code: c, name: nm }; return true; }
+      return false;
+    });
+    var _TOP = 8;
+    function _listHtml() { return ((__els['#paperFindBody'] || {})._html || ''); }
+    function _rows() { return (_listHtml().match(/class="ph-row/g) || []).length; }
+    function _chip(attr, val) {
+      var key = attr.slice(1, -1);
+      return parseEls('#paperFindBody ' + attr, _listHtml()).filter(function (b) {
+        return b.getAttribute(key) === val;
+      })[0];
+    }
+    function _click(el) { if (el && el._h && el._h.click) el._h.click(); return !!el; }
+    var _inp = elFor('#paperSearch');
+    function _type(v) { _inp.value = v; if (_inp._h && _inp._h.input) _inp._h.input(); }
+    var _cm = ph2.match(/id="paperHoldCount">([\s\S]*?)<\/span>/);
+    out.paper.findSection = ph2.indexOf('🔍 모의투자 투자종목 통합 조회') >= 0 && ph2.indexOf('id="paperSearch"') >= 0;
+    out.paper.findCodes = _codes.length;
+    out.paper.findHeld = _held.length;
+    out.paper.findRowsExpect = Math.min(_TOP, _codes.length);
+    out.paper.findRowsDefault = (ph2.match(/class="ph-row/g) || []).length;
+    out.paper.findCount = _cm ? _cm[1].replace(/<[^>]+>/g, '') : '';
+    out.paper.findBadges = (ph2.match(/class="mkt-badge/g) || []).length;
+    out.paper.findChart = (ph2.match(/class="mini-btn ph-chart" data-target="stock:/g) || []).length;
+    out.paper.findTeamBadge = (ph2.match(/data-phgoto="/g) || []).length;
+    out.paper.findAvg = ph2.indexOf('평단 ') >= 0 && ph2.indexOf('최근 매수') >= 0;
+    out.paper.findPrice = ph2.indexOf('현재 ') >= 0;
+    // ① 종목명 검색 ② 종목코드 검색
+    out.paper.findNameQ = _sample ? _sample.name : '';
+    if (_sample) {
+      _type(_sample.name);
+      out.paper.findNameRows = _rows();
+      out.paper.findNameHit = _listHtml().indexOf(_sample.name) >= 0;
+      _type(_sample.code);
+      out.paper.findCodeRows = _rows();
+    }
+    // ③ 없는 검색어 ④ 지우기
+    _type('zzzz없는종목');
+    out.paper.findMissRows = _rows();
+    out.paper.findMissMsg = _listHtml().indexOf('맞는 종목이 없습니다') >= 0;
+    _type('');
+    out.paper.findClearRows = _rows();
+    // ⑤ 시장 필터(미국 → 전체)
+    _click(_chip('[data-phmarket]', 'US'));
+    out.paper.findUsRows = _rows();
+    out.paper.findUsExpect = Math.min(_TOP, _us.length);
+    out.paper.findCountUs = ((__els['#paperHoldCount'] || {})._html || '').replace(/<[^>]+>/g, '');
+    _click(_chip('[data-phmarket]', 'all'));
+    out.paper.findAllRows = _rows();
+    // ⑥ 상태 필터(보유 중)
+    _click(_chip('[data-phstate]', 'hold'));
+    out.paper.findHoldRows = _rows();
+    out.paper.findHoldExpect = Math.min(_TOP, _held.length);
+    _click(_chip('[data-phstate]', 'all'));
+    // ⑦ 팀 필터
+    out.paper.findTeamName = _tmBest;
+    out.paper.findTeamExpect = Math.min(_TOP, _tm[_tmBest] || 0);
+    _click(_chip('[data-phteam]', _tmBest));
+    out.paper.findTeamRows = _rows();
+    _click(_chip('[data-phteam]', 'all'));
+    // ⑧ 모두 보기
+    _click(_chip('[data-phmore]', '1'));
+    out.paper.findAllShow = _rows();
+    // ⑨ 팀 배지 → 팀 상세
+    var _got = parseEls('#paperFindBody [data-phgoto]', _listHtml())[0];
+    var _gk = _got ? _got.getAttribute('data-phgoto') : '';
+    _click(_got);
+    var _ph4 = (__els['#paperBody'] || {})._html || '';
+    out.paper.findBadgeJump = !!_gk && _ph4.indexOf('paper-tab on" data-paperteam="' + _gk + '"') >= 0;
+    // ⑩ 리더보드 행 → 팀 상세
+    var _lrow = parseEls('#paperBody tr[data-paperrow]', _ph4)[0];
+    var _lk = _lrow ? _lrow.getAttribute('data-paperrow') : '';
+    _click(_lrow);
+    var _ph5 = (__els['#paperBody'] || {})._html || '';
+    out.paper.lbJump = !!_lk && _ph5.indexOf('paper-tab on" data-paperteam="' + _lk + '"') >= 0;
+    out.paper.findBad = /undefined|NaN/.test(_listHtml()) || /undefined|NaN/.test(_ph5);
+  })();
   // 종목 발굴 — 최적 가중치 배너·토글
   var sTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'screener'; })[0];
   if (sTab && sTab._h && sTab._h.click) sTab._h.click();
@@ -4572,6 +4690,72 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 모의투자 팀 전환(" + str(len(teams)) + "개)",
                         len(teams) >= 2 and all(o for _t, o in team_ok)))
 
+            # 10-b) 🔍 투자종목 통합 조회 — 입력·필터·이동 (2026-12-10 신설)
+            click_view("paper")
+            _pf = jss("""() => ({ input: !!document.querySelector('#paperSearch'),
+              rows: document.querySelectorAll('#paperFindBody .ph-row').length,
+              chips: document.querySelectorAll('#paperFindBody .ph-chip').length,
+              chart: document.querySelectorAll('#paperFindBody [data-target^="stock:"]').length,
+              badges: document.querySelectorAll('#paperFindBody .ph-team').length,
+              wperf: !!document.querySelector('#paperBody table.wperf'),
+              wfold: !!document.querySelector('#paperBody details.paper-wfold') })""")
+            out.append((f"🔍 통합 조회 검색창·{_pf['rows']}줄·필터 {_pf['chips']}개·팀배지 {_pf['badges']}개·차트 {_pf['chart']}개",
+                        _pf["input"] and _pf["rows"] >= 1 and _pf["chips"] >= 10
+                        and _pf["chart"] >= 1 and _pf["badges"] >= 1))
+            out.append(("리더보드 중복 성과표 제거 · 가중치 접이식(실브라우저)",
+                        (not _pf["wperf"]) and bool(_pf["wfold"])))
+            if _pf["input"]:
+                _nm = jss("() => (document.querySelector('#paperFindBody .ph-name')||{}).innerText||''")
+                pg.fill("#paperSearch", _nm)
+                pg.wait_for_timeout(400)
+                _qq = jss("""() => ({ rows: document.querySelectorAll('#paperFindBody .ph-row').length,
+                  count: ((document.querySelector('#paperHoldCount')||{}).innerText||'').replace(/\\s+/g,' ').trim(),
+                  hit: ((document.querySelector('#paperFindBody')||{}).innerText||'').indexOf(""" + json.dumps(_nm, ensure_ascii=False) + """) >= 0 })""")
+                out.append((f"통합 조회 이름 검색 '{_nm}' → {_qq['rows']}줄 ({_qq['count']})",
+                            _qq["rows"] == 1 and bool(_qq["hit"])))
+                # 입력 중 포커스 유지 — 목록만 갱신되는지
+                pg.click("#paperSearch")
+                pg.fill("#paperSearch", "")
+                pg.type("#paperSearch", "0", delay=80)
+                pg.wait_for_timeout(250)
+                _fo = jss("() => (document.activeElement ? (document.activeElement.id || document.activeElement.tagName) : '')")
+                out.append((f"통합 조회 입력 중 포커스 유지({_fo})", _fo == "paperSearch"))
+                pg.fill("#paperSearch", "")
+                pg.wait_for_timeout(350)
+                _clr = jss("() => document.querySelectorAll('#paperFindBody .ph-row').length")
+                out.append((f"통합 조회 검색 지우면 {_clr}줄 복귀", _clr == _pf["rows"]))
+                if click_sel('#paperFindBody [data-phmarket="US"]'):
+                    pg.wait_for_timeout(400)
+                    _us = jss("""() => ({ rows: document.querySelectorAll('#paperFindBody .ph-row').length,
+                      us: [...document.querySelectorAll('#paperFindBody .ph-row')].filter(r => (r.innerText||'').indexOf('미국') >= 0).length })""")
+                    out.append((f"통합 조회 시장 필터 미국 → {_us['rows']}줄(미국 배지 {_us['us']})",
+                                _us["rows"] >= 1 and _us["rows"] == _us["us"]))
+                    click_sel('#paperFindBody [data-phmarket="all"]')
+                    pg.wait_for_timeout(300)
+                _tk = jss("() => { const b = document.querySelector('#paperFindBody [data-phgoto]'); return b ? b.getAttribute('data-phgoto') : ''; }")
+                if _tk and click_sel('#paperFindBody [data-phgoto="' + _tk + '"]'):
+                    pg.wait_for_timeout(800)
+                    _on = jss("(t) => { const b = document.querySelector('[data-paperteam=\"' + t + '\"]'); return b ? b.classList.contains('on') : null; }", _tk)
+                    _top = jss("() => { const e = document.querySelector('#paperTeamDetail'); return e ? Math.round(e.getBoundingClientRect().top) : -1; }")
+                    out.append((f"통합 조회 팀 배지 '{_tk}' → 팀 상세 전환(상세 top {_top}px)", _on is True))
+                _lk = jss("() => { const r = document.querySelector('#paperBody table.paper-table.leader tr[data-paperrow]'); return r ? r.getAttribute('data-paperrow') : ''; }")
+                if _lk and click_sel("#paperBody table.paper-table.leader tr[data-paperrow=\"" + _lk + "\"]"):
+                    pg.wait_for_timeout(800)
+                    _lon = jss("(t) => { const b = document.querySelector('[data-paperteam=\"' + t + '\"]'); return b ? b.classList.contains('on') : null; }", _lk)
+                    out.append((f"리더보드 행 '{_lk}' 클릭 → 팀 상세 전환", _lon is True))
+                _code, _cname = jss("""() => { const b = document.querySelector('#paperFindBody [data-target^="stock:"]');
+                   const row = b ? b.closest('.ph-row') : null;
+                   return [b ? b.getAttribute('data-target').split(':')[1] : '', row ? ((row.querySelector('.ph-name')||{}).innerText||'') : '']; }""")
+                if _code and click_sel('#paperFindBody [data-target="stock:' + _code + '"]'):
+                    pg.wait_for_timeout(1200)
+                    _ch = jss("""() => ({ hash: location.hash, shown: !((document.querySelector('#panel-chart')||{}).hidden),
+                       txt: ((document.querySelector('#chartBody')||{}).innerText||'') })""")
+                    out.append((f"통합 조회 [📊 차트] '{_cname}' → 차트 탭 열림({'#' + str(_code) if _ch['shown'] else '없음'})",
+                                _ch["shown"] and _ch["hash"] == "#chart" and _cname in _ch["txt"]))
+                    click_view("paper")
+                    pg.wait_for_timeout(500)
+
+
             out.append(("버튼 점검 중 자바스크립트 오류 없음(" + "; ".join(js_errors[:2]) + ")", not js_errors))
             out.append(("점검한 버튼이 모두 화면에 있음(" + (", ".join(sorted(set(missing_sel))[:4]) or "없음") + ")",
                         not missing_sel))
@@ -5595,7 +5779,38 @@ fetch = function(){ return {
         ("팀별 적용 가중치 TOP3 배지", (paper.get("weightBadges") or 0) >= 3
             and paper.get("weightFocus") is True),
         ("13대 기법 가중치 분포표(13행 × 12열)", (paper.get("wmatrixRows") or 0) == 13
-            and (paper.get("wmatrixCols") or 0) == 12 and bool(paper.get("wperfRows"))),
+            and (paper.get("wmatrixCols") or 0) == 12),
+        ("리더보드 중복 성과표 제거 · 가중치 접이식(팀·전략 칸 TOP2 %d팀)" % (paper.get("lbWeights") or 0),
+         not paper.get("wperfRows") and bool(paper.get("wfold"))
+            and (paper.get("lbWeights") or 0) == 10 and (paper.get("lbRowsClickable") or 0) == 10),
+        ("🔍 투자종목 통합 조회 섹션·검색창·필터", bool(paper.get("findSection"))
+            and (paper.get("findTeamBadge") or 0) >= 4 and (paper.get("findChart") or 0) >= 1
+            and (paper.get("findBadges") or 0) >= 1),
+        ("통합 조회 기본 %d줄 = 앞 %d종목(전체 %d · 보유 %d)" % (
+            paper.get("findRowsDefault") or 0, paper.get("findRowsExpect") or 0,
+            paper.get("findCodes") or 0, paper.get("findHeld") or 0),
+         paper.get("findRowsDefault") == paper.get("findRowsExpect")
+            and str(paper.get("findCodes")) in str(paper.get("findCount") or "")),
+        ("통합 조회 현재가·평단 범위·최근 매수일", bool(paper.get("findPrice")) and bool(paper.get("findAvg"))),
+        ("통합 조회 이름 검색 '%s' → 1종목 · 코드 검색 → 1종목" % (paper.get("findNameQ") or ""),
+         bool(paper.get("findNameHit")) and paper.get("findNameRows") == 1
+            and paper.get("findCodeRows") == 1),
+        ("통합 조회 없는 검색어 → 0줄·안내문 · 지우면 %d줄 복귀" % (paper.get("findRowsExpect") or 0),
+         paper.get("findMissRows") == 0 and bool(paper.get("findMissMsg"))
+            and paper.get("findClearRows") == paper.get("findRowsExpect")),
+        ("통합 조회 시장 필터 미국 %d줄(전체 복귀 %d줄)" % (
+            paper.get("findUsRows") or 0, paper.get("findAllRows") or 0),
+         paper.get("findUsRows") == paper.get("findUsExpect")
+            and paper.get("findAllRows") == paper.get("findRowsExpect")),
+        ("통합 조회 상태 필터 보유 중 %d줄" % (paper.get("findHoldRows") or 0),
+         paper.get("findHoldRows") == paper.get("findHoldExpect")),
+        ("통합 조회 팀 필터 %s %d줄" % (paper.get("findTeamName") or "", paper.get("findTeamRows") or 0),
+         paper.get("findTeamRows") == paper.get("findTeamExpect")),
+        ("통합 조회 모두 보기 → 전체 %d종목" % (paper.get("findCodes") or 0),
+         paper.get("findAllShow") == paper.get("findCodes")),
+        ("팀 배지·리더보드 행 클릭 → 팀 상세 전환",
+         bool(paper.get("findBadgeJump")) and bool(paper.get("lbJump"))),
+        ("통합 조회 undefined/NaN 없음", not paper.get("findBad")),
         ("기법별 성과 연관성 13행 분석", (paper.get("faRows") or 0) == 13
             and bool(paper.get("factor")) and bool(paper.get("faReco"))),
         ("모의투자 undefined/NaN 없음", not paper.get("bad")),

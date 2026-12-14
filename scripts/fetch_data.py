@@ -4663,11 +4663,11 @@ TROY_OUNCE_GRAM = 31.1035          # 1 트로이온스 = 31.1035g
 DON_GRAM = 3.75                    # 금 1돈 = 3.75g
 
 
-def _usd(v: Optional[float], digits: int = 2) -> str:
+def _metal_usd(v: Optional[float], digits: int = 2) -> str:
     return "—" if v is None else f"{v:,.{digits}f}"
 
 
-def _sgn(v: Optional[float], digits: int = 2, unit: str = "") -> str:
+def _metal_sgn(v: Optional[float], digits: int = 2, unit: str = "") -> str:
     return "—" if v is None else f"{v:+.{digits}f}{unit}"
 
 
@@ -4713,37 +4713,37 @@ def metals_outlook(key: str, metal: Dict[str, Any], macro: Dict[str, Any],
         above = px >= ma20
         vs = pct(px, ma20)
         add("추세 · 20일선",
-            f"{_usd(px, digits)} · 20일선 {_usd(ma20, digits)} ({_sgn(vs, 2, '%')})",
+            f"{_metal_usd(px, digits)} · 20일선 {_metal_usd(ma20, digits)} ({_metal_sgn(vs, 2, '%')})",
             "긍정" if above else "부정", 15 if above else -15,
-            f"20일선({_usd(ma20, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 단기 흐름은 상승" if above else "아래 — 단기 흐름은 하락"))
+            f"20일선({_metal_usd(ma20, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 단기 흐름은 상승" if above else "아래 — 단기 흐름은 하락"))
     if px and ma60:
         above = px >= ma60
         vs = pct(px, ma60)
         add("중기 추세 · 60일선",
-            f"{_usd(px, digits)} · 60일선 {_usd(ma60, digits)} ({_sgn(vs, 2, '%')})",
+            f"{_metal_usd(px, digits)} · 60일선 {_metal_usd(ma60, digits)} ({_metal_sgn(vs, 2, '%')})",
             "긍정" if above else "부정", 10 if above else -10,
-            f"60일선({_usd(ma60, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 중기 추세도 살아 있음" if above else "아래 — 중기 추세는 아직 회복 전"))
+            f"60일선({_metal_usd(ma60, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 중기 추세도 살아 있음" if above else "아래 — 중기 추세는 아직 회복 전"))
     c20 = fut.get("change_20d")
     if c20 is not None:
         v = "긍정" if c20 > 2 else ("부정" if c20 < -2 else "중립")
-        add("20일 모멘텀", _sgn(c20, 2, "%"), v,
+        add("20일 모멘텀", _metal_sgn(c20, 2, "%"), v,
             10 if c20 > 2 else (-10 if c20 < -2 else 0),
-            f"최근 20거래일 {_sgn(c20, 2, '%')} — " + ("상승 탄력 있음" if c20 > 2 else ("하락 압력" if c20 < -2 else "방향성 약함")))
+            f"최근 20거래일 {_metal_sgn(c20, 2, '%')} — " + ("상승 탄력 있음" if c20 > 2 else ("하락 압력" if c20 < -2 else "방향성 약함")))
     d = (macro or {}).get("dxy") or {}
     d20 = d.get("change_20d")
     if d20 is not None:
         v = "긍정" if d20 <= -0.5 else ("부정" if d20 >= 0.5 else "중립")
-        add("달러 인덱스", f"{_usd(d.get('value'), 3)} · 20일 {_sgn(d20, 2, '%')}", v,
+        add("달러 인덱스", f"{_metal_usd(d.get('value'), 3)} · 20일 {_metal_sgn(d20, 2, '%')}", v,
             15 if d20 <= -0.5 else (-15 if d20 >= 0.5 else 0),
-            f"달러 인덱스 {_usd(d.get('value'), 3)}(20일 {_sgn(d20, 2, '%')}) — " +
+            f"달러 인덱스 {_metal_usd(d.get('value'), 3)}(20일 {_metal_sgn(d20, 2, '%')}) — " +
             ("달러 약세는 금·은에 우호적" if d20 <= -0.5 else ("달러 강세는 금·은 상단을 누르는 요인" if d20 >= 0.5 else "달러는 중립 구간")))
     t = (macro or {}).get("us10y") or {}
     t20 = t.get("change_20d")
     if t20 is not None:
         v = "긍정" if t20 <= -0.1 else ("부정" if t20 >= 0.1 else "중립")
-        add("미 10년물 금리", f"{_usd(t.get('value'), 3)}% · 20일 {_sgn(t20, 3, '%p')}", v,
+        add("미 10년물 금리", f"{_metal_usd(t.get('value'), 3)}% · 20일 {_metal_sgn(t20, 3, '%p')}", v,
             10 if t20 <= -0.1 else (-10 if t20 >= 0.1 else 0),
-            f"미 10년물 {_usd(t.get('value'), 3)}%(20일 {_sgn(t20, 3, '%p')}) — " +
+            f"미 10년물 {_metal_usd(t.get('value'), 3)}%(20일 {_metal_sgn(t20, 3, '%p')}) — " +
             ("금리 하락은 이자를 주지 않는 금·은에 우호적" if t20 <= -0.1 else ("금리 상승은 보유 비용 부담" if t20 >= 0.1 else "금리는 중립")))
     r = (ratio or {}).get("value")
     if r is not None:
@@ -4785,8 +4785,8 @@ def metals_outlook(key: str, metal: Dict[str, Any], macro: Dict[str, Any],
         weight = base_w + " 범위의 하단 유지, 신규 매수는 보류"
 
     if ma20:
-        short_txt = (f"20일선({_usd(ma20, digits)}) 부근 조정에서 분할, " +
-                     (f"60일 저점({_usd(lo60, digits)}) 이탈 시 손절·비중 축소" if lo60 else "20일선 이탈 시 관망"))
+        short_txt = (f"20일선({_metal_usd(ma20, digits)}) 부근 조정에서 분할, " +
+                     (f"60일 저점({_metal_usd(lo60, digits)}) 이탈 시 손절·비중 축소" if lo60 else "20일선 이탈 시 관망"))
     else:
         short_txt = "이동평균을 계산할 만큼 시세가 모이지 않아 단기 자리는 관망"
     d_ok = (d20 is not None and d20 <= 0.5) or d20 is None
@@ -4794,7 +4794,7 @@ def metals_outlook(key: str, metal: Dict[str, Any], macro: Dict[str, Any],
     mid_txt = ("달러 " + ("약세·중립" if d_ok else "강세") + ", 금리 " + ("하락·중립" if t_ok else "상승") +
                " — 두 축이 함께 우호적이면 비중 유지, 하나라도 뒤집히면 축소")
     if hi60 and px and hi60 > 0 and px >= hi60 * 0.98:
-        mid_txt += f". 60일 고점({_usd(hi60, digits)}) 부근이라 추격보다 눌림 대기"
+        mid_txt += f". 60일 고점({_metal_usd(hi60, digits)}) 부근이라 추격보다 눌림 대기"
 
     return {
         "signal": signal_, "tone": tone, "score": round(score, 1),
@@ -4967,16 +4967,16 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
     if macro["dxy"]["value"] is not None:
         d20 = macro["dxy"]["change_20d"]
         outlook["macro"].append({
-            "name": "달러 인덱스(DXY)", "value": _usd(macro["dxy"]["value"], 3),
-            "sub": "20일 " + _sgn(d20, 2, "%"),
+            "name": "달러 인덱스(DXY)", "value": _metal_usd(macro["dxy"]["value"], 3),
+            "sub": "20일 " + _metal_sgn(d20, 2, "%"),
             "tone": "good" if (d20 is not None and d20 <= -0.5) else ("bad" if (d20 is not None and d20 >= 0.5) else "flat"),
             "note": "달러 강세는 금·은에 부담, 약세는 우호적",
         })
     if macro["us10y"]["value"] is not None:
         t20 = macro["us10y"]["change_20d"]
         outlook["macro"].append({
-            "name": "미 10년물 국채금리", "value": _usd(macro["us10y"]["value"], 3) + "%",
-            "sub": "20일 " + _sgn(t20, 3, "%p"),
+            "name": "미 10년물 국채금리", "value": _metal_usd(macro["us10y"]["value"], 3) + "%",
+            "sub": "20일 " + _metal_sgn(t20, 3, "%p"),
             "tone": "good" if (t20 is not None and t20 <= -0.1) else ("bad" if (t20 is not None and t20 >= 0.1) else "flat"),
             "note": "금리 하락은 무이자 자산에 우호적, 상승은 부담",
         })

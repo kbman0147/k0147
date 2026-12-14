@@ -142,7 +142,7 @@ button { font-family: inherit; }
    2차 하위 탭(.subnav)은 배경 없는 밑줄 탭이라 두 층이 한눈에 구분된다. */
 .tabs {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 5px;
   /* 본문(최대 1280px)과 같은 폭을 넘지 않게 좌우 여백을 넓혀 가운데 정렬한다. */
   padding: 7px max(18px, calc((100% - 1280px) / 2)) 8px;
@@ -1012,11 +1012,11 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .pf-opt.sell { color: var(--down); border-color: color-mix(in srgb, var(--down) 35%, transparent); }
 .pf-opt em { font-style: normal; font-weight: 400; color: var(--text-faint); }
 
-/* 탭이 8개 — 태블릿 폭(1024~1199px)에서도 한 줄로 놓고, 이모지를 빼 폭을 아낀다. */
+/* 탭이 9개 — 태블릿 폭(1024~1199px)에서도 한 줄로 놓고, 이모지를 빼 폭을 아낀다. */
 @media (max-width: 1199px) and (min-width: 1024px) {
   .tabs {
     display: grid;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     gap: 5px; padding: 7px 12px 8px;
     overflow: visible;
   }
@@ -1206,13 +1206,14 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   .icon-btn { width: 34px; height: 34px; font-size: 16px; }
 }
 
-/* ---------- 좁은 화면 상단 메뉴: 4+4 그리드 ----------
-   8개 메뉴가 스와이프 없이 한눈에 들어오게 한다. 12칸을 3칸씩 나눠 한 줄에 4개, 두 줄에 8개가
-   같은 폭으로 놓인다(1023px 이하). */
+/* ---------- 좁은 화면 상단 메뉴 ----------
+   9개 메뉴가 스와이프 없이 한눈에 들어오게 한다.
+   · 761~1023px: 9칸 한 줄(짧은 이름)
+   · 760px 이하: 3×3 그리드 — 9개가 남김없이 떨어지고 이름이 잘리지 않는다. */
 @media (max-width: 1023px) {
   .tabs {
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     justify-content: stretch;
     gap: 4px;
@@ -1222,7 +1223,7 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   }
   .tab {
     display: grid; place-items: center;
-    grid-column: span 3;
+    grid-column: span 1;
     width: 100%; min-width: 0; max-width: none;
     margin: 0; padding: 8px 2px;
     font-size: 12.5px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em;
@@ -1231,6 +1232,13 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   }
   .tab .t-ico, .tab .t-full { display: none; }
   .tab .t-short { display: inline; }
+}
+@media (max-width: 760px) {
+  .tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .tab { padding: 9px 3px; font-size: 13px; }
 }
 @media (max-width: 400px) {
   .tabs { gap: 4px; padding: 6px 7px 7px; }
@@ -6063,4 +6071,168 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
   .scr-team-info { flex: 1 1 auto; font-size: 11px; }
   .scr-team-info .st, .scr-team-hint { display: none; }
   .scr-team .chip.ghost { padding: 3px 8px; font-size: 11px; }
+}
+
+/* ================= 🪙 금·은 투자 =================
+   금·은 투자의견 카드 2장 → 매크로 신호 → 시세 KPI → 3개월 차트+금/은 비율 → ETF 표 → 세금·비용 표.
+   금(앰버)·은(슬레이트) 두 색만 축·선·배지에 쓰고 나머지는 기존 카드 톤을 그대로 따른다. */
+:root { --mt-gold: #e0a92b; --mt-silver: #9fb0c4; }
+html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
+
+.mt-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; }
+.mt-op { padding: 14px 15px 12px; border-left: 3px solid var(--mt-gold); }
+.mt-op.silver { border-left-color: var(--mt-silver); }
+.mt-op-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mt-op-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 800; letter-spacing: -.01em; }
+.mt-dot {
+  width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--mt-gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mt-gold) 22%, transparent);
+}
+.mt-dot.silver { background: var(--mt-silver); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mt-silver) 22%, transparent); }
+
+.mt-sig {
+  font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--text-dim); white-space: nowrap; background: var(--bg-soft);
+}
+.mt-sig.buy { color: #fff; background: var(--buy); border-color: var(--buy); }
+.mt-sig.hold { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 45%, transparent); background: color-mix(in srgb, var(--buy) 13%, transparent); }
+.mt-sig.watch { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 48%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+
+.mt-op-score { display: flex; align-items: baseline; gap: 4px; margin: 11px 0 4px; flex-wrap: wrap; }
+.mt-op-score > b { font-size: 26px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.mt-op-score > b.buy { color: var(--buy); }
+.mt-op-score > b.watch { color: var(--warn); }
+.mt-op-score > small { color: var(--text-faint); font-size: 11px; font-weight: 600; }
+.mt-score-bar { flex: 1 1 90px; min-width: 64px; height: 6px; border-radius: 99px; background: var(--line-soft); overflow: hidden; margin: 0 3px; }
+.mt-score-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.mt-score-bar i.buy { background: var(--buy); }
+.mt-score-bar i.watch { background: var(--warn); }
+.mt-op-price { margin-left: auto; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mt-op-price small { color: var(--text-faint); font-weight: 600; }
+.mt-op-price em { font-style: normal; font-size: 11.5px; font-weight: 700; }
+
+.mt-reasons { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.mt-reasons li { font-size: 12.8px; line-height: 1.55; color: var(--text-dim); word-break: keep-all; }
+.mt-reasons .hl-bull, .mt-reasons .hl-bear, .mt-reasons .hl-key {
+  font-size: 10.5px; margin-right: 5px; vertical-align: 1px; letter-spacing: -.01em;
+}
+.mt-plan { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--line-soft); display: grid; gap: 5px; }
+.mt-plan-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: start; }
+.mt-plan-row b { font-size: 11px; font-weight: 800; color: var(--text-faint); padding-top: 1px; }
+.mt-plan-row span { font-size: 12.5px; line-height: 1.5; color: var(--text-dim); word-break: keep-all; }
+.mt-risk { margin: 9px 0 0; font-size: 11px; line-height: 1.5; color: var(--text-faint); word-break: keep-all; }
+.mt-checks { margin-top: 8px; }
+.mt-checks .note-body ul { padding-left: 15px; }
+
+/* 매크로 신호 3칸 */
+.mt-macro { margin: 0 0 12px; }
+.mt-macro-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 8px; }
+.mt-macro-item {
+  background: var(--bg-soft); border: 1px solid var(--line-soft); border-left: 3px solid var(--line);
+  border-radius: 9px; padding: 8px 10px; min-width: 0;
+}
+.mt-macro-item.good { border-left-color: var(--buy); }
+.mt-macro-item.bad { border-left-color: var(--warn); }
+.mt-macro-name { display: block; font-size: 10.5px; color: var(--text-faint); font-weight: 600; }
+.mt-macro-item > b { display: block; font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.mt-macro-sub { display: block; font-size: 10.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.mt-macro-item p { margin: 3px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--text-faint); word-break: keep-all; }
+
+/* 시세 KPI */
+.mt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 8px; margin: 0 0 12px; }
+.mt-kpi {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  padding: 9px 11px; min-width: 0;
+}
+.mt-kpi-label { display: block; font-size: 10.5px; color: var(--text-faint); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-kpi-val { display: block; margin-top: 1px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.mt-kpi-val small { font-size: 10.5px; font-weight: 600; color: var(--text-faint); margin-left: 2px; }
+.mt-kpi.gold .mt-kpi-val { color: var(--mt-gold); }
+.mt-kpi.silver .mt-kpi-val { color: var(--mt-silver); }
+.mt-kpi.ratio .mt-kpi-val { color: var(--warn); }
+.mt-kpi-sub { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.45; color: var(--text-dim); word-break: keep-all; }
+.mt-kpi-sub em { font-style: normal; font-weight: 700; }
+
+/* 차트 + 금/은 비율 */
+.mt-chart-row { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 12px; margin: 0 0 12px; align-items: start; }
+.mt-chart-card { padding: 12px 13px 10px; }
+.mt-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mt-chart-head .block-title { margin-bottom: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.mt-modes { margin: 0; gap: 5px; }
+.mt-modes .chip { padding: 4px 10px; font-size: 11.5px; }
+.mt-legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 10.5px; color: var(--text-faint); font-weight: 600; }
+.mt-legend i { width: 13px; height: 3px; border-radius: 2px; display: inline-block; }
+.mt-legend i.gold { background: var(--mt-gold); }
+.mt-legend i.silver { background: var(--mt-silver); margin-left: 5px; }
+.mt-chart-wrap { position: relative; margin-top: 8px; }
+.mt-chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+.mt-axis { font-size: 10px; fill: var(--text-faint); font-family: var(--mono); }
+.mt-axis.gold { fill: var(--mt-gold); }
+.mt-axis.silver { fill: var(--mt-silver); }
+.mt-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.mt-line.gold { stroke: var(--mt-gold); }
+.mt-line.silver { stroke: var(--mt-silver); }
+.mt-area { stroke: none; }
+.mt-dot-line { stroke: var(--card); stroke-width: 2; }
+.mt-dot-line.gold, .mt-hdot.gold { fill: var(--mt-gold); }
+.mt-dot-line.silver, .mt-hdot.silver { fill: var(--mt-silver); }
+.mt-tip {
+  position: absolute; top: 2px; transform: translateX(-50%); display: grid; gap: 1px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow);
+  padding: 6px 9px; font-size: 11.5px; line-height: 1.5; white-space: nowrap; pointer-events: none; z-index: 3;
+}
+.mt-tip > b { font-size: 10.5px; color: var(--text-faint); font-weight: 700; }
+.mt-tip span { color: var(--text-dim); }
+.mt-tip span.gold b { color: var(--mt-gold); font-weight: 800; }
+.mt-tip span.silver b { color: var(--mt-silver); font-weight: 800; }
+.mt-tip span.dim { color: var(--text-faint); font-size: 10.5px; }
+
+.mt-ratio { padding: 13px 14px 12px; }
+.mt-ratio-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mt-ratio-head .block-title { margin-bottom: 0; }
+.mt-rscale {
+  position: relative; height: 8px; border-radius: 99px; margin: 16px 0 20px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--down) 40%, transparent), var(--line-soft) 46%,
+              color-mix(in srgb, var(--warn) 55%, transparent));
+}
+.mt-rscale-tick { position: absolute; top: 0; width: 1px; transform: translateX(-50%); }
+.mt-rscale-tick i { display: block; height: 16px; width: 1px; margin-top: -4px; background: var(--text-faint); opacity: .45; }
+.mt-rscale-tick b {
+  position: absolute; top: 13px; left: 50%; transform: translateX(-50%);
+  font-size: 9.5px; font-weight: 600; color: var(--text-faint); white-space: nowrap;
+}
+.mt-rscale-pin {
+  position: absolute; top: -5px; width: 4px; height: 18px; border-radius: 2px;
+  background: var(--text); transform: translateX(-50%); box-shadow: 0 0 0 3px var(--card);
+}
+.mt-ratio-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-dim); word-break: keep-all; }
+
+/* ETF · 세금 표 */
+.mt-etf, .mt-tax { padding: 13px 14px 12px; margin-bottom: 12px; }
+.mt-etf .hint, .mt-tax .hint { font-weight: 400; }
+.mt-badge {
+  display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-dim); white-space: nowrap;
+}
+.mt-badge.krx { color: var(--mt-gold); border-color: color-mix(in srgb, var(--mt-gold) 45%, transparent); background: color-mix(in srgb, var(--mt-gold) 12%, transparent); }
+.mt-badge.fut { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.mt-badge.act { color: var(--text); }
+.mt-badge.lev { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.mt-badge.inv { color: var(--down); border-color: color-mix(in srgb, var(--down) 45%, transparent); background: color-mix(in srgb, var(--down) 12%, transparent); }
+.mt-note { margin: 8px 0 0; font-size: 11px; line-height: 1.55; color: var(--text-faint); word-break: keep-all; }
+
+@media (max-width: 980px) {
+  .mt-chart-row { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .mt-ops { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .mt-op { padding: 12px 12px 10px; }
+  .mt-op-score > b { font-size: 23px; }
+  .mt-op-price { margin-left: 0; width: 100%; font-size: 12.5px; }
+  .mt-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mt-kpi-val { font-size: 15.5px; }
+  .mt-chart-card, .mt-etf, .mt-tax, .mt-ratio { padding: 11px 11px 10px; }
+  .mt-plan-row { grid-template-columns: 30px minmax(0, 1fr); }
 }

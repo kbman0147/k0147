@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261210-3" />
+<link rel="stylesheet" href="styles.css?v=20261214-1" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -50,7 +50,7 @@
   <span id="asofPill" class="pill">기준일 —</span>
 </header>
 
-<!-- 상단 메뉴 8개. 묶인 메뉴는 본문 맨 위의 하위 탭(.subnav)으로 나눈다. -->
+<!-- 상단 메뉴 9개. 묶인 메뉴는 본문 맨 위의 하위 탭(.subnav)으로 나눈다. -->
 <nav class="tabs" role="tablist" aria-label="분석 메뉴">
   <button class="tab is-active" id="tab-indices" role="tab" data-group="indices" aria-controls="panel-indices" aria-selected="true"><span class="t-full">지수·시황</span><span class="t-short">지수</span></button>
   <button class="tab" id="tab-decision" role="tab" data-group="decision" aria-controls="panel-decision" aria-selected="false"><span class="t-ico" aria-hidden="true">🧭</span><span class="t-full">오늘의 투자판단</span><span class="t-short">오늘의 판단</span></button>
@@ -60,6 +60,7 @@
   <button class="tab" id="tab-analysis" role="tab" data-group="analysis" aria-controls="panel-chart" aria-selected="false"><span class="t-ico" aria-hidden="true">📊</span><span class="t-full">종목·차트분석</span><span class="t-short">차트분석</span></button>
   <button class="tab" id="tab-portfolio" role="tab" data-group="portfolio" aria-controls="panel-portfolio" aria-selected="false"><span class="t-ico" aria-hidden="true">💼</span><span class="t-full">보유종목·실적</span><span class="t-short">보유종목</span></button>
   <button class="tab" id="tab-paper" role="tab" data-group="paper" aria-controls="panel-paper" aria-selected="false"><span class="t-ico" aria-hidden="true">🏆</span><span class="t-full">모의투자</span><span class="t-short">모의투자</span></button>
+  <button class="tab" id="tab-metals" role="tab" data-group="metals" aria-controls="panel-metals" aria-selected="false"><span class="t-ico" aria-hidden="true">🪙</span><span class="t-full">금·은 투자</span><span class="t-short">금·은</span></button>
 </nav>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
@@ -214,6 +215,15 @@
     <div id="paperBody"></div>
   </section>
 
+  <!-- ⑧ 🪙 금·은 투자 -->
+  <section class="panel" id="panel-metals" role="tabpanel" aria-labelledby="tab-metals" hidden>
+    <div class="panel-head">
+      <h2>🪙 금·은 투자</h2>
+      <p class="hint">선물·현물 시세와 금/은 비율, 매크로 신호를 묶은 투자의견, 국내 금·은 ETF, 투자 수단별 세금·비용까지 — 금과 은을 무엇으로 담을지 고르는 화면입니다.</p>
+    </div>
+    <div id="metalsBody"></div>
+  </section>
+
   <section id="errorBox" class="error-box" hidden></section>
 </main>
 
@@ -249,6 +259,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261210-3"></script>
+<script src="app.js?v=20261214-1"></script>
 </body>
 </html>

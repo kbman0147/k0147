@@ -724,6 +724,8 @@
           var nr = window.innerWidth < 700;
           if (nr !== STATE.trNarrow) renderReversal();
         }
+        // 금·은 차트는 그린 폭에 맞춰 좌표를 잡으므로 폭이 바뀌면 다시 그린다.
+        if (STATE.data && STATE.tab === 'metals' && $('#metalsBody')) drawMetalsChart();
       });
     }
     // 업종·테마 트리맵 — 숨은 탭에서 그렸거나(폭 0) 화면 폭이 바뀌면 그린 폭과 달라지므로 다시 그린다.
@@ -754,7 +756,7 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'decision', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'reversal', 'daytrading'];
+  var TAB_LIST = ['indices', 'decision', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'metals', 'reversal', 'daytrading'];
 
   /* 상단 메뉴 7개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds 등)을 그대로
      받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다. */
@@ -766,7 +768,8 @@
     { key: 'discovery', views: ['screener', 'daytrading', 'rising', 'vcp', 'etfall'] },
     { key: 'analysis', views: ['chart', 'company', 'report'] },
     { key: 'portfolio', views: ['portfolio'] },
-    { key: 'paper', views: ['paper'] }
+    { key: 'paper', views: ['paper'] },
+    { key: 'metals', views: ['metals'] }
   ];
   function groupOfTab(tab) {
     for (var i = 0; i < TAB_GROUPS.length; i++) {
@@ -900,7 +903,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#vcpBody', '#etfAllBody', '#chartBody', '#companyBody', '#reportBody', '#portfolioBody', '#paperBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#vcpBody', '#etfAllBody', '#chartBody', '#companyBody', '#reportBody', '#portfolioBody', '#paperBody', '#metalsBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -1005,6 +1008,7 @@
     if (tab === 'chart' && STATE.data) renderChartTab();
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
+    if (tab === 'metals' && STATE.data) renderMetals();
     if (tab === 'reversal' && STATE.data) renderReversal();
     if (tab === 'decision' && STATE.data) renderDecision();
     if (tab === 'daytrading' && STATE.data) renderDayTrading();
@@ -1133,6 +1137,7 @@
     if (STATE.tab === 'chart') renderChartTab();
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
+    if (STATE.tab === 'metals') renderMetals();
     if (STATE.tab === 'reversal') renderReversal();
     if (STATE.tab === 'decision') renderDecision();
     if (STATE.tab === 'daytrading') renderDayTrading();
@@ -15364,6 +15369,484 @@
     });
   }
 
+  /* ---------------------------------------------------------------- 🪙 금·은 투자
+     금·은 선물(COMEX)·현물·원화 환산·금/은 비율을 한 화면에 모으고, 매크로(달러·금리)와
+     추세를 묶은 투자의견, 국내 상장 금·은 ETF, 투자 수단별 세금·비용 비교를 함께 보여 준다.
+     수치는 scripts/fetch_data.py 의 precious_metals 블록을 그대로 쓰고 화면에서 만들지 않는다. */
+  var MT_MODES = [
+    { key: 'both', label: '금·은 함께' },
+    { key: 'gold', label: '금' },
+    { key: 'silver', label: '은' }
+  ];
+
+  /* 투자 수단별 세금·비용 — 상품 설명서가 아니라 '무엇이 다른지' 비교용 요약이다.
+     세율·수수료는 상품·시점·금융소득 종합과세 여부에 따라 달라진다(화면에 함께 적는다). */
+  var MT_TAX_ROWS = [
+    { med: 'KRX 금시장 (금 현물)', tax: '양도소득세·배당소득세 비과세',
+      cost: '부가세 면제(실물 인출 시 10%) · 거래수수료 0.1~0.4%',
+      use: '계좌에서 1g 단위로 금을 사고팜. 은은 거래 대상이 아님' },
+    { med: '국내 상장 금·은 ETF', tax: '매매차익 배당소득세 15.4%',
+      cost: '총보수 0.3~0.5% · 연금저축·IRP에 담으면 과세이연',
+      use: '소액·분할 매매에 편하고 은 ETF까지 고를 수 있음' },
+    { med: '골드뱅킹 (금 통장)', tax: '차익 비과세',
+      cost: '환전 스프레드·수수료 0.1~1%',
+      use: '은행 앱에서 0.01g 단위 거래. 이자는 없음' },
+    { med: '실물 골드바·은괴', tax: '개인 간 거래 차익 비과세',
+      cost: '부가세 10% + 세공비·프리미엄 · 되팔 때 스프레드 큼',
+      use: '보관·소장 목적. 현금화가 느리고 유통 비용이 큼' }
+  ];
+
+  function mtData() { return (STATE.data && STATE.data.precious_metals) || null; }
+
+  function mtSigClass(tone) {
+    return tone === 'buy' ? 'buy' : (tone === 'hold' ? 'hold' : 'watch');
+  }
+
+  function mtToneClass(tone) {
+    return tone === 'buy' ? 'buy' : (tone === 'sell' ? 'watch' : 'hold');
+  }
+
+  /* 금·은 투자의견 카드 — 신호 배지 + 점수 + 핵심 근거 3줄 + 단기·중기·비중 */
+  function mtOutlookCard(key, o, m) {
+    if (!o) return '';
+    var sigCls = mtSigClass(o.tone);
+    var score = Math.max(0, Math.min(100, Number(o.score) || 0));
+    var f = (m && m.futures) || {};
+    var checks = (o.checks || []).slice().sort(function (a, b) {
+      return Math.abs(b.delta || 0) - Math.abs(a.delta || 0);
+    });
+    var reasons = checks.slice(0, 3).map(function (c) {
+      var hc = c.verdict === '긍정' ? 'bull' : (c.verdict === '부정' ? 'bear' : 'key');
+      return '<li><span class="mt-rv hl-' + hc + '">' + escHtml(c.verdict || '중립') + '</span>' +
+        escHtml(c.reason || '') + '</li>';
+    }).join('');
+    var plan = [
+      { k: '단기', v: o.short },
+      { k: '중기', v: o.mid },
+      { k: '비중', v: o.weight }
+    ].map(function (r) {
+      return '<div class="mt-plan-row"><b>' + r.k + '</b><span>' + escHtml(r.v || '—') + '</span></div>';
+    }).join('');
+    var priceHtml = (f.price === null || f.price === undefined) ? '' :
+      '<span class="mt-op-price">' + fmt(f.price, key === 'gold' ? 2 : 3) + '<small> USD/oz</small>' +
+      ' <em class="' + cls(f.change_pct) + '">' + pct(f.change_pct, 2) + '</em></span>';
+    return '<div class="card mt-op ' + key + '">' +
+      '<div class="mt-op-head">' +
+        '<span class="mt-op-title"><i class="mt-dot ' + key + '"></i>' +
+        (key === 'gold' ? '금' : '은') + ' 투자의견</span>' +
+        '<span class="mt-sig ' + sigCls + '">' + escHtml(o.signal || '—') + '</span>' +
+      '</div>' +
+      '<div class="mt-op-score">' +
+        '<b class="' + sigCls + '">' + fmt(score, 0) + '</b><small>/100</small>' +
+        '<div class="mt-score-bar"><i class="' + sigCls + '" style="width:' + score.toFixed(0) + '%"></i></div>' +
+        priceHtml +
+      '</div>' +
+      '<ul class="mt-reasons">' + reasons + '</ul>' +
+      '<div class="mt-plan">' + plan + '</div>' +
+      (o.risk ? '<p class="mt-risk">⚠ ' + escHtml(o.risk) + '</p>' : '') +
+      (checks.length ? '<details class="note-fold mt-checks"><summary>ⓘ 채점 근거 ' + checks.length + '개</summary>' +
+        '<div class="note-body"><ul>' + checks.map(function (c) {
+          return '<li><b>' + escHtml(c.name || '') + '</b> ' + escHtml(c.value || '') + ' · ' +
+            (c.delta > 0 ? '+' : '') + fmt(c.delta, 1) + '점</li>';
+        }).join('') + '</ul></div></details>' : '') +
+      '</div>';
+  }
+
+  /* 매크로 신호 — 달러 인덱스·미 10년물·금/은 비율 */
+  function mtMacroCard(pm) {
+    var items = ((pm.outlook || {}).macro) || [];
+    if (!items.length) return '';
+    return '<div class="card mt-macro">' +
+      '<div class="block-title">🧭 매크로 신호 <span class="hint">금·은값을 움직이는 달러·금리·금은비율</span></div>' +
+      '<div class="mt-macro-grid">' + items.map(function (x) {
+        return '<div class="mt-macro-item ' + (x.tone || 'flat') + '">' +
+          '<span class="mt-macro-name">' + escHtml(x.name || '') + '</span>' +
+          '<b>' + escHtml(x.value || '—') + '</b>' +
+          '<span class="mt-macro-sub">' + escHtml(x.sub || '') + '</span>' +
+          '<p>' + escHtml(x.note || '') + '</p></div>';
+      }).join('') + '</div></div>';
+  }
+
+  function mtKpi(label, value, unit, sub, cls2) {
+    return '<div class="mt-kpi ' + (cls2 || '') + '">' +
+      '<span class="mt-kpi-label">' + label + '</span>' +
+      '<b class="mt-kpi-val">' + value + (unit ? '<small>' + unit + '</small>' : '') + '</b>' +
+      (sub ? '<span class="mt-kpi-sub">' + sub + '</span>' : '') + '</div>';
+  }
+
+  /* 시세 KPI — 선물·현물·원화 환산·금은비율 */
+  function mtKpiHtml(pm) {
+    var g = pm.gold || {}, s = pm.silver || {};
+    var gf = g.futures || {}, sf = s.futures || {};
+    var gs = g.spot, ss = s.spot;
+    var out = '';
+    out += mtKpi('금 선물 (COMEX)', fmt(gf.price, 2), ' USD/oz',
+      '<em class="' + cls(gf.change_pct) + '">' + pct(gf.change_pct, 2) + '</em> · 20일 ' + pct(gf.change_20d, 2), 'gold');
+    out += mtKpi('은 선물 (COMEX)', fmt(sf.price, 3), ' USD/oz',
+      '<em class="' + cls(sf.change_pct) + '">' + pct(sf.change_pct, 2) + '</em> · 20일 ' + pct(sf.change_20d, 2), 'silver');
+    if (gs) {
+      out += mtKpi('금 현물 (XAU)', fmt(gs.price, 2), ' USD/oz',
+        g.basis ? '선물 괴리 ' + pct(g.basis.pct, 2) + ' · ' + escHtml(g.basis.state) : '15분 지연', 'gold');
+    }
+    if (ss) {
+      out += mtKpi('은 현물 (XAG)', fmt(ss.price, 3), ' USD/oz',
+        s.basis ? '선물 괴리 ' + pct(s.basis.pct, 2) + ' · ' + escHtml(s.basis.state) : '15분 지연', 'silver');
+    }
+    if (g.krw) {
+      out += mtKpi('금 1돈 (3.75g)', fmt(g.krw.per_don, 0), ' 원',
+        '1g ' + fmt(g.krw.per_g, 0) + '원 · 환율 ' + fmt(g.krw.usdkrw, 2) + '원', 'gold');
+    }
+    if (s.krw) {
+      out += mtKpi('은 1돈 (3.75g)', fmt(s.krw.per_don, 0), ' 원',
+        '1g ' + fmt(s.krw.per_g, 0) + '원 · 환율 ' + fmt(s.krw.usdkrw, 2) + '원', 'silver');
+    }
+    if (pm.ratio) {
+      out += mtKpi('금/은 비율', fmt(pm.ratio.value, 1), '배', escHtml(pm.ratio.zone || ''), 'ratio');
+    }
+    return '<div class="mt-kpis">' + out + '</div>';
+  }
+
+  /* 금/은 비율 — 3개월 밴드 위 현재 위치 */
+  function mtRatioCard(pm) {
+    var r = pm.ratio;
+    if (!r) return '';
+    var band = r.band || {};
+    var lo = Math.min(65, band.min === undefined ? 65 : band.min);
+    var hi = Math.max(90, band.max === undefined ? 90 : band.max);
+    var pos = Math.max(0, Math.min(100, (r.value - lo) / (hi - lo) * 100));
+    var ticks = [70, 80, 85].map(function (t) {
+      var p = (t - lo) / (hi - lo) * 100;
+      return '<span class="mt-rscale-tick" style="left:' + p.toFixed(1) + '%"><i></i><b>' + t + '</b></span>';
+    }).join('');
+    var chg = (r.change_20d === null || r.change_20d === undefined) ? '' :
+      ' · 20일 ' + (r.change_20d > 0 ? '+' : '') + fmt(r.change_20d, 2) + '배';
+    return '<div class="card mt-ratio">' +
+      '<div class="mt-ratio-head">' +
+        '<div class="block-title">⚖️ 금/은 비율 <span class="hint">금 1온스 ÷ 은 1온스</span></div>' +
+        '<span class="mt-sig ' + mtToneClass(r.zone_tone) + '">' + fmt(r.value, 1) + '배</span>' +
+      '</div>' +
+      '<div class="mt-rscale">' + ticks + '<i class="mt-rscale-pin" style="left:' + pos.toFixed(1) + '%"></i></div>' +
+      '<div class="mt-rscale-legend"><span>70 이하 · 은 고평가</span><span>80</span><span>85+ · 은 저평가</span></div>' +
+      '<p class="mt-ratio-note">' + escHtml(r.zone || '') +
+        (band.min !== undefined ? ' · 최근 3개월 밴드 ' + fmt(band.min, 1) + '~' + fmt(band.max, 1) + '배(평균 ' + fmt(band.avg, 1) + '배)' : '') +
+        chg + '</p>' +
+      (r.note ? foldNote('비율 읽는 법', escHtml(r.note)) : '') +
+      '</div>';
+  }
+
+  /* 3개월 추이 차트 — 금·은 함께(이중 축) / 금 / 은 전환, 마우스·터치 크로스헤어 */
+  function mtChartSeries(mode) {
+    var pm = mtData() || {};
+    var g = (pm.gold && pm.gold.futures) || {};
+    var s = (pm.silver && pm.silver.futures) || {};
+    var gmap = {}, smap = {}, i;
+    for (i = 0; i < (g.dates || []).length; i++) gmap[g.dates[i]] = g.closes[i];
+    for (i = 0; i < (s.dates || []).length; i++) smap[s.dates[i]] = s.closes[i];
+    var dates;
+    if (mode === 'gold') dates = (g.dates || []).slice();
+    else if (mode === 'silver') dates = (s.dates || []).slice();
+    else dates = (g.dates || []).filter(function (d) { return smap[d] !== undefined && gmap[d] !== undefined; });
+    return {
+      dates: dates,
+      gold: dates.map(function (d) { return gmap[d]; }),
+      silver: dates.map(function (d) { return smap[d]; })
+    };
+  }
+
+  function mtAreaPath(arr, yf, n, xf, baseY) {
+    var d = '', started = false, firstX = 0, lastX = 0, k, v;
+    for (k = 0; k < n; k++) {
+      v = arr[k];
+      if (v === null || v === undefined) continue;
+      if (!started) { d += 'M' + xf(k).toFixed(1) + ',' + yf(v).toFixed(1); firstX = xf(k); started = true; }
+      else d += 'L' + xf(k).toFixed(1) + ',' + yf(v).toFixed(1);
+      lastX = xf(k);
+    }
+    if (!started) return '';
+    return d + 'L' + lastX.toFixed(1) + ',' + baseY + 'L' + firstX.toFixed(1) + ',' + baseY + 'Z';
+  }
+
+  function mtChartHtml(mode) {
+    var S = mtChartSeries(mode);
+    if (S.dates.length < 2) return '<div class="note">최근 3개월 시세가 모여야 차트를 그릴 수 있습니다.</div>';
+    var host = $('#mtChartHost');
+    var W = Math.max(320, (host && host.clientWidth) || 720);
+    var narrow = W <= 640;
+    var H = narrow ? 220 : 280, L = 46, R = (mode === 'both' ? 50 : 16), T = 14, B = 26;
+    var useG = mode !== 'silver', useS = mode !== 'gold';
+    var n = S.dates.length;
+    var modeCls = mode === 'silver' ? 'silver' : 'gold';
+
+    function range(arr) {
+      var vals = arr.filter(function (v) { return v !== null && v !== undefined; });
+      if (!vals.length) return [0, 1];
+      var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+      var pad = (mx - mn) * 0.1 || (mx * 0.02) || 1;
+      return [mn - pad, mx + pad];
+    }
+    var ra = range(mode === 'silver' ? S.silver : S.gold);
+    var rb = range(S.silver);
+    var xf = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); };
+    var ya = function (v) { return T + (H - T - B) * (1 - (v - ra[0]) / (ra[1] - ra[0])); };
+    var yb = function (v) { return T + (H - T - B) * (1 - (v - rb[0]) / (rb[1] - rb[0])); };
+    var adg = ra[1] >= 200 ? 0 : 1;
+    var ads = rb[1] >= 200 ? 0 : 1;
+
+    var grid = '', i, gy, va, vb;
+    for (i = 0; i <= 3; i++) {
+      gy = T + (H - T - B) * i / 3;
+      va = ra[1] - (ra[1] - ra[0]) * i / 3;
+      vb = rb[1] - (rb[1] - rb[0]) * i / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>';
+      grid += '<text class="mt-axis ' + modeCls + '" x="' + (L - 7) + '" y="' + (gy + 3.4).toFixed(1) +
+        '" text-anchor="end">' + fmt(va, adg) + '</text>';
+      if (mode === 'both') {
+        grid += '<text class="mt-axis silver" x="' + (W - R + 7) + '" y="' + (gy + 3.4).toFixed(1) +
+          '" text-anchor="start">' + fmt(vb, ads) + '</text>';
+      }
+    }
+
+    var tn = narrow ? 3 : 5, ticks = [];
+    for (i = 0; i < tn; i++) ticks.push(Math.round((n - 1) * i / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var tx = xf(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".5"/>' +
+        '<text class="mt-axis" x="' + tx + '" y="' + (H - B + 17) + '" text-anchor="middle">' +
+        escHtml(S.dates[idx].slice(5).replace('-', '.')) + '</text>';
+    }).join('');
+
+    function linePts(arr, yf) {
+      var pts = [], k, v;
+      for (k = 0; k < n; k++) {
+        v = arr[k];
+        if (v === null || v === undefined) continue;
+        pts.push(xf(k).toFixed(1) + ',' + yf(v).toFixed(1));
+      }
+      return pts.join(' ');
+    }
+
+    var gp = useG ? linePts(S.gold, ya) : '';
+    var sp = useS ? linePts(S.silver, mode === 'both' ? yb : ya) : '';
+    var area = '';
+    if (mode === 'gold') area = '<path class="mt-area" fill="url(#mtFill)" d="' + mtAreaPath(S.gold, ya, n, xf, H - B) + '"/>';
+    if (mode === 'silver') area = '<path class="mt-area" fill="url(#mtFill)" d="' + mtAreaPath(S.silver, ya, n, xf, H - B) + '"/>';
+
+    var dots = '';
+    if (useG && S.gold[n - 1] !== undefined) {
+      dots += '<circle class="mt-dot-line gold" cx="' + xf(n - 1).toFixed(1) + '" cy="' + ya(S.gold[n - 1]).toFixed(1) + '" r="3.2"/>';
+    }
+    if (useS && S.silver[n - 1] !== undefined) {
+      dots += '<circle class="mt-dot-line silver" cx="' + xf(n - 1).toFixed(1) + '" cy="' +
+        (mode === 'both' ? yb(S.silver[n - 1]) : ya(S.silver[n - 1])).toFixed(1) + '" r="3.2"/>';
+    }
+
+    STATE.mtChart = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, mode: mode,
+                      fyA: ya, fyB: mode === 'both' ? yb : ya };
+
+    return '<svg class="mt-chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
+        '" role="img" aria-label="최근 3개월 금·은 선물 가격 추이">' +
+      '<defs><linearGradient id="mtFill" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="var(--mt-' + modeCls + ')" stop-opacity=".26"/>' +
+        '<stop offset="100%" stop-color="var(--mt-' + modeCls + ')" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      grid + area +
+      (useG ? '<polyline class="mt-line gold" points="' + gp + '"/>' : '') +
+      (useS ? '<polyline class="mt-line silver" points="' + sp + '"/>' : '') +
+      xlab + dots +
+      '<line class="mt-cross" x1="0" y1="' + T + '" x2="0" y2="' + (H - B) +
+        '" stroke="var(--text-faint)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      (useG ? '<circle class="mt-hdot gold" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      (useS ? '<circle class="mt-hdot silver" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      '<rect class="mt-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) +
+        '" height="' + (H - T - B) + '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  function drawMetalsChart() {
+    var host = $('#mtChartHost');
+    if (!host) return;
+    host.innerHTML = mtChartHtml(STATE.mtMode || 'both');
+    bindMetalsChart();
+  }
+
+  function bindMetalsChart() {
+    var host = $('#mtChartHost');
+    if (!host) return;
+    var svg = host.querySelector('.mt-chart');
+    var st = STATE.mtChart;
+    if (!svg || !st) return;
+    var tip = $('#mtTip');
+    var cross = svg.querySelector('.mt-cross');
+    var hit = svg.querySelector('.mt-hit');
+    var dotG = svg.querySelector('.mt-hdot.gold');
+    var dotS = svg.querySelector('.mt-hdot.silver');
+    if (!cross || !hit) return;
+    var S = mtChartSeries(st.mode);
+    var pm = mtData() || {};
+
+    function money(v, key) {
+      return v === null || v === undefined ? '—' : fmt(v, key === 'gold' ? 2 : 3);
+    }
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * st.W;
+      var idx = Math.round((vx - st.L) / (st.W - st.L - st.R) * (st.n - 1));
+      idx = Math.max(0, Math.min(st.n - 1, idx));
+      var px = (st.L + (st.W - st.L - st.R) * idx / (st.n - 1)).toFixed(1);
+      cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('opacity', '1');
+      if (dotG && st.fyA && S.gold[idx] !== undefined) {
+        dotG.setAttribute('cx', px); dotG.setAttribute('cy', st.fyA(S.gold[idx]).toFixed(1));
+        dotG.setAttribute('opacity', '1');
+      }
+      if (dotS && st.fyB && S.silver[idx] !== undefined) {
+        dotS.setAttribute('cx', px); dotS.setAttribute('cy', st.fyB(S.silver[idx]).toFixed(1));
+        dotS.setAttribute('opacity', '1');
+      }
+      if (tip) {
+        var html = '<b>' + escHtml(S.dates[idx].slice(5).replace('-', '.')) + '</b>';
+        if (st.mode !== 'silver' && S.gold[idx] !== undefined) {
+          html += '<span class="gold">금 <b>' + money(S.gold[idx], 'gold') + '</b></span>';
+        }
+        if (st.mode !== 'gold' && S.silver[idx] !== undefined) {
+          html += '<span class="silver">은 <b>' + money(S.silver[idx], 'silver') + '</b></span>';
+        }
+        if (st.mode === 'both' && pm.ratio && S.gold[idx] !== undefined && S.silver[idx] !== undefined) {
+          html += '<span class="dim">비율 ' + fmt(S.gold[idx] / S.silver[idx], 1) + '배</span>';
+        }
+        tip.innerHTML = html;
+        tip.hidden = false;
+        var left = px / st.W * rect.width;
+        left = Math.max(64, Math.min(rect.width - 64, left));
+        tip.style.left = left + 'px';
+      }
+    }
+
+    function leave() {
+      cross.setAttribute('opacity', '0');
+      if (dotG) dotG.setAttribute('opacity', '0');
+      if (dotS) dotS.setAttribute('opacity', '0');
+      if (tip) tip.hidden = true;
+    }
+
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  /* 국내 상장 금·은 ETF 표 */
+  function mtEtfCard(pm) {
+    var etfs = pm.etfs || [];
+    if (!etfs.length) {
+      return '<div class="card mt-etf"><div class="block-title">📊 국내 상장 금·은 ETF</div>' +
+        '<div class="note">금·은 ETF 목록을 받지 못했습니다. 다음 수집 뒤에 다시 확인해 주세요.</div></div>';
+    }
+    var rows = etfs.map(function (e) {
+      var dev = (e.deviation_pct === null || e.deviation_pct === undefined) ? '—' : pct(e.deviation_pct, 2);
+      var aum = e.aum_krw ? fmt(e.aum_krw / 100000000, 0) + '억' : '—';
+      var ret = (e.return_3m === null || e.return_3m === undefined) ? '—' : pct(e.return_3m, 1);
+      var t = e.type || '';
+      var tcls = t === 'KRX현물' ? 'krx' : (t === '액티브' ? 'act' : (t === '레버리지' ? 'lev' : (t === '인버스' ? 'inv' : 'fut')));
+      return '<tr>' +
+        '<td class="name-cell"><b>' + escHtml(e.name) + '</b><small>' + escHtml(e.code) + ' · ' + escHtml(e.metal || '') + '</small></td>' +
+        '<td><span class="mt-badge ' + tcls + '">' + escHtml(t) + '</span></td>' +
+        '<td class="num">' + fmt(e.price, 0) + '</td>' +
+        '<td class="num ' + cls(e.change_pct) + '">' + pct(e.change_pct, 2) + '</td>' +
+        '<td class="num">' + dev + '</td>' +
+        '<td class="num">' + ret + '</td>' +
+        '<td class="num">' + aum + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="card mt-etf">' +
+      '<div class="block-title">📊 국내 상장 금·은 ETF <span class="hint">' + etfs.length +
+        '종 · 설정액 큰 순 · 현재가·등락은 수집 시점 기준</span></div>' +
+      '<div class="table-wrap"><table class="paper-table mt-etf-table">' +
+        '<thead><tr><th>종목</th><th>유형</th><th>현재가</th><th>등락</th><th>NAV괴리</th><th>3개월</th><th>순자산</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>' +
+      '<p class="mt-note">KRX현물 = 금 실물을 보유하는 현물형(은 없음) · 선물(H) = 해외 금·은 선물을 원화로 환헤지 · ' +
+        '액티브 = 운용역 재량 · 레버리지·인버스는 일간 수익률의 2배·−1배라 오래 들고 있으면 가치가 흐려질 수 있습니다.</p>' +
+      '</div>';
+  }
+
+  /* 투자 수단별 세금·비용 비교 */
+  function mtTaxCard() {
+    var rows = MT_TAX_ROWS.map(function (r) {
+      return '<tr><td class="name-cell"><b>' + escHtml(r.med) + '</b></td>' +
+        '<td>' + escHtml(r.tax) + '</td>' +
+        '<td>' + escHtml(r.cost) + '</td>' +
+        '<td class="m-wide">' + escHtml(r.use) + '</td></tr>';
+    }).join('');
+    return '<div class="card mt-tax">' +
+      '<div class="block-title">💡 투자 수단별 세금·비용 <span class="hint">무엇으로 담을지 고르는 비교표</span></div>' +
+      '<div class="table-wrap"><table class="paper-table mt-tax-table">' +
+        '<thead><tr><th>수단</th><th>세금</th><th>부가세·비용</th><th>이럴 때</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>' +
+      '<p class="mt-note">일반 개인·금융소득 종합과세 대상이 아닌 경우를 가정한 요약입니다. 세율·수수료·과세 방식은 ' +
+        '상품과 시점에 따라 달라지므로 가입 전 상품설명서와 세무 안내를 확인하세요.</p>' +
+      '</div>';
+  }
+
+  function renderMetals() {
+    var box = $('#metalsBody');
+    if (!box) return;
+    var pm = mtData();
+    if (!pm || !pm.available) {
+      box.innerHTML = '<div class="card"><div class="block-title">🪙 금·은 투자</div>' +
+        '<div class="note">' + escHtml((pm && pm.note) || '금·은 시세 데이터를 아직 받지 못했습니다.') +
+        ' 데이터는 평일 자동 수집(08:30·16:00) 뒤에 채워집니다.</div></div>';
+      return;
+    }
+    var o = pm.outlook || {};
+    var html = '';
+    html += '<div class="mt-ops">' + mtOutlookCard('gold', o.gold, pm.gold) +
+      mtOutlookCard('silver', o.silver, pm.silver) + '</div>';
+    html += mtMacroCard(pm);
+    html += '<div class="panel-head mt-sec"><h2>🪙 실시간 시세 &amp; 3개월 추이</h2>' +
+      '<p class="hint">선물은 COMEX 일봉, 현물은 15분 지연 공개 데이터 · 원화 환산은 수집 시점 환율 기준</p></div>';
+    html += mtKpiHtml(pm);
+    html += '<div class="mt-chart-row">' +
+      '<div class="card mt-chart-card">' +
+        '<div class="mt-chart-head">' +
+          '<div class="block-title">📈 최근 3개월 금·은 추이' +
+            '<span class="mt-legend"><i class="gold"></i>금 <i class="silver"></i>은</span></div>' +
+          '<div class="chips mt-modes">' + MT_MODES.map(function (m) {
+            return '<button type="button" class="chip ' + ((STATE.mtMode || 'both') === m.key ? 'on' : '') +
+              '" data-mt-mode="' + m.key + '">' + m.label + '</button>';
+          }).join('') + '</div>' +
+        '</div>' +
+        '<div class="mt-chart-wrap"><div id="mtChartHost" class="mt-chart-host"></div>' +
+          '<div class="mt-tip" id="mtTip" hidden></div></div>' +
+        '<p class="mt-note">' + (pm.unit || '') + ' · 점 위에 마우스를 올리거나 손가락으로 짚으면 그날 값이 나옵니다.</p>' +
+      '</div>' +
+      mtRatioCard(pm) +
+      '</div>';
+    html += mtEtfCard(pm);
+    html += mtTaxCard();
+    var warn = (pm.warnings || []).filter(Boolean);
+    html += foldNote('데이터 기준·한계', escHtml(pm.note || '') +
+      (warn.length ? '<ul>' + warn.map(function (w2) { return '<li>' + escHtml(w2) + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="hint" style="margin-top:6px">' + escHtml(o.disclaimer || '') + '</div>');
+    box.innerHTML = html;
+
+    $$('#metalsBody [data-mt-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.mtMode = btn.getAttribute('data-mt-mode');
+        $$('#metalsBody [data-mt-mode]').forEach(function (b) {
+          b.classList.toggle('on', b === btn);
+        });
+        drawMetalsChart();
+      });
+    });
+    drawMetalsChart();
+  }
+
+
   function renderPortfolio() {
     var box = $('#portfolioBody');
     if (!box || !STATE.data) return;
@@ -18096,6 +18579,9 @@
   if (typeof window !== 'undefined' && window) {
     window.__siCalc = { chart10Series: chart10Series, chart10Latest: chart10Latest, backtest10: backtest10,
       fmtStampKST: fmtStampKST, asOfStamp: asOfStamp,
+      // 🪙 금·은 투자 — 렌더·차트 점검용
+      renderMetals: renderMetals, drawMetalsChart: drawMetalsChart,
+      metalsMode: function (m) { if (m) STATE.mtMode = m; return STATE.mtMode || 'both'; },
       // ④ 실전 3종(매물대·상대강도·주봉 일치) 자체 점검용
       vpCalc: vpCalc, rsCalc: rsCalc, rsBenchOf: rsBenchOf, weekCalc: weekCalc, mtfBadge: mtfBadge,
       // ⚡ 추세전환감지 시점 판정 자체 점검용 — 오늘 행동 배지·툴팁 판정을 합성 데이터로 확인한다

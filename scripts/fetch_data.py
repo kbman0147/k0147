@@ -4636,6 +4636,385 @@ def collect_etf_list() -> Dict[str, Any]:
     }
 
 
+# --------------------------------------------------------------------------------------
+# 🪙 금·은 투자 — 선물·현물 시세, 원화 환산, 금/은 비율, 국내 금·은 ETF, 매크로 연동 투자의견
+# --------------------------------------------------------------------------------------
+METALS_SPOT_API = "https://api.goldprice.dev/v1/prices?symbol={symbol}"
+METALS_SPECS: Sequence[Dict[str, Any]] = (
+    {"key": "gold", "name": "금", "future": "GC=F", "spot": "XAU-USD-SPOT", "digits": 2},
+    {"key": "silver", "name": "은", "future": "SI=F", "spot": "XAG-USD-SPOT", "digits": 3},
+)
+# 국내 상장 금·은 ETF — 유형은 상품명·운용 방식으로 나눈 표기다(매매 판단용 분류일 뿐 추천이 아니다).
+METAL_ETF_SPECS: Sequence[Dict[str, str]] = (
+    {"code": "411060", "type": "KRX현물", "metal": "금"},
+    {"code": "0072R0", "type": "KRX현물", "metal": "금"},
+    {"code": "132030", "type": "선물(H)", "metal": "금"},
+    {"code": "319640", "type": "선물(H)", "metal": "금"},
+    {"code": "144600", "type": "선물(H)", "metal": "은"},
+    {"code": "139320", "type": "선물(H)", "metal": "금·은"},
+    {"code": "0064K0", "type": "액티브", "metal": "금"},
+    {"code": "0066W0", "type": "액티브", "metal": "금"},
+    {"code": "0172V0", "type": "액티브", "metal": "은"},
+    {"code": "0189B0", "type": "액티브", "metal": "은"},
+    {"code": "225130", "type": "레버리지", "metal": "금"},
+    {"code": "280940", "type": "인버스", "metal": "금"},
+)
+TROY_OUNCE_GRAM = 31.1035          # 1 트로이온스 = 31.1035g
+DON_GRAM = 3.75                    # 금 1돈 = 3.75g
+
+
+def _usd(v: Optional[float], digits: int = 2) -> str:
+    return "—" if v is None else f"{v:,.{digits}f}"
+
+
+def _sgn(v: Optional[float], digits: int = 2, unit: str = "") -> str:
+    return "—" if v is None else f"{v:+.{digits}f}{unit}"
+
+
+def _metal_spot(symbol: str) -> Optional[Dict[str, Any]]:
+    """금·은 현물가(공개 JSON API, 약 15분 지연). 실패하면 None — 선물가로 대체한다."""
+    data = get_json(METALS_SPOT_API.format(symbol=urllib.parse.quote(symbol)),
+                    retries=2, timeout=20, headers={"User-Agent": USER_AGENT})
+    rows = (data or {}).get("symbols") or []
+    if not rows or not isinstance(rows[0], dict):
+        return None
+    row = rows[0]
+    price = num(row.get("price"))
+    if price is None or price <= 0:
+        return None
+    return {"price": float(price), "unit": "USD/oz",
+            "asof": row.get("computed_at"), "is_stale": bool(row.get("is_stale")),
+            "delayed_minutes": (data or {}).get("delayed_minutes"),
+            "source": "goldprice.dev 현물(지연)"}
+
+
+def metals_outlook(key: str, metal: Dict[str, Any], macro: Dict[str, Any],
+                   ratio: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """금·은 투자의견 — 수집한 값(추세·달러·금리·금은비율)으로만 점수를 매긴 참고용 판단.
+
+    점수는 50점에서 시작해 항목별 가감(합 0~100)하고, 65점 이상 비중확대 /
+    45~64점 중립(분할매수) / 45점 미만 관망으로 나눈다. 값을 못 받은 항목은 빼고 계산한다.
+    """
+    digits = 2 if key == "gold" else 3
+    fut = (metal or {}).get("futures") or {}
+    px = fut.get("price") or ((metal or {}).get("spot") or {}).get("price")
+    ma20, ma60 = fut.get("ma20"), fut.get("ma60")
+    lo60, hi60 = fut.get("low_60d"), fut.get("high_60d")
+    checks: List[Dict[str, Any]] = []
+    score = 50.0
+
+    def add(name: str, value: str, verdict: str, delta: float, reason: str) -> None:
+        nonlocal score
+        score += delta
+        checks.append({"name": name, "value": value, "verdict": verdict,
+                       "delta": round(delta, 1), "reason": reason})
+
+    if px and ma20:
+        above = px >= ma20
+        vs = pct(px, ma20)
+        add("추세 · 20일선",
+            f"{_usd(px, digits)} · 20일선 {_usd(ma20, digits)} ({_sgn(vs, 2, '%')})",
+            "긍정" if above else "부정", 15 if above else -15,
+            f"20일선({_usd(ma20, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 단기 흐름은 상승" if above else "아래 — 단기 흐름은 하락"))
+    if px and ma60:
+        above = px >= ma60
+        vs = pct(px, ma60)
+        add("중기 추세 · 60일선",
+            f"{_usd(px, digits)} · 60일선 {_usd(ma60, digits)} ({_sgn(vs, 2, '%')})",
+            "긍정" if above else "부정", 10 if above else -10,
+            f"60일선({_usd(ma60, digits)})보다 {abs(vs or 0):.2f}% " + ("위 — 중기 추세도 살아 있음" if above else "아래 — 중기 추세는 아직 회복 전"))
+    c20 = fut.get("change_20d")
+    if c20 is not None:
+        v = "긍정" if c20 > 2 else ("부정" if c20 < -2 else "중립")
+        add("20일 모멘텀", _sgn(c20, 2, "%"), v,
+            10 if c20 > 2 else (-10 if c20 < -2 else 0),
+            f"최근 20거래일 {_sgn(c20, 2, '%')} — " + ("상승 탄력 있음" if c20 > 2 else ("하락 압력" if c20 < -2 else "방향성 약함")))
+    d = (macro or {}).get("dxy") or {}
+    d20 = d.get("change_20d")
+    if d20 is not None:
+        v = "긍정" if d20 <= -0.5 else ("부정" if d20 >= 0.5 else "중립")
+        add("달러 인덱스", f"{_usd(d.get('value'), 3)} · 20일 {_sgn(d20, 2, '%')}", v,
+            15 if d20 <= -0.5 else (-15 if d20 >= 0.5 else 0),
+            f"달러 인덱스 {_usd(d.get('value'), 3)}(20일 {_sgn(d20, 2, '%')}) — " +
+            ("달러 약세는 금·은에 우호적" if d20 <= -0.5 else ("달러 강세는 금·은 상단을 누르는 요인" if d20 >= 0.5 else "달러는 중립 구간")))
+    t = (macro or {}).get("us10y") or {}
+    t20 = t.get("change_20d")
+    if t20 is not None:
+        v = "긍정" if t20 <= -0.1 else ("부정" if t20 >= 0.1 else "중립")
+        add("미 10년물 금리", f"{_usd(t.get('value'), 3)}% · 20일 {_sgn(t20, 3, '%p')}", v,
+            10 if t20 <= -0.1 else (-10 if t20 >= 0.1 else 0),
+            f"미 10년물 {_usd(t.get('value'), 3)}%(20일 {_sgn(t20, 3, '%p')}) — " +
+            ("금리 하락은 이자를 주지 않는 금·은에 우호적" if t20 <= -0.1 else ("금리 상승은 보유 비용 부담" if t20 >= 0.1 else "금리는 중립")))
+    r = (ratio or {}).get("value")
+    if r is not None:
+        if key == "silver":
+            v = "긍정" if r >= 80 else ("부정" if r <= 70 else "중립")
+            add("금/은 비율", f"{r:.1f}배 · {ratio.get('zone', '')}", v,
+                10 if r >= 80 else (-10 if r <= 70 else 0),
+                f"금/은 비율 {r:.1f}배 — " + ("은이 금 대비 싼 구간이라 은의 반등 여지가 큼" if r >= 80 else
+                                             ("은이 금 대비 비싼 구간" if r <= 70 else "역사적 중간대")))
+        else:
+            hi = r >= 85
+            add("금/은 비율", f"{r:.1f}배 · " + ("은 대비 금 프리미엄 확대" if hi else "극단 아님"),
+                "부정" if hi else "중립", -5 if hi else 0,
+                f"금/은 비율 {r:.1f}배 — " + ("은 대비 금값 부담이 커 추격 매수는 신중" if hi else "금값이 은 대비 극단으로 비싸지는 않음"))
+
+    score = max(5.0, min(95.0, score))
+    if score >= 65:
+        signal_, tone = "비중확대", "buy"
+    elif score >= 45:
+        signal_, tone = "중립(분할매수)", "hold"
+    else:
+        signal_, tone = "관망", "watch"
+
+    reasons = [c["reason"] for c in sorted(checks, key=lambda c: -abs(c["delta"]))[:3]]
+    if not reasons:
+        reasons = ["시세를 받지 못해 투자의견을 계산하지 못했습니다."]
+
+    if key == "gold":
+        base_w = "총자산의 5~10%"
+        vol_note = "금은 변동성이 낮은 편이지만 달러·금리에 민감합니다."
+    else:
+        base_w = "총자산의 1~3%"
+        vol_note = "은은 금보다 변동성이 2~3배 커서 손절폭을 넓게 잡거나 비중을 줄여 접근합니다."
+    if tone == "buy":
+        weight = base_w + " 범위의 상단까지 (분할로 늘리기)"
+    elif tone == "hold":
+        weight = base_w + " 범위의 중간, 3~4회 분할 진입"
+    else:
+        weight = base_w + " 범위의 하단 유지, 신규 매수는 보류"
+
+    if ma20:
+        short_txt = (f"20일선({_usd(ma20, digits)}) 부근 조정에서 분할, " +
+                     (f"60일 저점({_usd(lo60, digits)}) 이탈 시 손절·비중 축소" if lo60 else "20일선 이탈 시 관망"))
+    else:
+        short_txt = "이동평균을 계산할 만큼 시세가 모이지 않아 단기 자리는 관망"
+    d_ok = (d20 is not None and d20 <= 0.5) or d20 is None
+    t_ok = (t20 is not None and t20 <= 0.05) or t20 is None
+    mid_txt = ("달러 " + ("약세·중립" if d_ok else "강세") + ", 금리 " + ("하락·중립" if t_ok else "상승") +
+               " — 두 축이 함께 우호적이면 비중 유지, 하나라도 뒤집히면 축소")
+    if hi60 and px and hi60 > 0 and px >= hi60 * 0.98:
+        mid_txt += f". 60일 고점({_usd(hi60, digits)}) 부근이라 추격보다 눌림 대기"
+
+    return {
+        "signal": signal_, "tone": tone, "score": round(score, 1),
+        "reasons": reasons,
+        "checks": checks,
+        "short": short_txt,
+        "mid": mid_txt,
+        "weight": weight,
+        "risk": vol_note,
+    }
+
+
+def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
+                            etf_block: Dict[str, Any]) -> Dict[str, Any]:
+    """🪙 금·은 투자 블록 — 금·은 선물(COMEX 일봉)·현물(공개 API)·원화 환산·금/은 비율·
+    국내 금·은 ETF·매크로 연동 투자의견을 한 번에 모은다. 한 항목이 실패해도 나머지는 살린다."""
+    now_iso = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    by_key = {i.get("key"): i for i in (liquidity or {}).get("indicators") or []}
+    fx_by = {i.get("key"): i for i in (fx or {}).get("items") or []}
+    usdkrw = (fx_by.get("USDKRW") or {}).get("value")
+    warn_list: List[str] = []
+
+    metals: Dict[str, Any] = {}
+    for spec in METALS_SPECS:
+        ch = yahoo_chart(spec["future"], "6mo")
+        if not ch or not ch.get("rows"):
+            warn(f"금·은 선물 {spec['name']}({spec['future']}) 수집 실패")
+            warn_list.append(f"{spec['name']} 선물 시세를 받지 못했습니다(투자의견에서 그 항목 제외).")
+            continue
+        rows = ch["rows"]
+        closes = [r["c"] for r in rows]
+        n = len(closes)
+        cur = closes[-1]
+        prev = closes[-2] if n > 1 else None
+        ma20 = sum(closes[-20:]) / 20 if n >= 20 else None
+        ma60 = sum(closes[-60:]) / 60 if n >= 60 else None
+        win = closes[-60:] if n >= 20 else closes
+        hi, lo = max(win), min(win)
+        futures = {
+            "symbol": spec["future"],
+            "contract": (ch.get("meta") or {}).get("shortName"),
+            "price": rnd(cur, spec["digits"]),
+            "prev_close": rnd(prev, spec["digits"]) if prev is not None else None,
+            "change": rnd(cur - prev, spec["digits"]) if prev is not None else None,
+            "change_pct": pct(cur, prev),
+            "change_20d": pct(cur, closes[-21]) if n > 21 else None,
+            "change_60d": pct(cur, closes[-61]) if n > 61 else None,
+            "ma20": rnd(ma20, spec["digits"]),
+            "ma60": rnd(ma60, spec["digits"]),
+            "vs_ma20_pct": pct(cur, ma20),
+            "vs_ma60_pct": pct(cur, ma60),
+            "high_60d": rnd(hi, spec["digits"]),
+            "low_60d": rnd(lo, spec["digits"]),
+            "range_pos_pct": round((cur - lo) / (hi - lo) * 100, 1) if hi > lo else None,
+            "dates": [dt.datetime.fromtimestamp(r["t"], dt.timezone.utc).strftime("%Y-%m-%d")
+                      for r in rows[-65:]],
+            "closes": [rnd(r["c"], spec["digits"]) for r in rows[-65:]],
+            "asof": dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
+            "source": "Yahoo Finance COMEX 선물 일봉(지연)",
+        }
+
+        spot = _metal_spot(spec["spot"])
+        if not spot:
+            warn(f"금·은 현물 {spec['spot']} 수집 실패 — 선물가로 대체 표시")
+            warn_list.append(f"{spec['name']} 현물가를 받지 못해 원화 환산·선물 괴리는 선물가 기준입니다.")
+
+        basis = None
+        if spot and spot.get("price") and futures["price"]:
+            diff = futures["price"] - spot["price"]
+            basis = {
+                "usd": rnd(diff, spec["digits"]),
+                "pct": pct(futures["price"], spot["price"]),
+                "state": ("콘탱고(선물 > 현물)" if diff > 0 else
+                          ("백워데이션(선물 < 현물)" if diff < 0 else "평행(선물 = 현물)")),
+            }
+
+        base_px = (spot or {}).get("price") or futures["price"]
+        krw = None
+        if base_px and usdkrw:
+            per_oz = float(base_px) * float(usdkrw)
+            krw = {
+                "usdkrw": rnd(usdkrw, 2),
+                "per_oz": round(per_oz),
+                "per_g": round(per_oz / TROY_OUNCE_GRAM),
+                "per_don": round(per_oz / TROY_OUNCE_GRAM * DON_GRAM),
+                "base": "현물" if spot else "선물",
+            }
+
+        metals[spec["key"]] = {"name": spec["name"], "futures": futures, "spot": spot,
+                               "basis": basis, "krw": krw}
+
+    # ---- 금/은 비율 ----
+    ratio: Optional[Dict[str, Any]] = None
+    g = (metals.get("gold") or {}).get("futures") or {}
+    s = (metals.get("silver") or {}).get("futures") or {}
+    if g.get("price") and s.get("price"):
+        gmap = dict(zip(g.get("dates") or [], g.get("closes") or []))
+        smap = dict(zip(s.get("dates") or [], s.get("closes") or []))
+        days = [d for d in (g.get("dates") or []) if smap.get(d) and gmap.get(d)]
+        series = [round(gmap[d] / smap[d], 2) for d in days]
+        cur_ratio = g["price"] / s["price"]
+        band = None
+        pos = None
+        if series:
+            lo_r, hi_r = min(series), max(series)
+            ordered = sorted(series)
+            band = {"min": lo_r, "max": hi_r,
+                    "avg": round(sum(series) / len(series), 2),
+                    "median": ordered[len(ordered) // 2]}
+            if hi_r > lo_r:
+                pos = round((cur_ratio - lo_r) / (hi_r - lo_r) * 100, 1)
+        if cur_ratio >= 85:
+            zone, tone = "은 상대 저평가 심화 · 변동성 확대 구간", "warn"
+        elif cur_ratio >= 80:
+            zone, tone = "은 상대 저평가 구간", "buy"
+        elif cur_ratio <= 70:
+            zone, tone = "은 상대 고평가(금 대비 은 강세)", "sell"
+        else:
+            zone, tone = "중간대(추세 판단 구간)", "flat"
+        ratio = {
+            "value": round(cur_ratio, 2),
+            "change_20d": round(cur_ratio - series[-21], 2) if len(series) > 21 else None,
+            "dates": days, "series": series,
+            "band": band, "position_pct": pos,
+            "zone": zone, "zone_tone": tone,
+            "note": ("금/은 비율 = 금 1온스 가격 ÷ 은 1온스 가격입니다. 높을수록 은값이 금 대비 싸다는 뜻이고, "
+                     "80배 이상은 은 상대 저평가·변동성 확대 구간, 70배 이하는 은 상대 고평가 구간으로 봅니다. "
+                     "밴드는 이번 수집에서 받은 최근 3개월 선물 종가로 계산했습니다."),
+        }
+
+    # ---- 매크로(달러·금리) ----
+    dxy = by_key.get("DXY") or {}
+    us10 = by_key.get("US10Y") or {}
+    macro = {
+        "dxy": {"value": dxy.get("value"), "change_pct": dxy.get("change_pct"),
+                "change_20d": dxy.get("change_20d"), "asof": dxy.get("asof")},
+        "us10y": {"value": us10.get("value"), "change": us10.get("change"),
+                  "change_20d": us10.get("change_20d"), "asof": us10.get("asof")},
+    }
+
+    # ---- 국내 상장 금·은 ETF ----
+    etf_by = {i.get("code"): i for i in (etf_block or {}).get("items") or []}
+    etfs: List[Dict[str, Any]] = []
+    for spec in METAL_ETF_SPECS:
+        it = etf_by.get(spec["code"])
+        if not it:
+            warn(f"금·은 ETF {spec['code']} 를 ETF 목록에서 찾지 못했습니다")
+            warn_list.append(f"{spec['code']} ETF가 목록에 없습니다.")
+            continue
+        etfs.append({
+            "code": it.get("code"), "name": it.get("name"),
+            "type": spec["type"], "metal": spec["metal"],
+            "category": it.get("category"),
+            "price": it.get("price"), "change": it.get("change"),
+            "change_pct": it.get("change_pct"), "nav": it.get("nav"),
+            "deviation_pct": it.get("deviation_pct"),
+            "aum_krw": it.get("aum_krw"), "value_krw": it.get("value_krw"),
+            "volume": it.get("volume"), "return_3m": it.get("return_3m"),
+        })
+    etfs.sort(key=lambda x: (-(x.get("aum_krw") or 0), x["code"]))
+
+    # ---- 투자의견(금·은) ----
+    outlook = {
+        "gold": metals_outlook("gold", metals.get("gold") or {}, macro, ratio),
+        "silver": metals_outlook("silver", metals.get("silver") or {}, macro, ratio),
+        "macro": [],
+        "disclaimer": ("수집한 시세·지표로만 계산한 참고용 신호입니다. 투자 자문·권유가 아니며, "
+                       "목표가·수익률을 보장하지 않습니다."),
+    }
+    if macro["dxy"]["value"] is not None:
+        d20 = macro["dxy"]["change_20d"]
+        outlook["macro"].append({
+            "name": "달러 인덱스(DXY)", "value": _usd(macro["dxy"]["value"], 3),
+            "sub": "20일 " + _sgn(d20, 2, "%"),
+            "tone": "good" if (d20 is not None and d20 <= -0.5) else ("bad" if (d20 is not None and d20 >= 0.5) else "flat"),
+            "note": "달러 강세는 금·은에 부담, 약세는 우호적",
+        })
+    if macro["us10y"]["value"] is not None:
+        t20 = macro["us10y"]["change_20d"]
+        outlook["macro"].append({
+            "name": "미 10년물 국채금리", "value": _usd(macro["us10y"]["value"], 3) + "%",
+            "sub": "20일 " + _sgn(t20, 3, "%p"),
+            "tone": "good" if (t20 is not None and t20 <= -0.1) else ("bad" if (t20 is not None and t20 >= 0.1) else "flat"),
+            "note": "금리 하락은 무이자 자산에 우호적, 상승은 부담",
+        })
+    if ratio:
+        outlook["macro"].append({
+            "name": "금/은 비율", "value": f"{ratio['value']:.1f}배",
+            "sub": f"3개월 밴드 {ratio['band']['min']:.1f}~{ratio['band']['max']:.1f}배" if ratio.get("band") else "",
+            "tone": {"buy": "good", "sell": "bad", "warn": "bad"}.get(ratio.get("zone_tone"), "flat"),
+            "note": ratio.get("zone", ""),
+        })
+
+    return {
+        "available": bool(metals),
+        "asof": now_iso,
+        "unit": "USD/oz (1 트로이온스 = 31.1035g, 금 1돈 = 3.75g)",
+        "usdkrw": rnd(usdkrw, 2),
+        "gold": metals.get("gold"),
+        "silver": metals.get("silver"),
+        "ratio": ratio,
+        "macro": macro,
+        "etfs": etfs,
+        "outlook": outlook,
+        "warnings": warn_list,
+        "note": (
+            "선물 시세는 Yahoo Finance 의 COMEX 금(GC=F)·은(SI=F) 일봉 종가(지연)이고, 현물은 goldprice.dev "
+            "공개 JSON(XAU·XAG, 약 15분 지연)입니다. 원화 환산은 수집 시점의 달러/원 환율로 계산한 참고가이며, "
+            "국내 금 거래소·은행 고시가와는 스프레드·부가세·수수료만큼 다릅니다. 투자의견은 추세(20·60일선), "
+            "20일 모멘텀, 달러 인덱스, 미 10년물 금리, 금/은 비율을 가감한 자체 점수(0~100)로, 수익률 예측이 아닙니다."
+        ),
+        "sources": [
+            {"name": "Yahoo Finance chart API", "use": "금·은 COMEX 선물(GC=F·SI=F) 6개월 일봉 — 추세·모멘텀·차트"},
+            {"name": "goldprice.dev 공개 API", "use": "금·은 현물(XAU·XAG-USD-SPOT) 현재가(약 15분 지연)"},
+            {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 금·은 ETF 현재가·NAV·순자산·3개월 수익률"},
+            {"name": "FRED·Yahoo(유동성 지표)", "use": "달러 인덱스(DXY)·미 10년물 금리 20일 변화 — 금·은 매크로 신호"},
+        ],
+    }
+
+
 def liquidity_temperature(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """수집된 지표로만 계산하는 유동성 온도(참고용)."""
     by = {i["key"]: i for i in items}
@@ -7364,6 +7743,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
           f" (+미국·ETF) 총 {universe_info.get('total')}종목")
     etf_list = collect_etf_list()
     PRE["etf"] = {i["code"]: i for i in etf_list.get("items") or []}
+    # 🪙 금·은 투자 — 선물·현물·원화 환산·금/은 비율·국내 금·은 ETF·매크로 연동 투자의견
+    try:
+        precious = collect_precious_metals(liquidity, fx, etf_list)
+        if precious.get("available"):
+            print(f"[fetch] 🪙 금·은 투자 — 금 {((precious.get('gold') or {}).get('futures') or {}).get('price')} / "
+                  f"은 {((precious.get('silver') or {}).get('futures') or {}).get('price')} / "
+                  f"금은비율 {(precious.get('ratio') or {}).get('value')} / ETF {len(precious.get('etfs') or [])}종")
+    except Exception as _e:                   # noqa: BLE001 — 금·은 탭이 없어도 전체 수집을 막지 않는다
+        warn(f"금·은 투자 블록 생성 실패 — {_e}")
+        precious = {"available": False,
+                    "note": "금·은 투자 데이터를 만들지 못했습니다.",
+                    "warnings": [str(_e)], "gold": None, "silver": None,
+                    "ratio": None, "macro": {}, "etfs": [], "outlook": None}
     prefetch_all()
     stocks = collect_stocks()
     # 🔥 C7 시장·상대강도 필터 — 지수 200일선 위/아래와 종목 60일 상대강도를 전 종목에 계산한다.
@@ -7582,6 +7974,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "calendar_stocks": sum(1 for s in stocks if s.get("events")),
                 "etf_list": (etf_list.get("counts") or {}).get("total", 0),
                 "liquidity": len(liquidity["indicators"]),
+                "precious_metals_etfs": len((precious or {}).get("etfs") or []),
+                "gold_signal": (((precious or {}).get("outlook") or {}).get("gold") or {}).get("signal"),
+                "silver_signal": (((precious or {}).get("outlook") or {}).get("silver") or {}).get("signal"),
                 "fx": len(fx["items"]),
                 "liquidity_kr": len(kr_liquidity["items"]),
                 "bonds": len(bonds["items"]),
@@ -7623,6 +8018,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "volume_surge": volume_surge,
         "strategy_summary": strategy,
         "etf_list": etf_list,
+        "precious_metals": precious,
         "market_events": events,
         "paper_trading": paper,
         "macro_regime": macro,

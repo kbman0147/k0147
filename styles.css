@@ -6176,6 +6176,7 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
 .mt-dot-line { stroke: var(--card); stroke-width: 2; }
 .mt-dot-line.gold, .mt-hdot.gold { fill: var(--mt-gold); }
 .mt-dot-line.silver, .mt-hdot.silver { fill: var(--mt-silver); }
+.mt-tip[hidden] { display: none; }
 .mt-tip {
   position: absolute; top: 2px; transform: translateX(-50%); display: grid; gap: 1px;
   background: var(--card); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow);
@@ -6191,7 +6192,7 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
 .mt-ratio-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .mt-ratio-head .block-title { margin-bottom: 0; }
 .mt-rscale {
-  position: relative; height: 8px; border-radius: 99px; margin: 16px 0 20px;
+  position: relative; height: 8px; border-radius: 99px; margin: 16px 0 24px;
   background: linear-gradient(90deg, color-mix(in srgb, var(--down) 40%, transparent), var(--line-soft) 46%,
               color-mix(in srgb, var(--warn) 55%, transparent));
 }
@@ -6200,6 +6201,10 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
 .mt-rscale-tick b {
   position: absolute; top: 13px; left: 50%; transform: translateX(-50%);
   font-size: 9.5px; font-weight: 600; color: var(--text-faint); white-space: nowrap;
+}
+.mt-rscale-legend {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin: 0 0 9px; font-size: 10px; color: var(--text-faint); line-height: 1.4;
 }
 .mt-rscale-pin {
   position: absolute; top: -5px; width: 4px; height: 18px; border-radius: 2px;

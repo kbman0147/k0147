@@ -15403,7 +15403,8 @@
   }
 
   function mtToneClass(tone) {
-    return tone === 'buy' ? 'buy' : (tone === 'sell' ? 'watch' : 'hold');
+    // 금/은 비율 존 — 저평가(buy)는 매수 색, 저평가 심화·고평가는 주의(앰버), 그 외는 중립.
+    return tone === 'buy' ? 'buy' : ((tone === 'warn' || tone === 'sell') ? 'watch' : 'flat');
   }
 
   /* 금·은 투자의견 카드 — 신호 배지 + 점수 + 핵심 근거 3줄 + 단기·중기·비중 */
@@ -15526,7 +15527,7 @@
         '<span class="mt-sig ' + mtToneClass(r.zone_tone) + '">' + fmt(r.value, 1) + '배</span>' +
       '</div>' +
       '<div class="mt-rscale">' + ticks + '<i class="mt-rscale-pin" style="left:' + pos.toFixed(1) + '%"></i></div>' +
-      '<div class="mt-rscale-legend"><span>70 이하 · 은 고평가</span><span>80</span><span>85+ · 은 저평가</span></div>' +
+      '<div class="mt-rscale-legend"><span>← 70배 이하 은 고평가</span><span>85배 이상 은 저평가 →</span></div>' +
       '<p class="mt-ratio-note">' + escHtml(r.zone || '') +
         (band.min !== undefined ? ' · 최근 3개월 밴드 ' + fmt(band.min, 1) + '~' + fmt(band.max, 1) + '배(평균 ' + fmt(band.avg, 1) + '배)' : '') +
         chg + '</p>' +

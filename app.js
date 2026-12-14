@@ -15384,8 +15384,18 @@
   var MT_MODES = [
     { key: 'both', label: '금·은 함께' },
     { key: 'gold', label: '금' },
-    { key: 'silver', label: '은' }
+    { key: 'silver', label: '은' },
+    { key: 'ratio', label: '금/은 비율' }
   ];
+  /* 관찰 기간 — 서버(precious_metals.*.ranges)가 1·3·5·10년 구간의 시작일·등락률·고점·저점을
+     계산해 두고, 차트는 같은 start_date 이후 봉만 잘라 그려서 배지 숫자와 그림이 어긋나지 않는다. */
+  var MT_RANGES = [
+    { key: '1y', label: '1년' },
+    { key: '3y', label: '3년' },
+    { key: '5y', label: '5년' },
+    { key: '10y', label: '10년' }
+  ];
+  var MT_RANGE_DEFAULT = '1y';
 
   /* 투자 수단별 세금·비용 — 상품 설명서가 아니라 '무엇이 다른지' 비교용 요약이다.
      세율·수수료는 상품·시점·금융소득 종합과세 여부에 따라 달라진다(화면에 함께 적는다). */
@@ -15543,23 +15553,83 @@
       '</div>';
   }
 
-  /* 3개월 추이 차트 — 금·은 함께(이중 축) / 금 / 은 전환, 마우스·터치 크로스헤어 */
-  function mtChartSeries(mode) {
+  /* 관찰 기간(1·3·5·10년) × 대상(금·은 함께 / 금 / 은 / 금·은 비율) 시계열.
+     서버가 계산한 ranges[기간].start_date 이후 봉만 잘라 쓰고, 봉이 많으면(10년 ≈ 2,500봉)
+     화면 폭에 맞춰 균등 샘플링해 SVG 문자열·렌더 부담을 줄인다(배지 수치는 서버 원값). */
+  var MT_MAX_POINTS = 520;
+
+  function mtRangeKey() {
+    var k = STATE.mtRange;
+    var ok = MT_RANGES.some(function (r) { return r.key === k; });
+    return ok ? k : MT_RANGE_DEFAULT;
+  }
+
+  function mtRangeLabel(key) {
+    var want = key || mtRangeKey();
+    var hit = MT_RANGES.filter(function (r) { return r.key === want; })[0];
+    return hit ? hit.label : '1년';
+  }
+
+  function mtSliceFrom(dates, vals, startDate) {
+    var s = 0, i;
+    if (startDate) {
+      for (i = 0; i < dates.length; i++) {
+        if (dates[i] >= startDate) { s = i; break; }
+      }
+    }
+    return { dates: dates.slice(s), values: vals.slice(s) };
+  }
+
+  function mtSampleSeries(S, limit) {
+    var n = S.dates.length, cap = limit || MT_MAX_POINTS;
+    if (n <= cap) return S;
+    var step = Math.ceil(n / cap), idx = [], i;
+    for (i = 0; i < n; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+    function take(arr) {
+      return (arr && arr.length) ? idx.map(function (k) { return arr[k]; }) : [];
+    }
+    return {
+      dates: idx.map(function (k) { return S.dates[k]; }),
+      gold: take(S.gold), silver: take(S.silver), ratio: take(S.ratio)
+    };
+  }
+
+  function mtSeriesFor(mode, range) {
     var pm = mtData() || {};
-    var g = (pm.gold && pm.gold.futures) || {};
-    var s = (pm.silver && pm.silver.futures) || {};
-    var gmap = {}, smap = {}, i;
-    for (i = 0; i < (g.dates || []).length; i++) gmap[g.dates[i]] = g.closes[i];
-    for (i = 0; i < (s.dates || []).length; i++) smap[s.dates[i]] = s.closes[i];
-    var dates;
-    if (mode === 'gold') dates = (g.dates || []).slice();
-    else if (mode === 'silver') dates = (s.dates || []).slice();
-    else dates = (g.dates || []).filter(function (d) { return smap[d] !== undefined && gmap[d] !== undefined; });
+    function longOf(f) {
+      f = f || {};
+      var d = (f.dates_long && f.dates_long.length ? f.dates_long : f.dates) || [];
+      var c = (f.closes_long && f.closes_long.length ? f.closes_long : f.closes) || [];
+      var rs = (f.ranges || {})[range];
+      return mtSliceFrom(d, c, rs && rs.start_date);
+    }
+    if (mode === 'ratio') {
+      var r = pm.ratio || {};
+      var rd = (r.dates_long && r.dates_long.length ? r.dates_long : r.dates) || [];
+      var rv = (r.series_long && r.series_long.length ? r.series_long : r.series) || [];
+      var rr = (r.ranges || {})[range];
+      var rw = mtSliceFrom(rd, rv, rr && rr.start_date);
+      return { dates: rw.dates, gold: [], silver: [], ratio: rw.values };
+    }
+    var gw = longOf((pm.gold || {}).futures);
+    var sw = longOf((pm.silver || {}).futures);
+    if (mode === 'gold') return { dates: gw.dates, gold: gw.values, silver: [], ratio: [] };
+    if (mode === 'silver') return { dates: sw.dates, gold: [], silver: sw.values, ratio: [] };
+    var gm = {}, sm = {}, i;
+    for (i = 0; i < gw.dates.length; i++) gm[gw.dates[i]] = gw.values[i];
+    for (i = 0; i < sw.dates.length; i++) sm[sw.dates[i]] = sw.values[i];
+    var dates = gw.dates.filter(function (d) { return sm[d] !== undefined && gm[d] !== undefined; });
     return {
       dates: dates,
-      gold: dates.map(function (d) { return gmap[d]; }),
-      silver: dates.map(function (d) { return smap[d]; })
+      gold: dates.map(function (d) { return gm[d]; }),
+      silver: dates.map(function (d) { return sm[d]; }),
+      ratio: []
     };
+  }
+
+  function mtChartSeries(mode, range) {
+    return mtSampleSeries(mtSeriesFor(mode || 'both', range || mtRangeKey()));
   }
 
   function mtAreaPath(arr, yf, n, xf, baseY) {
@@ -15575,30 +15645,41 @@
     return d + 'L' + lastX.toFixed(1) + ',' + baseY + 'L' + firstX.toFixed(1) + ',' + baseY + 'Z';
   }
 
-  function mtChartHtml(mode) {
-    var S = mtChartSeries(mode);
-    if (S.dates.length < 2) return '<div class="note">최근 3개월 시세가 모여야 차트를 그릴 수 있습니다.</div>';
+  function mtLegendHtml(mode) {
+    if (mode === 'ratio') return '<span class="mt-legend" id="mtLegend"><i class="ratio"></i>금/은 비율</span>';
+    if (mode === 'gold') return '<span class="mt-legend" id="mtLegend"><i class="gold"></i>금</span>';
+    if (mode === 'silver') return '<span class="mt-legend" id="mtLegend"><i class="silver"></i>은</span>';
+    return '<span class="mt-legend" id="mtLegend"><i class="gold"></i>금 <i class="silver"></i>은</span>';
+  }
+
+  function mtChartHtml(mode, range) {
+    var S = mtChartSeries(mode, range);
+    var rl = mtRangeLabel(range);
+    if (S.dates.length < 2) {
+      return '<div class="note">선택한 기간(' + escHtml(rl) + ')의 시세가 2일 이상 모여야 차트를 그릴 수 있습니다.</div>';
+    }
     var host = $('#mtChartHost');
     var W = Math.max(320, (host && host.clientWidth) || 720);
     var narrow = W <= 640;
-    var H = narrow ? 220 : 280, L = 46, R = (mode === 'both' ? 50 : 16), T = 14, B = 26;
-    var useG = mode !== 'silver', useS = mode !== 'gold';
+    var isRatio = mode === 'ratio';
+    var H = narrow ? 220 : 280, L = 46, R = (mode === 'both' ? (narrow ? 54 : 58) : 16), T = 14, B = 26;
     var n = S.dates.length;
-    var modeCls = mode === 'silver' ? 'silver' : 'gold';
+    var modeCls = isRatio ? 'ratio' : (mode === 'silver' ? 'silver' : 'gold');
 
-    function range(arr) {
+    function span(arr) {
       var vals = arr.filter(function (v) { return v !== null && v !== undefined; });
       if (!vals.length) return [0, 1];
       var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
       var pad = (mx - mn) * 0.1 || (mx * 0.02) || 1;
       return [mn - pad, mx + pad];
     }
-    var ra = range(mode === 'silver' ? S.silver : S.gold);
-    var rb = range(S.silver);
+    var pri = isRatio ? S.ratio : (mode === 'silver' ? S.silver : S.gold);
+    var sec = mode === 'both' ? S.silver : null;
+    var ra = span(pri), rb = sec ? span(sec) : [0, 1];
     var xf = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); };
     var ya = function (v) { return T + (H - T - B) * (1 - (v - ra[0]) / (ra[1] - ra[0])); };
     var yb = function (v) { return T + (H - T - B) * (1 - (v - rb[0]) / (rb[1] - rb[0])); };
-    var adg = ra[1] >= 200 ? 0 : 1;
+    var adg = isRatio ? 1 : (ra[1] >= 200 ? 0 : 1);
     var ads = rb[1] >= 200 ? 0 : 1;
 
     var grid = '', i, gy, va, vb;
@@ -15616,6 +15697,12 @@
       }
     }
 
+    /* 가로축 — 1년은 월.일, 3·5년은 연.월, 10년은 연도만 적어 눈금이 겹치지 않게 한다. */
+    function tickLabel(d) {
+      if (range === '10y') return d.slice(0, 4);
+      if (range === '1y') return d.slice(5, 7) + '.' + d.slice(8, 10);
+      return d.slice(2, 4) + '.' + d.slice(5, 7);
+    }
     var tn = narrow ? 3 : 5, ticks = [];
     for (i = 0; i < tn; i++) ticks.push(Math.round((n - 1) * i / (tn - 1)));
     var xlab = ticks.map(function (idx) {
@@ -15623,7 +15710,7 @@
       return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
           '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".5"/>' +
         '<text class="mt-axis" x="' + tx + '" y="' + (H - B + 17) + '" text-anchor="middle">' +
-        escHtml(S.dates[idx].slice(5).replace('-', '.')) + '</text>';
+        escHtml(tickLabel(S.dates[idx])) + '</text>';
     }).join('');
 
     function linePts(arr, yf) {
@@ -15635,48 +15722,104 @@
       }
       return pts.join(' ');
     }
+    function lastDot(arr, yf, cls) {
+      if (!arr || !arr.length || arr[n - 1] === undefined) return '';
+      return '<circle class="mt-dot-line ' + cls + '" cx="' + xf(n - 1).toFixed(1) + '" cy="' +
+        yf(arr[n - 1]).toFixed(1) + '" r="3.2"/>';
+    }
 
-    var gp = useG ? linePts(S.gold, ya) : '';
-    var sp = useS ? linePts(S.silver, mode === 'both' ? yb : ya) : '';
-    var area = '';
+    var gp = '', sp = '', rp = '', area = '', dots = '';
+    if (mode === 'both') { gp = linePts(S.gold, ya); sp = linePts(S.silver, yb); }
+    else if (mode === 'gold') gp = linePts(S.gold, ya);
+    else if (mode === 'silver') sp = linePts(S.silver, ya);
+    else rp = linePts(S.ratio, ya);
     if (mode === 'gold') area = '<path class="mt-area" fill="url(#mtFill)" d="' + mtAreaPath(S.gold, ya, n, xf, H - B) + '"/>';
     if (mode === 'silver') area = '<path class="mt-area" fill="url(#mtFill)" d="' + mtAreaPath(S.silver, ya, n, xf, H - B) + '"/>';
+    if (isRatio) area = '<path class="mt-area" fill="url(#mtFill)" d="' + mtAreaPath(S.ratio, ya, n, xf, H - B) + '"/>';
+    if (mode === 'both') dots = lastDot(S.gold, ya, 'gold') + lastDot(S.silver, yb, 'silver');
+    else if (mode === 'gold') dots = lastDot(S.gold, ya, 'gold');
+    else if (mode === 'silver') dots = lastDot(S.silver, ya, 'silver');
+    else dots = lastDot(S.ratio, ya, 'ratio');
 
-    var dots = '';
-    if (useG && S.gold[n - 1] !== undefined) {
-      dots += '<circle class="mt-dot-line gold" cx="' + xf(n - 1).toFixed(1) + '" cy="' + ya(S.gold[n - 1]).toFixed(1) + '" r="3.2"/>';
-    }
-    if (useS && S.silver[n - 1] !== undefined) {
-      dots += '<circle class="mt-dot-line silver" cx="' + xf(n - 1).toFixed(1) + '" cy="' +
-        (mode === 'both' ? yb(S.silver[n - 1]) : ya(S.silver[n - 1])).toFixed(1) + '" r="3.2"/>';
-    }
-
-    STATE.mtChart = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, mode: mode,
+    STATE.mtChart = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, mode: mode, range: range,
+                      isRatio: isRatio,
                       fyA: ya, fyB: mode === 'both' ? yb : ya };
 
+    var aria = isRatio ? '최근 ' + rl + ' 금/은 비율 추이' : '최근 ' + rl + ' 금·은 선물 가격 추이';
     return '<svg class="mt-chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
-        '" role="img" aria-label="최근 3개월 금·은 선물 가격 추이">' +
+        '" role="img" aria-label="' + escHtml(aria) + '">' +
       '<defs><linearGradient id="mtFill" x1="0" y1="0" x2="0" y2="1">' +
         '<stop offset="0%" stop-color="var(--mt-' + modeCls + ')" stop-opacity=".26"/>' +
         '<stop offset="100%" stop-color="var(--mt-' + modeCls + ')" stop-opacity="0"/>' +
       '</linearGradient></defs>' +
       grid + area +
-      (useG ? '<polyline class="mt-line gold" points="' + gp + '"/>' : '') +
-      (useS ? '<polyline class="mt-line silver" points="' + sp + '"/>' : '') +
+      (gp ? '<polyline class="mt-line gold" points="' + gp + '"/>' : '') +
+      (sp ? '<polyline class="mt-line silver" points="' + sp + '"/>' : '') +
+      (rp ? '<polyline class="mt-line ratio" points="' + rp + '"/>' : '') +
       xlab + dots +
       '<line class="mt-cross" x1="0" y1="' + T + '" x2="0" y2="' + (H - B) +
         '" stroke="var(--text-faint)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
-      (useG ? '<circle class="mt-hdot gold" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
-      (useS ? '<circle class="mt-hdot silver" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      (gp ? '<circle class="mt-hdot gold" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      (sp ? '<circle class="mt-hdot silver" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      (rp ? '<circle class="mt-hdot ratio" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
       '<rect class="mt-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) +
         '" height="' + (H - T - B) + '" fill="transparent"/>' +
       '</svg>';
   }
 
+  /* 선택한 기간의 수익률·최고·저점 배지 — 숫자는 서버 ranges 값을 그대로 쓰고 화면에서 만들지 않는다. */
+  function mtStatCell(kind, label, value, sub, trend) {
+    return '<div class="mt-stat ' + kind + '">' +
+      '<span class="mt-stat-l">' + escHtml(label) + '</span>' +
+      '<b class="' + (trend || '') + '">' + value + '</b>' +
+      '<small>' + escHtml(sub || '') + '</small></div>';
+  }
+
+  function mtStatsHtml(mode, range) {
+    var pm = mtData() || {};
+    var rl = mtRangeLabel(range);
+    var cells = [];
+    function shortDate(d) { return d ? d.slice(2).replace(/-/g, '.') : ''; }
+    function addSet(series, name, kind, digits, unit) {
+      var r = ((series || {}).ranges || {})[range];
+      if (!r || r.change_pct === null || r.change_pct === undefined) return;
+      cells.push(mtStatCell(kind, name + ' ' + rl + ' 수익률', pct(r.change_pct, 2),
+        (r.start_date ? r.start_date.replace(/-/g, '.') + ' 기준' : r.bars + '봉'), cls(r.change_pct)));
+      cells.push(mtStatCell(kind, name + ' 최고', fmt(r.high, digits) + (unit || ''), shortDate(r.high_date), ''));
+      cells.push(mtStatCell(kind, name + ' 최저', fmt(r.low, digits) + (unit || ''), shortDate(r.low_date), ''));
+    }
+    if (mode === 'ratio') addSet(pm.ratio, '금/은 비율', 'ratio', 2, '배');
+    else if (mode === 'gold') addSet((pm.gold || {}).futures, '금', 'gold', 2, '');
+    else if (mode === 'silver') addSet((pm.silver || {}).futures, '은', 'silver', 3, '');
+    else {
+      addSet((pm.gold || {}).futures, '금', 'gold', 2, '');
+      addSet((pm.silver || {}).futures, '은', 'silver', 3, '');
+    }
+    return cells.join('');
+  }
+
+  function drawMetalsStats() {
+    var host = $('#mtStatsHost');
+    if (!host) return;
+    var html = mtStatsHtml(STATE.mtMode || 'both', mtRangeKey());
+    host.innerHTML = html;
+    host.hidden = !html;
+  }
+
   function drawMetalsChart() {
     var host = $('#mtChartHost');
+    var mode = STATE.mtMode || 'both';
+    var range = mtRangeKey();
+    var isRatio = mode === 'ratio';
+    var titleEl = $('#mtChartTitle');
+    if (titleEl) {
+      titleEl.textContent = '📈 최근 ' + mtRangeLabel(range) + (isRatio ? ' 금/은 비율 추이' : ' 금·은 추이');
+    }
+    var legendEl = $('#mtLegend');
+    if (legendEl) legendEl.outerHTML = mtLegendHtml(mode);
     if (!host) return;
-    host.innerHTML = mtChartHtml(STATE.mtMode || 'both');
+    host.innerHTML = mtChartHtml(mode, range);
+    drawMetalsStats();
     bindMetalsChart();
   }
 
@@ -15691,13 +15834,13 @@
     var hit = svg.querySelector('.mt-hit');
     var dotG = svg.querySelector('.mt-hdot.gold');
     var dotS = svg.querySelector('.mt-hdot.silver');
+    var dotR = svg.querySelector('.mt-hdot.ratio');
     if (!cross || !hit) return;
-    var S = mtChartSeries(st.mode);
+    var S = mtChartSeries(st.mode, st.range);
     var pm = mtData() || {};
+    var isRatio = !!st.isRatio;
 
-    function money(v, key) {
-      return v === null || v === undefined ? '—' : fmt(v, key === 'gold' ? 2 : 3);
-    }
+    function money(v, digits) { return (v === null || v === undefined) ? '—' : fmt(v, digits); }
 
     function move(ev) {
       var rect = svg.getBoundingClientRect();
@@ -15716,16 +15859,25 @@
         dotS.setAttribute('cx', px); dotS.setAttribute('cy', st.fyB(S.silver[idx]).toFixed(1));
         dotS.setAttribute('opacity', '1');
       }
+      if (dotR && st.fyA && S.ratio[idx] !== undefined) {
+        dotR.setAttribute('cx', px); dotR.setAttribute('cy', st.fyA(S.ratio[idx]).toFixed(1));
+        dotR.setAttribute('opacity', '1');
+      }
       if (tip) {
-        var html = '<b>' + escHtml(S.dates[idx].slice(5).replace('-', '.')) + '</b>';
-        if (st.mode !== 'silver' && S.gold[idx] !== undefined) {
-          html += '<span class="gold">금 <b>' + money(S.gold[idx], 'gold') + '</b></span>';
-        }
-        if (st.mode !== 'gold' && S.silver[idx] !== undefined) {
-          html += '<span class="silver">은 <b>' + money(S.silver[idx], 'silver') + '</b></span>';
-        }
-        if (st.mode === 'both' && pm.ratio && S.gold[idx] !== undefined && S.silver[idx] !== undefined) {
-          html += '<span class="dim">비율 ' + fmt(S.gold[idx] / S.silver[idx], 1) + '배</span>';
+        var html = '<b>' + escHtml(S.dates[idx]) + '</b>';
+        if (isRatio) {
+          html += '<span class="ratio">금/은 <b>' + money(S.ratio[idx], 2) + '배</b></span>';
+        } else {
+          if (S.gold.length && S.gold[idx] !== undefined) {
+            html += '<span class="gold">금 <b>' + money(S.gold[idx], 2) + '</b></span>';
+          }
+          if (S.silver.length && S.silver[idx] !== undefined) {
+            html += '<span class="silver">은 <b>' + money(S.silver[idx], 3) + '</b></span>';
+          }
+          if (st.mode === 'both' && S.gold[idx] !== undefined && S.silver[idx] &&
+              pm.ratio && S.gold[idx] / S.silver[idx]) {
+            html += '<span class="dim">비율 ' + fmt(S.gold[idx] / S.silver[idx], 1) + '배</span>';
+          }
         }
         tip.innerHTML = html;
         tip.hidden = false;
@@ -15739,6 +15891,7 @@
       cross.setAttribute('opacity', '0');
       if (dotG) dotG.setAttribute('opacity', '0');
       if (dotS) dotS.setAttribute('opacity', '0');
+      if (dotR) dotR.setAttribute('opacity', '0');
       if (tip) tip.hidden = true;
     }
 
@@ -15816,22 +15969,28 @@
     html += '<div class="mt-ops">' + mtOutlookCard('gold', o.gold, pm.gold) +
       mtOutlookCard('silver', o.silver, pm.silver) + '</div>';
     html += mtMacroCard(pm);
-    html += '<div class="panel-head mt-sec"><h2>🪙 실시간 시세 &amp; 3개월 추이</h2>' +
-      '<p class="hint">선물은 COMEX 일봉, 현물은 15분 지연 공개 데이터 · 원화 환산은 수집 시점 환율 기준</p></div>';
+    html += '<div class="panel-head mt-sec"><h2>🪙 실시간 시세 &amp; 금·은 추이</h2>' +
+      '<p class="hint">선물은 COMEX 일봉, 현물은 15분 지연 공개 데이터 · 관찰 기간 1·3·5·10년 · 원화 환산은 수집 시점 환율 기준</p></div>';
     html += mtKpiHtml(pm);
     html += '<div class="mt-chart-row">' +
       '<div class="card mt-chart-card">' +
         '<div class="mt-chart-head">' +
-          '<div class="block-title">📈 최근 3개월 금·은 추이' +
-            '<span class="mt-legend"><i class="gold"></i>금 <i class="silver"></i>은</span></div>' +
+          '<div class="block-title"><span id="mtChartTitle">📈 최근 ' + mtRangeLabel(mtRangeKey()) +
+            ' 금·은 추이</span>' + mtLegendHtml(STATE.mtMode || 'both') + '</div>' +
           '<div class="chips mt-modes">' + MT_MODES.map(function (m) {
             return '<button type="button" class="chip ' + ((STATE.mtMode || 'both') === m.key ? 'on' : '') +
               '" data-mt-mode="' + m.key + '">' + m.label + '</button>';
           }).join('') + '</div>' +
         '</div>' +
+        '<div class="chips mt-ranges">' +
+          '<span class="mt-ranges-label">관찰 기간</span>' + MT_RANGES.map(function (r) {
+          return '<button type="button" class="chip ' + (mtRangeKey() === r.key ? 'on' : '') +
+              '" data-mt-range="' + r.key + '">' + r.label + '</button>';
+        }).join('') + '</div>' +
+        '<div class="mt-stats" id="mtStatsHost"></div>' +
         '<div class="mt-chart-wrap"><div id="mtChartHost" class="mt-chart-host"></div>' +
           '<div class="mt-tip" id="mtTip" hidden></div></div>' +
-        '<p class="mt-note">' + (pm.unit || '') + ' · 점 위에 마우스를 올리거나 손가락으로 짚으면 그날 값이 나옵니다.</p>' +
+        '<p class="mt-note">' + (pm.unit || '') + ' · 점 위에 마우스를 올리거나 손가락으로 짚으면 그날 날짜·가격이 나옵니다.</p>' +
       '</div>' +
       mtRatioCard(pm) +
       '</div>';
@@ -15847,6 +16006,15 @@
       btn.addEventListener('click', function () {
         STATE.mtMode = btn.getAttribute('data-mt-mode');
         $$('#metalsBody [data-mt-mode]').forEach(function (b) {
+          b.classList.toggle('on', b === btn);
+        });
+        drawMetalsChart();
+      });
+    });
+    $$('#metalsBody [data-mt-range]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.mtRange = btn.getAttribute('data-mt-range');
+        $$('#metalsBody [data-mt-range]').forEach(function (b) {
           b.classList.toggle('on', b === btn);
         });
         drawMetalsChart();
@@ -19248,6 +19416,8 @@
       // 🪙 금·은 투자 — 렌더·차트 점검용
       renderMetals: renderMetals, drawMetalsChart: drawMetalsChart,
       metalsMode: function (m) { if (m) STATE.mtMode = m; return STATE.mtMode || 'both'; },
+      metalsRange: function (r) { if (r) STATE.mtRange = r; return mtRangeKey(); },
+      metalsSeries: function (m, r) { return mtSeriesFor(m || STATE.mtMode || 'both', r || mtRangeKey()); },
       // 💱 환율 투자 · 🏦 채권 투자 — 렌더·차트 점검용
       renderFxInvest: renderFxInvest, drawFxChart: drawFxChart, fxChartModel: fxChartModel,
       renderBondInvest: renderBondInvest, drawBdChart: drawBdChart, bdChartModel: bdChartModel,

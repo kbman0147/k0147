@@ -6070,8 +6070,8 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
 /* ================= 🪙 금·은 투자 =================
    금·은 투자의견 카드 2장 → 매크로 신호 → 시세 KPI → 3개월 차트+금/은 비율 → ETF 표 → 세금·비용 표.
    금(앰버)·은(슬레이트) 두 색만 축·선·배지에 쓰고 나머지는 기존 카드 톤을 그대로 따른다. */
-:root { --mt-gold: #e0a92b; --mt-silver: #9fb0c4; }
-html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
+:root { --mt-gold: #e0a92b; --mt-silver: #9fb0c4; --mt-ratio: #b06cf0; }
+html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; --mt-ratio: #7c3aed; }
 
 .mt-ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; }
 .mt-op { padding: 14px 15px 12px; border-left: 3px solid var(--mt-gold); }
@@ -6154,22 +6154,46 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
 .mt-chart-head .block-title { margin-bottom: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .mt-modes { margin: 0; gap: 5px; }
 .mt-modes .chip { padding: 4px 10px; font-size: 11.5px; }
+/* 관찰 기간(1·3·5·10년) — 대상 선택(.mt-modes)과 조합해서 쓴다. */
+.mt-ranges { margin: 7px 0 0; gap: 5px; align-items: center; }
+.mt-ranges .chip { padding: 3px 9px; font-size: 11px; }
+.mt-ranges-label { font-size: 10px; color: var(--text-faint); font-weight: 700; letter-spacing: .02em; margin-right: 1px; }
+/* 선택 기간 수익률·최고·최저 배지 */
+.mt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 5px; margin-top: 9px; }
+.mt-stats[hidden] { display: none; }
+.mt-stat {
+  background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: 8px;
+  padding: 6px 8px; min-width: 0;
+}
+.mt-stat-l { display: block; font-size: 9.5px; color: var(--text-faint); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-stat.gold > b { color: var(--mt-gold); }
+.mt-stat.silver > b { color: var(--mt-silver); }
+.mt-stat.ratio > b { color: var(--mt-ratio); }
+.mt-stat > b { display: block; margin-top: 1px; font-size: 13.5px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.mt-stat > b.up { color: var(--up); }
+.mt-stat > b.down { color: var(--down); }
+.mt-stat > b.flat { color: var(--text-dim); }
+.mt-stat small { display: block; margin-top: 1px; font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 10.5px; color: var(--text-faint); font-weight: 600; }
 .mt-legend i { width: 13px; height: 3px; border-radius: 2px; display: inline-block; }
 .mt-legend i.gold { background: var(--mt-gold); }
 .mt-legend i.silver { background: var(--mt-silver); margin-left: 5px; }
+.mt-legend i.ratio { background: var(--mt-ratio); }
 .mt-chart-wrap { position: relative; margin-top: 8px; }
 .mt-chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
 .mt-axis { font-size: 10px; fill: var(--text-faint); font-family: var(--mono); }
 .mt-axis.gold { fill: var(--mt-gold); }
 .mt-axis.silver { fill: var(--mt-silver); }
+.mt-axis.ratio { fill: var(--mt-ratio); }
 .mt-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .mt-line.gold { stroke: var(--mt-gold); }
 .mt-line.silver { stroke: var(--mt-silver); }
+.mt-line.ratio { stroke: var(--mt-ratio); }
 .mt-area { stroke: none; }
 .mt-dot-line { stroke: var(--card); stroke-width: 2; }
 .mt-dot-line.gold, .mt-hdot.gold { fill: var(--mt-gold); }
 .mt-dot-line.silver, .mt-hdot.silver { fill: var(--mt-silver); }
+.mt-dot-line.ratio, .mt-hdot.ratio { fill: var(--mt-ratio); }
 .mt-tip[hidden] { display: none; }
 .mt-tip {
   position: absolute; top: 2px; transform: translateX(-50%); display: grid; gap: 1px;
@@ -6180,6 +6204,7 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
 .mt-tip span { color: var(--text-dim); }
 .mt-tip span.gold b { color: var(--mt-gold); font-weight: 800; }
 .mt-tip span.silver b { color: var(--mt-silver); font-weight: 800; }
+.mt-tip span.ratio b { color: var(--mt-ratio); font-weight: 800; }
 .mt-tip span.dim { color: var(--text-faint); font-size: 10.5px; }
 
 .mt-ratio { padding: 13px 14px 12px; }
@@ -6234,6 +6259,10 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
   .mt-kpi-val { font-size: 15.5px; }
   .mt-chart-card, .mt-etf, .mt-tax, .mt-ratio { padding: 11px 11px 10px; }
   .mt-plan-row { grid-template-columns: 30px minmax(0, 1fr); }
+  .mt-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mt-stat { padding: 5px 6px; }
+  .mt-stat > b { font-size: 12.5px; }
+  .mt-ranges .chip { padding: 3px 8px; font-size: 10.5px; }
 }
 
 /* ======================================================================================

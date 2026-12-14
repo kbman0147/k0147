@@ -4807,6 +4807,67 @@ def metals_outlook(key: str, metal: Dict[str, Any], macro: Dict[str, Any],
     }
 
 
+PM_PERIODS: Sequence[str] = ("1y", "3y", "5y", "10y")
+PM_PERIOD_YEARS: Dict[str, int] = {"1y": 1, "3y": 3, "5y": 5, "10y": 10}
+
+
+def _pm_shift_years(d: dt.date, years: int) -> dt.date:
+    """N년 전 같은 날 — 2월 29일은 2월 28일로 보정한다."""
+    try:
+        return d.replace(year=d.year - years)
+    except ValueError:
+        return d.replace(year=d.year - years, day=28)
+
+
+def _pm_period_ranges(dates: Sequence[str], values: Sequence[Optional[float]],
+                      digits: int = 2) -> Dict[str, Any]:
+    """기간(1·3·5·10년)별 등락률·고점·저점 — 기간 시작일 이후 첫 봉을 기준가로 삼는다.
+
+    화면의 관찰 기간 버튼이 서버가 계산한 이 값과 같은 구간을 보도록 start_date 를 함께 저장한다
+    (프론트엔드는 start_date 이후 봉만 잘라 그린다). 데이터가 기간보다 짧으면 complete=false."""
+    out: Dict[str, Any] = {}
+    if not dates or len(dates) != len(values):
+        return out
+    pairs: List[Tuple[dt.date, float]] = []
+    for d, v in zip(dates, values):
+        if v is None:
+            continue
+        try:
+            pairs.append((dt.date.fromisoformat(str(d)), float(v)))
+        except ValueError:
+            continue
+    if len(pairs) < 2:
+        return out
+    dts = [p[0] for p in pairs]
+    vals = [p[1] for p in pairs]
+    last_d, cur = dts[-1], vals[-1]
+    for key in PM_PERIODS:
+        years = PM_PERIOD_YEARS[key]
+        target = _pm_shift_years(last_d, years)
+        start = next((i for i, d in enumerate(dts) if d >= target), None)
+        if start is None:
+            out[key] = {"years": years, "change_pct": None, "high": None, "low": None,
+                        "start_date": None, "bars": 0, "complete": False}
+            continue
+        window = vals[start:]
+        hi, lo = max(window), min(window)
+        out[key] = {
+            "years": years,
+            "start_date": dts[start].isoformat(),
+            "base": rnd(vals[start], digits),
+            "last": rnd(cur, digits),
+            "change_pct": pct(cur, vals[start]),
+            "change_abs": rnd(cur - vals[start], digits),
+            "high": rnd(hi, digits),
+            "low": rnd(lo, digits),
+            "high_date": dts[start + window.index(hi)].isoformat(),
+            "low_date": dts[start + window.index(lo)].isoformat(),
+            "bars": len(window),
+            "complete": dts[0] <= target,
+        }
+    return out
+
+
 def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
                             etf_block: Dict[str, Any]) -> Dict[str, Any]:
     """🪙 금·은 투자 블록 — 금·은 선물(COMEX 일봉)·현물(공개 API)·원화 환산·금/은 비율·
@@ -4819,7 +4880,9 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
 
     metals: Dict[str, Any] = {}
     for spec in METALS_SPECS:
-        ch = yahoo_chart(spec["future"], "6mo")
+        # 10년 일봉(약 2,500봉)을 한 번에 받아 장기 시계열·기간별 등락률까지 만든다.
+        # 기존 65일 지표(ma20·ma60·change_20d…)와 dates/closes 는 그대로 두어 하위 호환을 지킨다.
+        ch = yahoo_chart(spec["future"], "10y")
         if not ch or not ch.get("rows"):
             warn(f"금·은 선물 {spec['name']}({spec['future']}) 수집 실패")
             warn_list.append(f"{spec['name']} 선물 시세를 받지 못했습니다(투자의견에서 그 항목 제외).")
@@ -4855,6 +4918,12 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
             "asof": dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).astimezone().isoformat(timespec="seconds"),
             "source": "Yahoo Finance COMEX 선물 일봉(지연)",
         }
+        _all_dates = [dt.datetime.fromtimestamp(r["t"], dt.timezone.utc).strftime("%Y-%m-%d")
+                      for r in rows]
+        _all_closes = [rnd(r["c"], spec["digits"]) for r in rows]
+        futures["dates_long"] = _all_dates
+        futures["closes_long"] = _all_closes
+        futures["ranges"] = _pm_period_ranges(_all_dates, _all_closes, spec["digits"])
 
         spot = _metal_spot(spec["spot"])
         if not spot:
@@ -4914,10 +4983,18 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
             zone, tone = "은 상대 고평가(금 대비 은 강세)", "sell"
         else:
             zone, tone = "중간대(추세 판단 구간)", "flat"
+        # 장기(10년) 비율 시계열 — 관찰 기간을 1·3·5·10년으로 바꾸면 비율 차트도 같은 구간이 된다.
+        gl = dict(zip(g.get("dates_long") or [], g.get("closes_long") or []))
+        sl = dict(zip(s.get("dates_long") or [], s.get("closes_long") or []))
+        long_days = [d for d in (g.get("dates_long") or [])
+                     if gl.get(d) and sl.get(d) and sl[d]]
+        long_series = [round(gl[d] / sl[d], 2) for d in long_days]
         ratio = {
             "value": round(cur_ratio, 2),
             "change_20d": round(cur_ratio - series[-21], 2) if len(series) > 21 else None,
             "dates": days, "series": series,
+            "dates_long": long_days, "series_long": long_series,
+            "ranges": _pm_period_ranges(long_days, long_series, 2),
             "band": band, "position_pct": pos,
             "zone": zone, "zone_tone": tone,
             "note": ("금/은 비율 = 금 1온스 가격 ÷ 은 1온스 가격입니다. 높을수록 은값이 금 대비 싸다는 뜻이고, "
@@ -4991,6 +5068,7 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
     return {
         "available": bool(metals),
         "asof": now_iso,
+        "periods": list(PM_PERIODS),
         "unit": "USD/oz (1 트로이온스 = 31.1035g, 금 1돈 = 3.75g)",
         "usdkrw": rnd(usdkrw, 2),
         "gold": metals.get("gold"),
@@ -5002,12 +5080,14 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
         "warnings": warn_list,
         "note": (
             "선물 시세는 Yahoo Finance 의 COMEX 금(GC=F)·은(SI=F) 일봉 종가(지연)이고, 현물은 goldprice.dev "
-            "공개 JSON(XAU·XAG, 약 15분 지연)입니다. 원화 환산은 수집 시점의 달러/원 환율로 계산한 참고가이며, "
+            "공개 JSON(XAU·XAG, 약 15분 지연)입니다. 기간별 등락률은 10년 일봉에서 1·3·5·10년 전 같은 날 "
+            "이후 첫 봉 종가를 기준가로 계산했고, 고점·저점도 같은 구간의 종가 기준입니다(장중 고가·저가 아님). "
+            "원화 환산은 수집 시점의 달러/원 환율로 계산한 참고가이며, "
             "국내 금 거래소·은행 고시가와는 스프레드·부가세·수수료만큼 다릅니다. 투자의견은 추세(20·60일선), "
             "20일 모멘텀, 달러 인덱스, 미 10년물 금리, 금/은 비율을 가감한 자체 점수(0~100)로, 수익률 예측이 아닙니다."
         ),
         "sources": [
-            {"name": "Yahoo Finance chart API", "use": "금·은 COMEX 선물(GC=F·SI=F) 6개월 일봉 — 추세·모멘텀·차트"},
+            {"name": "Yahoo Finance chart API", "use": "금·은 COMEX 선물(GC=F·SI=F) 10년 일봉 — 추세·모멘텀·1·3·5·10년 차트"},
             {"name": "goldprice.dev 공개 API", "use": "금·은 현물(XAU·XAG-USD-SPOT) 현재가(약 15분 지연)"},
             {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 금·은 ETF 현재가·NAV·순자산·3개월 수익률"},
             {"name": "FRED·Yahoo(유동성 지표)", "use": "달러 인덱스(DXY)·미 10년물 금리 20일 변화 — 금·은 매크로 신호"},

@@ -79,8 +79,8 @@ function elFor(sel) {
   return __els[sel];
 }
 
-// 탭 버튼 14개(묶음 메뉴 8 + 묶인 화면)
-['indices','decision','supply','liquidity','bonds','screener','rising','vcp','chart','portfolio','company','paper','reversal','daytrading'].forEach(function(t){
+// 탭 버튼 17개(묶음 메뉴 8 + 묶인 화면) — 금·은 · 환율 · 채권 투자 포함
+['indices','decision','supply','liquidity','bonds','screener','rising','vcp','chart','portfolio','company','paper','reversal','daytrading','metals','fx','bondinvest'].forEach(function(t){
   var e = makeEl('.tab:'+t);
   e.setAttribute('data-tab', t);
   __tabEls.push(e);
@@ -174,6 +174,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-krr]') attr = 'data-krr';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-wmode]') attr = 'data-wmode';
+  else if (sel === '#fxBody [data-fx-mode]') attr = 'data-fx-mode';
+  else if (sel === '#bondinvestBody [data-bd-mode]') attr = 'data-bd-mode';
   else if (sel === '[data-paperrow]') attr = 'data-paperrow';
   else if (sel === '#paperBody tr[data-paperrow]') attr = 'data-paperrow';
   else if (sel === '#paperFindBody [data-phmarket]') attr = 'data-phmarket';
@@ -935,6 +937,60 @@ try {
     try { bondLinks[0]._h.click(); } catch(e) { out.errors.push('bond etf click: ' + e); }
     out.bonds.afterClick = (history.state ? history.state.tab : null);
   }
+  // 💱 환율 투자 · 🏦 채권 투자 (금·환율·채권 메뉴의 하위 탭)
+  function __probeAsset(view, bodySel, opts) {
+    var o = {};
+    var st = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === view; })[0];
+    if (st && st._h && st._h.click) st._h.click();
+    o.hash = (history.state ? history.state.tab : null);
+    var html = (__els[bodySel] || {})._html || '';
+    var o2 = opts || {};
+    o.bytes = html.length;
+    o.cards = (html.match(/class="card mt-op /g) || []).length;
+    o.sigs = (html.match(/class="mt-sig (buy|hold|watch)"/g) || []).length;
+    o.scores = (html.match(/class="mt-op-score"/g) || []).length;
+    o.reasons = (html.match(/class="mt-rv hl-(bull|bear|key)"/g) || []).length;
+    o.plans = (html.match(/class="mt-plan-row"/g) || []).length;
+    o.checks = (html.match(/class="note-fold mt-checks"/g) || []).length;
+    o.macro = (html.match(/class="mt-macro-item /g) || []).length;
+    o.kpis = (html.match(/class="mt-kpi /g) || []).length;
+    o.etfRows = (html.match(/class="mt-badge /g) || []).length;
+    o.etfTable = html.indexOf('mt-etf-table') >= 0;
+    o.taxTable = html.indexOf('mt-tax-table') >= 0;
+    o.taxRows = (html.match(/data-label="세금"|<th>세금<\/th>/g) || []).length;
+    var hostSel = o2.host || '';
+    function chartHtml() { return (__els[hostSel] || {})._html || ''; }
+    o.chart = chartHtml().indexOf('class="tw-chart"') >= 0;
+    o.chartLines = (chartHtml().match(/class="tw-line tw-/g) || []).length;
+    o.chartAxes = (chartHtml().match(/class="tw-axis/g) || []).length;
+    o.chartTip = chartHtml().indexOf('class="tw-hit"') >= 0 && chartHtml().indexOf('tw-cross') >= 0;
+    o.chartBad = /\bundefined\b|\bNaN\b/.test(chartHtml());
+    o.modes = (html.match(/data-([a-z]+)-mode="/g) || []).length;
+    o.bad = /\bundefined\b/.test(html) || /\bNaN\b/.test(html);
+    o.err = __errors.length;
+    // 모드 전환 → 차트 다시 그리기
+    var chips = fresh(bodySel + ' [data-' + o2.mode + '-mode]', bodySel);
+    o.modeCount = chips.length;
+    if (chips.length > 1) {
+      var last = chips[chips.length - 1];
+      try { last._h.click(); } catch (e) { __errors.push(view + ' mode: ' + e); }
+      var html2 = (__els[bodySel] || {})._html || '';
+      o.afterMode = chartHtml().indexOf('tw-line tw-c2') >= 0 || chartHtml().indexOf('tw-line tw-c3') >= 0;
+      o.afterModeLines = (chartHtml().match(/class="tw-line tw-/g) || []).length;
+      o.modeOn = (html2.match(/class="chip on"/g) || []).length;
+      var back = chips[0];
+      try { back._h.click(); } catch (e) { __errors.push(view + ' mode back: ' + e); }
+    }
+    o.bad2 = /\bundefined\b/.test((__els[bodySel] || {})._html || '');
+    return o;
+  }
+  out.fx = {};
+  try { out.fx = __probeAsset('fx', '#fxBody', { mode: 'fx', host: '#fxChartHost' }); }
+  catch (e) { out.errors.push('fx: ' + (e && e.stack ? e.stack : e)); }
+  out.bondinvest = {};
+  try { out.bondinvest = __probeAsset('bondinvest', '#bondinvestBody', { mode: 'bd', host: '#bdChartHost' }); }
+  catch (e) { out.errors.push('bondinvest: ' + (e && e.stack ? e.stack : e)); }
+
   // 국고채금리·물가·유가·시총 장기 시계열(채권 탭) — mxHost 카드 구조
   out.macro = {};
   var mx = (__els['#mxHost'] || {})._html || '';
@@ -2902,8 +2958,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         "decision": ("decision", None),
         "reversal": ("trend", None),
         "supply": ("trend", "supply"),
-        "liquidity": ("macro", None),
-        "bonds": ("macro", "bonds"),
+        "liquidity": ("trend", "liquidity"),
+        "bonds": ("trend", "bonds"),
         "screener": ("discovery", None),
         "daytrading": ("discovery", "daytrading"),
         "rising": ("discovery", "rising"),
@@ -2914,15 +2970,22 @@ def browser_checks(expect_top: str, expect_top_weight: float):
         "report": ("analysis", "report"),
         "portfolio": ("portfolio", None),
         "paper": ("paper", None),
+        # 🪙 금·환율·채권은 버튼 id 가 tab-metals, 묶음 키는 assets 다 — 하위 탭 그룹은 버튼의 data-group 에서 읽는다.
+        "metals": ("metals", "metals"),
+        "fx": ("metals", "fx"),
+        "bondinvest": ("metals", "bondinvest"),
     }
 
     def goto_view(pg, view: str, timeout: int = 8000):
         """탭(화면) 하나를 연다 — 묶음 메뉴 → 하위 탭 순서. 실패하면 False."""
         group, sub = VIEW_GROUPS.get(view, (view, None))
         try:
-            pg.locator("#tab-" + group).first.click(timeout=timeout)
+            btn = pg.locator("#tab-" + group).first
+            btn.click(timeout=timeout)
             if sub:
-                pg.locator('.subnav[data-group="%s"] .subtab[data-tab="%s"]' % (group, sub)).first.click(timeout=timeout)
+                # 하위 탭 묶음 이름은 대메뉴 버튼의 data-group 을 따른다(예: tab-metals → assets).
+                gkey = btn.get_attribute("data-group") or group
+                pg.locator('.subnav[data-group="%s"] .subtab[data-tab="%s"]' % (gkey, sub)).first.click(timeout=timeout)
             pg.wait_for_timeout(150)
             return True
         except Exception:
@@ -4066,13 +4129,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 pgm2.goto(base + "/index.html", wait_until="networkidle", timeout=90000)
                 _bad_view = []
                 for _view, _grp, _sub in (("indices", "indices", None), ("reversal", "trend", None),
-                                          ("supply", "trend", "supply"), ("liquidity", "macro", None),
-                                          ("bonds", "macro", "bonds"), ("screener", "discovery", None),
+                                          ("supply", "trend", "supply"), ("liquidity", "trend", "liquidity"),
+                                          ("bonds", "trend", "bonds"), ("screener", "discovery", None),
                                           ("daytrading", "discovery", "daytrading"), ("rising", "discovery", "rising"),
                                           ("vcp", "discovery", "vcp"),
                                           ("chart", "analysis", None), ("company", "analysis", "company"),
                                           ("report", "analysis", "report"),
-                                          ("portfolio", "portfolio", None), ("paper", "paper", None)):
+                                          ("portfolio", "portfolio", None), ("paper", "paper", None),
+                                          ("metals", "metals", "metals"), ("fx", "metals", "fx"),
+                                          ("bondinvest", "metals", "bondinvest")):
                     if not goto_view(pgm2, _view):
                         _bad_view.append(_view + ":open")
                         continue
@@ -4082,7 +4147,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                         _bad_view.append(f"{_view}:줌{_ov.get('vw')}")
                     elif _ov.get("wide") or _ov.get("tables"):
                         _bad_view.append(f"{_view}:넘침{( _ov.get('wide') or [])}{_ov.get('tables')}")
-                out.append((f"{_w}px 15개 화면 가로 넘침·레이아웃 확장 0건"
+                out.append((f"{_w}px 17개 화면(금·환율·채권 포함) 가로 넘침·레이아웃 확장 0건"
                             + (f" (문제 {_bad_view})" if _bad_view else ""), not _bad_view))
                 ctm.close()
 
@@ -6236,6 +6301,46 @@ fetch = function(){ return {
         ("채권 ETF 클릭 연결(차트/보유)", (bd.get("linkCount") or 0) >= 5
             and bd.get("afterClick") in ("chart", "portfolio")),
         ("채권 탭 undefined/NaN 없음", not bd.get("bad")),
+    ]
+
+    # ---- 💱 환율 투자 · 🏦 채권 투자 (금·환율·채권 메뉴의 하위 탭 2개) ----
+    _fxi = res.get("fx") or {}
+    _bdi = res.get("bondinvest") or {}
+    checks += [
+        ("💱 환율 투자 탭 버튼·패널", 'data-tab="fx"' in INDEX_HTML and 'id="panel-fx"' in INDEX_HTML
+            and 'id="fxBody"' in INDEX_HTML),
+        ("환율 투자 탭 전환·렌더", _fxi.get("hash") == "fx" and (_fxi.get("bytes") or 0) > 3000),
+        ("환율 투자의견 카드 2장(달러·엔)", (_fxi.get("cards") or 0) == 2 and (_fxi.get("sigs") or 0) >= 2
+            and (_fxi.get("scores") or 0) == 2),
+        ("환율 카드 근거 3줄·전략 3줄·채점 근거 접기", (_fxi.get("reasons") or 0) >= 6
+            and (_fxi.get("plans") or 0) >= 6 and (_fxi.get("checks") or 0) == 2),
+        ("환율 매크로 신호 3칸(DXY·한미 금리차·60일 레인지)", (_fxi.get("macro") or 0) == 3),
+        ("환율 시세 KPI 5칸", (_fxi.get("kpis") or 0) >= 5),
+        ("환율 3개월 추이 SVG·통화 전환 버튼 6개", bool(_fxi.get("chart")) and (_fxi.get("modeCount") or 0) == 6
+            and bool(_fxi.get("afterMode")) and (_fxi.get("modeOn") or 0) == 1 and not _fxi.get("bad2")),
+        ("환율 ETF 표 12종", bool(_fxi.get("etfTable")) and (_fxi.get("etfRows") or 0) >= 12),
+        ("환테크 세금·비용 비교표", bool(_fxi.get("taxTable"))),
+        ("환율 투자 undefined/NaN 없음", not _fxi.get("bad")),
+        ("🏦 채권 투자 탭 버튼·패널", 'data-tab="bondinvest"' in INDEX_HTML and 'id="panel-bondinvest"' in INDEX_HTML
+            and 'id="bondinvestBody"' in INDEX_HTML),
+        ("채권 투자 탭 전환·렌더", _bdi.get("hash") == "bondinvest" and (_bdi.get("bytes") or 0) > 3000),
+        ("채권 투자의견 카드 3장(미 장기·국고채·파킹)", (_bdi.get("cards") or 0) == 3
+            and (_bdi.get("sigs") or 0) >= 3 and (_bdi.get("scores") or 0) == 3),
+        ("채권 카드 근거 3줄·전략 5줄(헤지·듀레이션 포함)·채점 접기", (_bdi.get("reasons") or 0) >= 9
+            and (_bdi.get("plans") or 0) >= 15 and (_bdi.get("checks") or 0) == 3),
+        ("금리·스프레드 신호 3칸", (_bdi.get("macro") or 0) == 3),
+        ("금리·채권 KPI 7칸", (_bdi.get("kpis") or 0) >= 7),
+        ("채권 3개월 추이 SVG·보기 전환 버튼 3개", bool(_bdi.get("chart")) and (_bdi.get("modeCount") or 0) == 3
+            and bool(_bdi.get("afterMode")) and (_bdi.get("modeOn") or 0) == 1 and not _bdi.get("bad2")),
+        ("채권 ETF 표 15종", bool(_bdi.get("etfTable")) and (_bdi.get("etfRows") or 0) >= 15),
+        ("채권 세금·비용 비교표", bool(_bdi.get("taxTable"))),
+        ("채권 투자 undefined/NaN 없음", not _bdi.get("bad")),
+        ("8개 대메뉴 · 추세·유동성 4탭 · 금·환율·채권 3탭",
+         len(re.findall(r'<button class="tab[ "][^>]*data-group=', INDEX_HTML)) == 8
+            and len(re.findall(r'<div class="subnav" data-group="trend"', INDEX_HTML)) == 1
+            and len(re.findall(r'<div class="subnav" data-group="assets"', INDEX_HTML)) == 1
+            and len(re.findall(r'data-group="trend"[^>]*role="tablist"|role="tablist"[^>]*data-group="trend"', INDEX_HTML)) >= 1
+            and 'id="tab-macro"' not in INDEX_HTML and 'data-group="macro"' not in INDEX_HTML),
     ]
 
     # ---- 📊 국고채금리·물가·유가·시총 장기 시계열(채권 탭 카드) ----

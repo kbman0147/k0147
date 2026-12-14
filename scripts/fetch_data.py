@@ -5015,6 +5015,798 @@ def collect_precious_metals(liquidity: Dict[str, Any], fx: Dict[str, Any],
     }
 
 
+# --------------------------------------------------------------------------------------
+# 💱 환율 투자 · 🏦 채권 투자 — 통화별 시세·65일 일봉, 국내 상장 ETF, 수단별 세금 비교,
+#   수집값만으로 계산하는 자동 투자의견(0~100점). 기존 fx·bonds·liquidity·precious_metals 는
+#   하위 호환을 위해 그대로 두고, 이 두 블록(fx_invest·bond_invest)을 따로 더한다.
+#   도우미 함수는 기존 이름(_sgn·_metal_* 등)과 겹치지 않게 _fx_* · _bond_* 접두사를 쓴다.
+# --------------------------------------------------------------------------------------
+
+FX_INVEST_SPECS: Sequence[Dict[str, Any]] = (
+    {"key": "USDKRW", "name": "원/달러", "pair": "USD/KRW", "symbol": "KRW=X",
+     "unit": "원", "digits": 2, "mult": 1.0, "cur": "달러"},
+    {"key": "JPYKRW100", "name": "100엔/원", "pair": "JPY/KRW ×100", "symbol": "JPYKRW=X",
+     "unit": "원", "digits": 2, "mult": 100.0, "cur": "엔",
+     "fallback": {"num": "KRW=X", "den": "JPY=X", "mult": 100.0}},
+    {"key": "EURKRW", "name": "원/유로", "pair": "EUR/KRW", "symbol": "EURKRW=X",
+     "unit": "원", "digits": 2, "mult": 1.0, "cur": "유로",
+     "fallback": {"num": "KRW=X", "den": "EURUSD=X", "mult": 1.0}},
+    {"key": "CNYKRW", "name": "원/위안", "pair": "CNY/KRW", "symbol": "CNYKRW=X",
+     "unit": "원", "digits": 2, "mult": 1.0, "cur": "위안",
+     "fallback": {"num": "KRW=X", "den": "CNY=X", "mult": 1.0}},
+    {"key": "DXY", "name": "달러 인덱스", "pair": "DXY", "symbol": "DX-Y.NYB",
+     "unit": "pt", "digits": 3, "mult": 1.0, "cur": "달러"},
+)
+
+# 국내 상장 환율 ETF — 유형은 상품명·기초자산으로 나눈 표기다(매매 판단용 분류일 뿐 추천이 아니다).
+#   ※ 국내에는 유로 환율 자체를 추종하는 ETF 가 없어, 유로 노출 상품은 '유로자산'으로 구분해 싣는다.
+FX_INVEST_ETF_SPECS: Sequence[Dict[str, str]] = (
+    {"code": "261240", "type": "달러선물", "asset": "달러"},
+    {"code": "138230", "type": "달러선물", "asset": "달러"},
+    {"code": "261250", "type": "달러레버리지", "asset": "달러"},
+    {"code": "261270", "type": "달러인버스", "asset": "달러"},
+    {"code": "261260", "type": "달러인버스", "asset": "달러"},
+    {"code": "329750", "type": "달러단기채", "asset": "달러"},
+    {"code": "456610", "type": "달러단기채", "asset": "달러"},
+    {"code": "455030", "type": "달러단기채", "asset": "달러"},
+    {"code": "292560", "type": "엔선물", "asset": "엔"},
+    {"code": "489000", "type": "엔단기채", "asset": "엔"},
+    {"code": "195930", "type": "유로자산", "asset": "유로"},
+    {"code": "379790", "type": "유로자산", "asset": "유로"},
+)
+
+# 채권 벤치마크 — 미국 금리 3종(야후 선물환율 지수)과 미국 채권 ETF 3종은 65일 일봉을 함께 받는다.
+BOND_INVEST_SPECS: Sequence[Dict[str, Any]] = (
+    {"key": "US10Y", "name": "미 국채 10년", "short": "미 10Y", "symbol": "^TNX",
+     "kind": "yield", "unit": "%", "digits": 3},
+    {"key": "US30Y", "name": "미 국채 30년", "short": "미 30Y", "symbol": "^TYX",
+     "kind": "yield", "unit": "%", "digits": 3},
+    {"key": "US5Y", "name": "미 국채 5년", "short": "미 5Y", "symbol": "^FVX",
+     "kind": "yield", "unit": "%", "digits": 3},
+    {"key": "TLT", "name": "미 20년+ 장기채 ETF", "short": "TLT", "symbol": "TLT",
+     "kind": "price", "unit": "USD", "digits": 2},
+    {"key": "IEF", "name": "미 7-10년 중기채 ETF", "short": "IEF", "symbol": "IEF",
+     "kind": "price", "unit": "USD", "digits": 2},
+    {"key": "SHY", "name": "미 1-3년 단기채 ETF", "short": "SHY", "symbol": "SHY",
+     "kind": "price", "unit": "USD", "digits": 2},
+)
+
+# 한국·미국 주요 만기 금리(시장 호가) — 일봉 시계열은 공개 소스에 없어 현재값·전일 변동(bp)만 쓴다.
+BOND_INVEST_QUOTES: Sequence[Dict[str, str]] = (
+    {"key": "KR3Y", "name": "한국 국고채 3년", "short": "한 3Y", "symbol": "KR3YT=RR", "market": "KR"},
+    {"key": "KR5Y", "name": "한국 국고채 5년", "short": "한 5Y", "symbol": "KR5Y", "market": "KR"},
+    {"key": "KR10Y", "name": "한국 국고채 10년", "short": "한 10Y", "symbol": "KR10Y", "market": "KR"},
+    {"key": "US2Y", "name": "미 국채 2년", "short": "미 2Y", "symbol": "US2Y", "market": "US"},
+    {"key": "US10Y", "name": "미 국채 10년", "short": "미 10Y", "symbol": "US10Y", "market": "US"},
+    {"key": "US30Y", "name": "미 국채 30년", "short": "미 30Y", "symbol": "US30Y", "market": "US"},
+)
+
+# 국내 상장 채권 ETF — 미국 장기(H/UH)·한국 국고채(3·10·30년)·단기·파킹형.
+BOND_INVEST_ETF_SPECS: Sequence[Dict[str, str]] = (
+    {"code": "453850", "type": "미국장기(H)"},
+    {"code": "484790", "type": "미국장기(H)"},
+    {"code": "304660", "type": "미국장기(H)"},
+    {"code": "476760", "type": "미국장기(UH)"},
+    {"code": "305080", "type": "미국중기"},
+    {"code": "0091C0", "type": "미국중기(H)"},
+    {"code": "0085P0", "type": "미국중기(UH)"},
+    {"code": "385560", "type": "국고채30년"},
+    {"code": "439870", "type": "국고채30년"},
+    {"code": "365780", "type": "국고채10년"},
+    {"code": "471230", "type": "국고채10년"},
+    {"code": "114260", "type": "국고채3년"},
+    {"code": "488770", "type": "파킹(MMF)"},
+    {"code": "459580", "type": "파킹(CD)"},
+    {"code": "423160", "type": "파킹(KOFR)"},
+)
+
+
+def _fx_num(v: Optional[float], digits: int = 2) -> str:
+    """환율·금리 표시용 숫자(천 단위 쉼표)."""
+    return "—" if v is None else f"{v:,.{digits}f}"
+
+
+def _fx_sign(v: Optional[float], digits: int = 2, unit: str = "") -> str:
+    """부호를 붙인 표시(+는 상승, −는 하락)."""
+    return "—" if v is None else f"{v:+.{digits}f}{unit}"
+
+
+def _fx_rows(symbol: str) -> List[Dict[str, Any]]:
+    ch = yahoo_chart(symbol, "6mo")
+    return list((ch or {}).get("rows") or [])
+
+
+def _fx_pair_series(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """통화쌍 일봉 — 직수집이 얇으면(예: 원/위안 1행) 기준 통화 두 개로 환산해 만든다."""
+    rows = _fx_rows(spec["symbol"])
+    if len(rows) >= 20:
+        return rows
+    fb = spec.get("fallback")
+    if not fb:
+        return rows
+    num, den = _fx_rows(fb["num"]), _fx_rows(fb["den"])
+    if len(num) < 20 or len(den) < 20:
+        return rows
+    dmap: Dict[str, float] = {}
+    for r in den:
+        dmap[_fx_day(r)] = r["c"]
+    out: List[Dict[str, Any]] = []
+    for r in num:
+        d = _fx_day(r)
+        d2 = dmap.get(d)
+        if not d2:
+            continue
+        out.append({"t": r["t"], "c": r["c"] / d2 * float(fb.get("mult") or 1.0)})
+    return out if len(out) >= 20 else rows
+
+
+def _fx_day(row: Dict[str, Any]) -> str:
+    return dt.datetime.fromtimestamp(row["t"], dt.timezone.utc).strftime("%Y-%m-%d")
+
+
+def _fx_pair_block(spec: Dict[str, Any], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """통화 하나의 시세 요약 — 현재가·전일 대비·20/60일 등락·이동평균·60일 레인지·65일 일봉."""
+    if not rows:
+        return None
+    mult = float(spec.get("mult") or 1.0)
+    digits = int(spec.get("digits") or 2)
+    closes = [r["c"] * mult for r in rows]
+    n = len(closes)
+    cur = closes[-1]
+    prev = closes[-2] if n > 1 else None
+    ma20 = sum(closes[-20:]) / 20 if n >= 20 else None
+    ma60 = sum(closes[-60:]) / 60 if n >= 60 else None
+    win = closes[-60:] if n >= 20 else closes
+    hi, lo = max(win), min(win)
+    return {
+        "key": spec["key"], "name": spec["name"], "pair": spec["pair"],
+        "symbol": spec["symbol"], "unit": spec["unit"], "digits": digits,
+        "currency": spec.get("cur"),
+        "value": rnd(cur, digits),
+        "prev_close": rnd(prev, digits) if prev is not None else None,
+        "change": rnd(cur - prev, digits) if prev is not None else None,
+        "change_pct": pct(cur, prev),
+        "change_20d": pct(cur, closes[-21]) if n > 21 else None,
+        "change_60d": pct(cur, closes[-61]) if n > 61 else None,
+        "ma20": rnd(ma20, digits),
+        "ma60": rnd(ma60, digits),
+        "vs_ma20_pct": pct(cur, ma20),
+        "vs_ma60_pct": pct(cur, ma60),
+        "high_60d": rnd(hi, digits),
+        "low_60d": rnd(lo, digits),
+        "range_pos_pct": round((cur - lo) / (hi - lo) * 100, 1) if hi > lo else None,
+        "dates": [_fx_day(r) for r in rows[-65:]],
+        "closes": [rnd(r["c"] * mult, digits) for r in rows[-65:]],
+        "asof": dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).astimezone()
+                .isoformat(timespec="seconds"),
+        "source": "Yahoo Finance 일봉(지연)",
+    }
+
+
+def _fx_etf_rows(etf_block: Dict[str, Any], specs: Sequence[Dict[str, str]]) -> List[Dict[str, Any]]:
+    """국내 상장 ETF 목록에서 지정 종목만 추려 설정액 순으로 돌려준다(없는 종목은 건너뛴다)."""
+    by = {i.get("code"): i for i in (etf_block or {}).get("items") or []}
+    out: List[Dict[str, Any]] = []
+    for spec in specs:
+        it = by.get(spec["code"])
+        if not it:
+            warn(f"ETF {spec['code']} 를 ETF 목록에서 찾지 못했습니다")
+            continue
+        row = {
+            "code": it.get("code"), "name": it.get("name"),
+            "type": spec.get("type"), "asset": spec.get("asset"),
+            "category": it.get("category"),
+            "price": it.get("price"), "change": it.get("change"),
+            "change_pct": it.get("change_pct"), "nav": it.get("nav"),
+            "deviation_pct": it.get("deviation_pct"),
+            "aum_krw": it.get("aum_krw"), "value_krw": it.get("value_krw"),
+            "volume": it.get("volume"), "return_3m": it.get("return_3m"),
+        }
+        out.append(row)
+    out.sort(key=lambda x: (-(x.get("aum_krw") or 0), x["code"]))
+    return out
+
+
+def _fx_signal(score: float) -> Tuple[str, str]:
+    """점수 → 신호·색조. 금·은 블록과 같은 기준(65/45)을 쓴다."""
+    if score >= 65:
+        return "비중확대", "buy"
+    if score >= 45:
+        return "중립(분할매수)", "hold"
+    return "관망", "watch"
+
+
+def _fx_outlook(key: str, pair: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """환율 투자의견 — 20·60일선 추세, 20일 모멘텀, 금리차, 달러지수, 60일 레인지 위치를 가감한 참고 점수.
+
+    점수는 50에서 시작해 항목별 가감(5~95로 자름)하며, 65점 이상 비중확대 /
+    45~64점 중립(분할매수) / 45점 미만 관망이다. 값을 못 받은 항목은 빼고 계산한다.
+    """
+    digits = int(pair.get("digits") or 2)
+    px, ma20, ma60 = pair.get("value"), pair.get("ma20"), pair.get("ma60")
+    lo60, hi60 = pair.get("low_60d"), pair.get("high_60d")
+    us_kr = (ctx.get("spreads") or {}).get("US_KR_10Y")
+    us_jp = (ctx.get("spreads") or {}).get("US_JP_10Y")
+    dxy = ctx.get("dxy") or {}
+    checks: List[Dict[str, Any]] = []
+    score = 50.0
+
+    def add(name: str, value: str, verdict: str, delta: float, reason: str) -> None:
+        nonlocal score
+        score += delta
+        checks.append({"name": name, "value": value, "verdict": verdict,
+                       "delta": round(delta, 1), "reason": reason})
+
+    if px and ma20:
+        above = px >= ma20
+        vs = pct(px, ma20)
+        add("추세 · 20일선",
+            f"{_fx_num(px, digits)}{pair.get('unit') or ''} · 20일선 {_fx_num(ma20, digits)} ({_fx_sign(vs, 2, '%')})",
+            "긍정" if above else "부정", 12 if above else -12,
+            f"20일선({_fx_num(ma20, digits)}{pair.get('unit') or ''})보다 {abs(vs or 0):.2f}% " +
+            ("위 — 단기 흐름은 이 통화의 강세" if above else "아래 — 단기 흐름은 이 통화의 약세"))
+    if px and ma60:
+        above = px >= ma60
+        vs = pct(px, ma60)
+        add("중기 추세 · 60일선",
+            f"{_fx_num(px, digits)} · 60일선 {_fx_num(ma60, digits)} ({_fx_sign(vs, 2, '%')})",
+            "긍정" if above else "부정", 10 if above else -10,
+            f"60일선({_fx_num(ma60, digits)})보다 {abs(vs or 0):.2f}% " +
+            ("위 — 3개월 흐름도 같은 방향" if above else "아래 — 3개월 흐름은 반대 방향"))
+    c20 = pair.get("change_20d")
+    if c20 is not None:
+        v = "긍정" if c20 > 2 else ("부정" if c20 < -2 else "중립")
+        add("20일 모멘텀", _fx_sign(c20, 2, "%"), v,
+            10 if c20 > 2 else (-10 if c20 < -2 else 0),
+            f"최근 20거래일 {_fx_sign(c20, 2, '%')} — " +
+            ("상승 탄력이 붙은 구간" if c20 > 2 else ("하락 압력이 이어지는 구간" if c20 < -2 else "방향성이 약한 구간")))
+
+    if key == "USDKRW" and us_kr is not None:
+        v10 = us_kr.get("value")
+        v = "긍정" if v10 >= 1.0 else ("부정" if v10 <= -0.5 else "중립")
+        add("한미 10년물 금리차", _fx_sign(v10, 2, "%p") + " (미 − 한)", v,
+            10 if v10 >= 1.0 else (-10 if v10 <= -0.5 else 4 if v10 > 0 else 0),
+            f"미국 10년물 − 한국 10년물 = {_fx_sign(v10, 2, '%p')} — " +
+            ("달러 예금·채권 금리 우위가 커 원화 자금의 달러 이동 압력(원화 약세 요인)" if v10 >= 1.0 else
+             ("한국 금리가 더 높아 원화 매력이 살아 있는 구간" if v10 <= -0.5 else "금리차가 크지 않아 방향성 중립")))
+    if key == "JPYKRW100" and us_jp is not None:
+        v10 = us_jp.get("value")
+        v = "긍정" if v10 <= 1.0 else "부정"
+        add("미일 10년물 금리차", _fx_sign(v10, 2, "%p") + " (미 − 일)", v,
+            8 if v10 <= 1.0 else (-10 if v10 >= 2.5 else -5),
+            f"미국 10년물 − 일본 10년물 = {_fx_sign(v10, 2, '%p')} — " +
+            ("금리차가 좁혀지면 엔 강세(100엔/원 상승) 압력" if v10 <= 1.0 else
+             ("금리차가 크게 벌어진 상태라 엔 약세 압력이 이어짐" if v10 >= 2.5 else "금리차가 넓은 편이라 엔에는 부담")))
+    if dxy.get("change_20d") is not None:
+        d20 = dxy["change_20d"]
+        if key == "USDKRW":
+            v = "긍정" if d20 >= 0.5 else ("부정" if d20 <= -0.5 else "중립")
+            add("달러 인덱스(DXY)", f"{_fx_num(dxy.get('value'), 3)} · 20일 {_fx_sign(d20, 2, '%')}", v,
+                10 if d20 >= 0.5 else (-10 if d20 <= -0.5 else 0),
+                f"달러 인덱스 20일 {_fx_sign(d20, 2, '%')} — " +
+                ("달러가 주요 통화 대비 강해 원/달러에도 상방 압력" if d20 >= 0.5 else
+                 ("달러 약세 구간이라 원/달러 상단은 눌리는 모습" if d20 <= -0.5 else "달러는 방향성 중립")))
+        else:
+            v = "긍정" if d20 <= -0.5 else ("부정" if d20 >= 0.5 else "중립")
+            add("달러 인덱스(DXY)", f"{_fx_num(dxy.get('value'), 3)} · 20일 {_fx_sign(d20, 2, '%')}", v,
+                6 if d20 <= -0.5 else (-6 if d20 >= 0.5 else 0),
+                f"달러 인덱스 20일 {_fx_sign(d20, 2, '%')} — " +
+                ("달러 약세는 엔에 우호적" if d20 <= -0.5 else ("달러 강세는 엔 약세로 이어지는 구간" if d20 >= 0.5 else "달러는 방향성 중립")))
+    pos = pair.get("range_pos_pct")
+    if pos is not None:
+        if pos >= 85:
+            add("60일 레인지 위치", f"{pos:.0f}% (고점 부근)", "부정", -6,
+                f"최근 3개월 범위 {_fx_num(lo60, digits)}~{_fx_num(hi60, digits)}의 {pos:.0f}% 지점 — 고점 추격보다 눌림 대기")
+        elif pos <= 15:
+            add("60일 레인지 위치", f"{pos:.0f}% (저점 부근)", "긍정", 6,
+                f"최근 3개월 범위의 {pos:.0f}% 지점 — 저점 부근이라 분할 진입 부담이 작음")
+        else:
+            add("60일 레인지 위치", f"{pos:.0f}%", "중립", 0,
+                f"최근 3개월 범위의 {pos:.0f}% 지점 — 위아래 여지가 남은 자리")
+
+    score = max(5.0, min(95.0, score))
+    signal_, tone = _fx_signal(score)
+    checks.sort(key=lambda c: -abs(c.get("delta") or 0))
+    reasons = [c["reason"] for c in checks if (c.get("delta") or 0) != 0][:3]
+    if len(reasons) < 3:
+        reasons += [c["reason"] for c in checks if c["reason"] not in reasons][:3 - len(reasons)]
+
+    if key == "USDKRW":
+        base_w, name_kr = "총자산의 10~20%", "달러"
+        risk = ("달러/원은 하루 1% 안팎으로도 움직입니다. 한 번에 담지 말고 3~4회로 나눠 평균 단가를 만드세요.")
+    else:
+        base_w, name_kr = "총자산의 3~5%", "엔"
+        risk = ("엔화는 금리차·정책 변화에 크게 흔들리고 원/엔 시세는 변동성이 큽니다. "
+                "여행·결제 목적 자금과 투자 목적 자금을 나눠 두세요.")
+    if tone == "buy":
+        weight = base_w + " 범위의 상단까지 (분할로 늘리기)"
+    elif tone == "hold":
+        weight = base_w + " 범위의 중간, 3~4회 분할 진입"
+    else:
+        weight = base_w + " 범위의 하단 유지, 신규 매수는 보류"
+
+    if ma20:
+        short_txt = (f"20일선({_fx_num(ma20, digits)}{pair.get('unit') or ''}) 부근 조정에서 분할, " +
+                     (f"60일 저점({_fx_num(lo60, digits)}) 이탈 시 손절·비중 축소" if lo60 else "20일선 이탈 시 관망"))
+    else:
+        short_txt = "이동평균을 계산할 만큼 시세가 모이지 않아 단기 자리는 관망"
+    if key == "USDKRW":
+        mid_txt = ("한미 금리차 " + (_fx_sign((us_kr or {}).get("value"), 2, "%p")) +
+                   "와 달러지수 흐름이 같은 방향이면 비중 유지, 둘 중 하나가 뒤집히면 축소")
+    else:
+        mid_txt = ("미일 금리차 " + (_fx_sign((us_jp or {}).get("value"), 2, "%p")) +
+                   "가 좁혀지는지와 달러지수가 꺾이는지를 함께 봅니다. 둘 다 확인되면 비중 확대")
+    if hi60 and px and hi60 > 0 and px >= hi60 * 0.98:
+        mid_txt += f". 60일 고점({_fx_num(hi60, digits)}) 부근이라 추격보다 눌림 대기"
+
+    return {"signal": signal_, "tone": tone, "score": round(score, 1),
+            "reasons": reasons, "checks": checks,
+            "short": short_txt, "mid": mid_txt, "weight": weight, "risk": risk}
+
+
+def collect_fx_invest(fx: Dict[str, Any], bonds: Dict[str, Any],
+                      etf_block: Dict[str, Any]) -> Dict[str, Any]:
+    """💱 환율 투자 블록 — 주요 통화 시세·65일 일봉, 한미/미일 금리차 연계 투자의견, 국내 환율 ETF."""
+    now_iso = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    warn_list: List[str] = []
+    pairs: List[Dict[str, Any]] = []
+    for spec in FX_INVEST_SPECS:
+        rows = _fx_pair_series(spec)
+        blk = _fx_pair_block(spec, rows)
+        if not blk:
+            warn(f"환율 투자 {spec['name']}({spec['symbol']}) 수집 실패")
+            warn_list.append(f"{spec['name']} 시세를 받지 못했습니다(화면에서 제외).")
+            continue
+        pairs.append(blk)
+        log(f"환율 투자 {spec['name']} {blk['value']}")
+    by_pair = {p["key"]: p for p in pairs}
+
+    bmap = {i.get("key"): i for i in (bonds or {}).get("items") or []}
+    us10 = bmap.get("US10Y") or {}
+    kr10 = bmap.get("KR10Y") or {}
+    jp10 = bmap.get("JP10Y") or {}
+
+    def spread(key: str, a: Dict[str, Any], b: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+        if a.get("value") is None or b.get("value") is None:
+            return None
+        v = round(float(a["value"]) - float(b["value"]), 3)
+        return {"key": key, "name": name, "value": v, "unit": "%p", "bp": round(v * 100, 1),
+                "parts": [a.get("name"), b.get("name")]}
+
+    spreads = {s["key"]: s for s in (
+        spread("US_KR_10Y", us10, kr10, "한미 10년물 금리차(미 − 한)"),
+        spread("US_JP_10Y", us10, jp10, "미일 10년물 금리차(미 − 일)"),
+    ) if s}
+
+    dxy = by_pair.get("DXY") or {}
+    ctx = {"spreads": spreads, "dxy": dxy}
+
+    outlook = {"disclaimer": ("수집한 시세·금리차로만 계산한 참고용 신호입니다. 투자 자문·권유가 아니며, "
+                              "환율의 방향을 예측하거나 수익률을 보장하지 않습니다.")}
+    if by_pair.get("USDKRW"):
+        outlook["usd"] = _fx_outlook("USDKRW", by_pair["USDKRW"], ctx)
+    if by_pair.get("JPYKRW100"):
+        outlook["jpy"] = _fx_outlook("JPYKRW100", by_pair["JPYKRW100"], ctx)
+
+    # ---- 매크로 신호 3칸 (달러지수 · 한미 금리차 · 원/달러 60일 레인지) ----
+    macro: List[Dict[str, Any]] = []
+    if dxy.get("value") is not None:
+        d20 = dxy.get("change_20d")
+        macro.append({
+            "name": "달러 인덱스(DXY)", "value": _fx_num(dxy.get("value"), 3),
+            "sub": "20일 " + _fx_sign(d20, 2, "%"),
+            "tone": "good" if (d20 is not None and d20 <= -0.5) else ("bad" if (d20 is not None and d20 >= 0.5) else "flat"),
+            "note": "달러 강세는 원·엔 모두에 부담, 약세는 우호적(지수 상승 = 달러 강세)",
+        })
+    sk = spreads.get("US_KR_10Y")
+    if sk:
+        macro.append({
+            "name": "한미 10년물 금리차", "value": _fx_sign(sk["value"], 2, "%p"),
+            "sub": f"미 {_fx_num(us10.get('value'), 3)}% · 한 {_fx_num(kr10.get('value'), 3)}%",
+            "tone": "bad" if sk["value"] >= 1.0 else ("good" if sk["value"] <= -0.5 else "flat"),
+            "note": "미국 금리가 더 높을수록 원화 자금의 달러 이동 압력(원화 약세 요인)",
+        })
+    usd = by_pair.get("USDKRW") or {}
+    if usd.get("value") is not None:
+        pos = usd.get("range_pos_pct")
+        macro.append({
+            "name": "원/달러 60일 레인지", "value": f"{pos:.0f}%" if pos is not None else "—",
+            "sub": f"{_fx_num(usd.get('low_60d'), 2)} ~ {_fx_num(usd.get('high_60d'), 2)}원",
+            "tone": "bad" if (pos is not None and pos >= 85) else ("good" if (pos is not None and pos <= 15) else "flat"),
+            "note": "100%에 가까울수록 3개월 고점(원화 약세 극단), 0%에 가까울수록 저점",
+        })
+    outlook["macro"] = macro
+
+    etfs = _fx_etf_rows(etf_block, FX_INVEST_ETF_SPECS)
+    if not etfs:
+        warn_list.append("국내 상장 환율 ETF 목록을 받지 못했습니다.")
+
+    return {
+        "available": bool(pairs),
+        "asof": now_iso,
+        "usdkrw": (by_pair.get("USDKRW") or {}).get("value"),
+        "pairs": pairs,
+        "spreads": list(spreads.values()),
+        "outlook": outlook,
+        "etfs": etfs,
+        "warnings": warn_list,
+        "note": ("환율 시세는 Yahoo Finance 일봉 종가(지연)이고, 원/달러·100엔/원·원/유로·원/위안은 "
+                 "1단위당 원화로 표기했습니다(100엔/원은 100엔을 원으로 환산). 100엔·유로·위안이 "
+                 "직접 시세를 받지 못하면 달러 환율 두 개로 환산해 계산하며, 그 경우 값은 교차환율입니다. "
+                 "USD/KRW·EUR/KRW 계열은 표기 통화가 달라 서로 더하거나 비교하지 마세요."),
+        "sources": [
+            {"name": "Yahoo Finance chart API", "use": "원/달러(KRW=X)·100엔/원(JPYKRW=X)·원/유로(EURKRW=X)·"
+                                                    "원/위안(CNYKRW=X)·달러지수(DX-Y.NYB) 6개월 일봉 — 추세·모멘텀·차트"},
+            {"name": "CNBC quote API (Tradeweb 호가)", "use": "한미·미일 10년물 국채금리 — 금리차 연계 신호"},
+            {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 환율 ETF 현재가·NAV·순자산·3개월 수익률"},
+        ],
+    }
+
+
+def _bond_quote_block(spec: Dict[str, str], quotes: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """시장 호가 한 건 — 금리(%), 전일 대비, bp 변동."""
+    q = quotes.get(spec["symbol"]) or {}
+    val = _num_from(q.get("last"))
+    if val is None:
+        return None
+    chg = _num_from(q.get("change"))
+    prev = _num_from(q.get("previous_day_closing"))
+    if chg is None and prev is not None:
+        chg = round(val - prev, 4)
+    return {
+        "key": spec["key"], "name": spec["name"], "short": spec.get("short") or spec["name"],
+        "market": spec.get("market"), "symbol": spec["symbol"],
+        "kind": "yield", "unit": "%", "digits": 3,
+        "value": round(val, 3), "prev": rnd(prev, 3), "change": rnd(chg, 4),
+        "bp": rnd(chg * 100, 1) if chg is not None else None,
+        "asof": q.get("last_time"), "source": "CNBC(Tradeweb)",
+        "has_series": False,
+    }
+
+
+def _bond_series_block(spec: Dict[str, Any], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """금리·채권 ETF 하나의 65일 일봉 요약 — 금리는 bp, 가격은 %로 20·60일 변화를 낸다."""
+    if not rows:
+        return None
+    digits = int(spec["digits"])
+    closes = [r["c"] for r in rows]
+    n = len(closes)
+    cur, prev = closes[-1], (closes[-2] if n > 1 else None)
+    ma20 = sum(closes[-20:]) / 20 if n >= 20 else None
+    ma60 = sum(closes[-60:]) / 60 if n >= 60 else None
+    is_yield = spec["kind"] == "yield"
+    d20 = (cur - closes[-21]) if n > 21 else None
+    d60 = (cur - closes[-61]) if n > 61 else None
+    win = closes[-60:] if n >= 20 else closes
+    return {
+        "key": spec["key"], "name": spec["name"], "short": spec.get("short") or spec["name"],
+        "symbol": spec["symbol"], "kind": spec["kind"], "unit": spec["unit"],
+        "digits": digits, "has_series": True,
+        "value": rnd(cur, digits),
+        "prev": rnd(prev, digits) if prev is not None else None,
+        "change": rnd(cur - prev, digits) if prev is not None else None,
+        "change_pct": pct(cur, prev),
+        "bp": rnd((cur - prev) * 100, 1) if (is_yield and prev is not None) else None,
+        "change_20d_bp": rnd(d20 * 100, 1) if (is_yield and d20 is not None) else None,
+        "change_60d_bp": rnd(d60 * 100, 1) if (is_yield and d60 is not None) else None,
+        "change_20d": pct(cur, closes[-21]) if n > 21 else None,
+        "mas": {"ma20": rnd(ma20, digits), "ma60": rnd(ma60, digits)},
+        "high_60d": rnd(max(win), digits), "low_60d": rnd(min(win), digits),
+        "dates": [_fx_day(r) for r in rows[-65:]],
+        "closes": [rnd(r["c"], digits) for r in rows[-65:]],
+        "asof": dt.datetime.fromtimestamp(rows[-1]["t"], dt.timezone.utc).astimezone()
+                .isoformat(timespec="seconds"),
+        "source": "Yahoo Finance 일봉(지연)",
+    }
+
+
+def _bond_etf_return(etfs: List[Dict[str, Any]], code: str) -> Optional[float]:
+    for e in etfs:
+        if e.get("code") == code:
+            return e.get("return_3m")
+    return None
+
+
+def _bond_outlook(key: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """듀레이션별 채권 투자의견 — 금리 추세(20·60일 bp), 커브·한미 금리차, 금리 수준, ETF 모멘텀을 가감.
+
+    점수는 50에서 시작해 항목별 가감(5~95로 자름)한다. 금리는 '내려가면 채권 가격이 오른다'는
+    방향만 반영하며, 값을 못 받은 항목은 빼고 계산한다.
+    """
+    by = ctx.get("by") or {}
+    us10, us30, us5 = by.get("US10Y") or {}, by.get("US30Y") or {}, by.get("US5Y") or {}
+    tlt, ief, shy = by.get("TLT") or {}, by.get("IEF") or {}, by.get("SHY") or {}
+    kr3, kr10 = by.get("KR3Y") or {}, by.get("KR10Y") or {}
+    us2 = by.get("US2Y") or {}
+    checks: List[Dict[str, Any]] = []
+    score = 50.0
+
+    def add(name: str, value: str, verdict: str, delta: float, reason: str) -> None:
+        nonlocal score
+        score += delta
+        checks.append({"name": name, "value": value, "verdict": verdict,
+                       "delta": round(delta, 1), "reason": reason})
+
+    def bp_verdict(bp: Optional[float], good_down: bool = True) -> str:
+        if bp is None:
+            return "중립"
+        if good_down:
+            return "긍정" if bp <= -10 else ("부정" if bp >= 10 else "중립")
+        return "긍정" if bp >= 10 else ("부정" if bp <= -10 else "중립")
+
+    if key == "us_long":
+        d20, d60 = us30.get("change_20d_bp"), us30.get("change_60d_bp")
+        if d20 is not None:
+            add("30년물 금리 20일", _fx_sign(d20, 0, "bp"), bp_verdict(d20),
+                14 if d20 <= -15 else (-14 if d20 >= 15 else 0),
+                f"미 30년물 {_fx_num(us30.get('value'), 3)}% · 20거래일 {_fx_sign(d20, 0, 'bp')} — " +
+                ("금리가 내려 장기채 가격에는 순풍" if d20 <= -15 else
+                 ("금리가 올라 장기채 가격에는 역풍" if d20 >= 15 else "금리 방향이 뚜렷하지 않음")))
+        if d60 is not None:
+            add("30년물 금리 60일", _fx_sign(d60, 0, "bp"), bp_verdict(d60),
+                10 if d60 <= -25 else (-10 if d60 >= 25 else 0),
+                f"3개월 {_fx_sign(d60, 0, 'bp')} — " +
+                ("중기적으로도 금리 하락 흐름" if d60 <= -25 else
+                 ("중기 금리 상승 흐름이 이어짐" if d60 >= 25 else "3개월 금리는 횡보")))
+        c20 = tlt.get("change_20d")
+        if c20 is not None:
+            add("TLT 20일 모멘텀", _fx_sign(c20, 2, "%"), "긍정" if c20 >= 1 else ("부정" if c20 <= -1 else "중립"),
+                10 if c20 >= 1 else (-10 if c20 <= -1 else 0),
+                f"미 20년+ 장기채 ETF(TLT) 20일 {_fx_sign(c20, 2, '%')} — " +
+                ("가격 흐름이 살아 있음" if c20 >= 1 else ("가격 흐름이 꺾임" if c20 <= -1 else "가격은 횡보")))
+        sp = (ctx.get("spreads") or {}).get("US_30Y_10Y")
+        if sp:
+            v = sp["value"]
+            add("미 30−10년 커브", _fx_sign(v, 2, "%p"), "부정" if v >= 0.5 else ("긍정" if v < 0 else "중립"),
+                -8 if v >= 0.5 else (8 if v < 0 else 0),
+                f"30년물 − 10년물 = {_fx_sign(v, 2, '%p')} — " +
+                ("장기물에 기간 프리미엄이 붙어 있어(가팔라짐) 장기채 부담" if v >= 0.5 else
+                 ("장기물 금리가 더 낮은 역전 구간이라 장기채 매력" if v < 0 else "커브가 평평해 추가 신호 없음")))
+        if us30.get("value") is not None:
+            v30 = float(us30["value"])
+            add("30년물 금리 수준", f"{_fx_num(v30, 3)}%",
+                "긍정" if v30 >= 4.8 else ("부정" if v30 < 4.0 else "중립"),
+                8 if v30 >= 4.8 else (-6 if v30 < 4.0 else 0),
+                f"미 30년물 {_fx_num(v30, 3)}% — " +
+                ("4.8% 이상은 장기 보유 이자 매력 구간으로 보는 자체 기준" if v30 >= 4.8 else
+                 ("4.0% 미만은 이자 매력이 낮은 구간" if v30 < 4.0 else "이자 매력이 중간 구간")))
+        hedge = ("환헤지(H): 금리 하락 이익이 헤지 비용으로 일부 상쇄될 수 있음. "
+                 "한미 금리차가 벌어져 있으면 환노출(UH) 쪽이 유리한 경우가 많습니다.")
+        dur = ("듀레이션: 30년물·TLT(Long)는 금리 1%p 하락 시 가격이 15~20% 오르는 대신 반대로도 크게 움직입니다. "
+               "처음이면 TLT 40% + IEF 60%처럼 중기채를 섞어 변동을 낮추세요.")
+        base_w = "채권 자산의 20~40%"
+    elif key == "kr_bond":
+        c10 = _bond_etf_return(ctx.get("etfs") or [], "365780")
+        if c10 is not None:
+            add("국고채10년 ETF 3개월", _fx_sign(c10, 2, "%"),
+                "긍정" if c10 >= 5 else ("부정" if c10 <= -3 else "중립"),
+                10 if c10 >= 5 else (-8 if c10 <= -3 else 0),
+                f"ACE 국고채10년 3개월 {_fx_sign(c10, 2, '%')} — " +
+                ("금리 하락(가격 상승) 흐름이 진행된 구간, 추격은 나눠서" if c10 >= 5 else
+                 ("가격이 밀린 구간" if c10 <= -3 else "가격은 횡보")))
+        if kr10.get("value") is not None:
+            v = float(kr10["value"])
+            add("국고 10년물 금리 수준", f"{_fx_num(v, 3)}%",
+                "긍정" if v >= 3.5 else ("부정" if v < 2.8 else "중립"),
+                8 if v >= 3.5 else (-6 if v < 2.8 else 0),
+                f"한국 국고채 10년 {_fx_num(v, 3)}% — " +
+                ("3.5% 이상은 만기 보유 이자 매력 구간으로 보는 자체 기준" if v >= 3.5 else
+                 ("2.8% 미만은 이자 매력이 낮은 구간" if v < 2.8 else "이자 매력이 중간 구간")))
+        if kr3.get("value") is not None and kr10.get("value") is not None:
+            sp = round(float(kr10["value"]) - float(kr3["value"]), 3)
+            add("국고 10−3년 커브", _fx_sign(sp, 2, "%p"),
+                "부정" if sp >= 0.5 else ("긍정" if sp < 0 else "중립"),
+                -6 if sp >= 0.5 else (6 if sp < 0 else 0),
+                f"10년물 − 3년물 = {_fx_sign(sp, 2, '%p')} — " +
+                ("장기물에 기간 프리미엄이 붙은 구간" if sp >= 0.5 else
+                 ("장단기 역전 구간(경기 둔화 신호로 읽혀 온 형태)" if sp < 0 else "커브가 평평한 구간")))
+        kr_us = (ctx.get("spreads") or {}).get("KR_US_10Y")
+        if kr_us:
+            v = kr_us["value"]
+            add("한미 10년물 금리차", _fx_sign(v, 2, "%p") + " (한 − 미)",
+                "부정" if v <= -0.5 else ("긍정" if v >= 0 else "중립"),
+                -8 if v <= -0.5 else (8 if v >= 0 else 0),
+                f"한국 − 미국 = {_fx_sign(v, 2, '%p')} — " +
+                ("미국 금리가 더 높아 국내 채권에는 금리 상방(가격 하방) 압력" if v <= -0.5 else
+                 ("한국 금리가 더 높아 외국인 자금 유입에 우호적" if v >= 0 else "금리차가 작아 중립")))
+        hedge = ("국내 국고채 ETF는 원화 자산이라 환헤지가 필요 없습니다. "
+                 "달러 자금으로 국내 채권에 접근할 때만 환전·헤지 비용을 따로 계산하세요.")
+        dur = ("듀레이션: 국고채10년 ETF는 중기(약 8~9년), 30년 ETF·스트립은 장기(15년 이상)입니다. "
+               "금리 하락에는 장기가 유리하지만 상승에는 손실이 커집니다.")
+        base_w = "채권 자산의 40~70%"
+    else:                                    # 단기·파킹형
+        us2v = us2.get("value")
+        if us2v is not None:
+            add("미 2년물 금리", f"{_fx_num(us2v, 3)}%",
+                "긍정" if us2v >= 4.3 else ("부정" if us2v < 3.5 else "중립"),
+                8 if us2v >= 4.3 else (-6 if us2v < 3.5 else 0),
+                f"미 2년물 {_fx_num(us2v, 3)}% — " +
+                ("단기 달러 자금의 이자 매력이 높은 구간" if us2v >= 4.3 else
+                 ("단기 이자 매력이 낮아 파킹 대기 이유가 약함" if us2v < 3.5 else "단기 이자는 중간 구간")))
+        sp = (ctx.get("spreads") or {}).get("US_10Y_2Y")
+        if sp:
+            v = sp["value"]
+            add("미 10−2년 커브", _fx_sign(v, 2, "%p"), "긍정" if v < 0 else "중립",
+                8 if v < 0 else 0,
+                f"10년물 − 2년물 = {_fx_sign(v, 2, '%p')} — " +
+                ("역전 구간이라 짧게 굴리는 쪽이 안전" if v < 0 else "정상 커브라 단기물에 특별한 우위는 없음"))
+        c30 = _bond_etf_return(ctx.get("etfs") or [], "385560")
+        if c30 is not None and c30 >= 10:
+            add("장기채 랠리 강도", _fx_sign(c30, 2, "%") + " (국고채30년 3개월)",
+                "긍정", 6,
+                f"국고채30년 ETF 3개월 {_fx_sign(c30, 2, '%')} — 장기채가 크게 올라 추격 부담, 대기자금 몫을 남겨 둘 구간")
+        vix = (ctx.get("vix") or {}).get("value")
+        if vix is not None:
+            add("시장 변동성(VIX)", f"{_fx_num(vix, 2)}",
+                "긍정" if vix >= 22 else "중립",
+                6 if vix >= 22 else 0,
+                f"VIX {_fx_num(vix, 2)} — " + ("변동성이 높아 현금성 자산을 두는 편이 편한 구간" if vix >= 22 else "변동성이 낮아 파킹 대기의 이점이 작음"))
+        hedge = ("달러 파킹(미국달러 SOFR·단기채 ETF)은 환노출(UH) 상품이라 원/차익이 환율에 따라 달라집니다. "
+                 "원화 파킹(CD·KOFR)은 환율 영향이 없습니다.")
+        dur = "듀레이션: 0.1~1년 수준. 금리 변동에 거의 영향이 없어 '자리 비우기' 용도로 씁니다."
+        base_w = "대기자금의 50~100%"
+
+    score = max(5.0, min(95.0, score))
+    signal_, tone = _fx_signal(score)
+    checks.sort(key=lambda c: -abs(c.get("delta") or 0))
+    reasons = [c["reason"] for c in checks if (c.get("delta") or 0) != 0][:3]
+    if len(reasons) < 3:
+        reasons += [c["reason"] for c in checks if c["reason"] not in reasons][:3 - len(reasons)]
+    if not reasons:
+        reasons = ["금리·가격 데이터를 받지 못해 투자의견을 계산하지 못했습니다."]
+
+    if tone == "buy":
+        weight = base_w + " 범위의 상단까지 (분할로 늘리기)"
+    elif tone == "hold":
+        weight = base_w + " 범위의 중간, 2~3회 분할 진입"
+    else:
+        weight = base_w + " 범위의 하단 유지, 신규 매수는 보류"
+
+    if key == "us_long":
+        short_txt = ("30년물 금리가 20일선 흐름에서 꺾이면 TLT·장기채 ETF를 2~3회 분할, "
+                     "반대로 20일 변화가 +15bp를 넘으면 신규 매수를 멈춥니다")
+        mid_txt = "금리 인하 사이클이 확인되고 커브가 평평해질 때 장기채 비중을 늘리고, 커브가 다시 가팔라지면 중기채로 옮깁니다"
+    elif key == "kr_bond":
+        short_txt = "국고채10년 ETF를 기준으로 3.5% 이상 구간에서 분할, 3개월 급등 뒤에는 눌림을 기다립니다"
+        mid_txt = "한미 금리차가 -0.5%p보다 벌어지면 국내 채권에는 역풍, 좁혀지면 외국인 유입과 함께 순풍"
+    else:
+        short_txt = "파킹형(CD·KOFR·머니마켓)으로 대기하면서, 장기채가 3개월 급등한 뒤 눌릴 때 분할 이동"
+        mid_txt = "미 2년물이 4.3% 위에 있는 동안은 달러 단기채, 3.5% 아래로 내려오면 만기를 조금씩 늘립니다"
+
+    return {"signal": signal_, "tone": tone, "score": round(score, 1),
+            "reasons": reasons, "checks": checks,
+            "short": short_txt, "mid": mid_txt, "weight": weight,
+            "hedge": hedge, "duration": dur}
+
+
+def collect_bond_invest(bonds: Dict[str, Any], etf_block: Dict[str, Any],
+                        liquidity: Dict[str, Any]) -> Dict[str, Any]:
+    """🏦 채권 투자 블록 — 미·한 금리, 미국 채권 ETF 65일 일봉, 커브·한미 금리차, 듀레이션별 투자의견."""
+    now_iso = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+    warn_list: List[str] = []
+    marks: List[Dict[str, Any]] = []
+
+    for spec in BOND_INVEST_SPECS:
+        rows = _fx_rows(spec["symbol"])
+        blk = _bond_series_block(spec, rows)
+        if not blk:
+            warn(f"채권 벤치마크 {spec['name']}({spec['symbol']}) 수집 실패")
+            warn_list.append(f"{spec['name']}({spec['symbol']}) 일봉을 받지 못했습니다(화면에서 제외).")
+            continue
+        marks.append(blk)
+        log(f"채권 벤치마크 {spec['key']} {blk['value']}")
+
+    quotes = _cnbc_quotes([q["symbol"] for q in BOND_INVEST_QUOTES])
+    bmap = {i.get("key"): i for i in (bonds or {}).get("items") or []}
+    series_keys = {m["key"] for m in marks}
+    for spec in BOND_INVEST_QUOTES:
+        blk = _bond_quote_block(spec, quotes)
+        if not blk and spec["key"] in bmap:
+            # CNBC 이 비었으면 기존 bonds 블록 값으로 채운다(미 2·10·30년·한 10년은 여기 있다).
+            old = bmap[spec["key"]]
+            blk = {"key": spec["key"], "name": spec["name"], "short": spec.get("short"),
+                   "market": spec.get("market"), "symbol": spec["symbol"],
+                   "kind": "yield", "unit": "%", "digits": 3,
+                   "value": old.get("value"), "prev": old.get("prev"), "change": old.get("change"),
+                   "bp": old.get("bp"), "asof": old.get("asof"), "source": old.get("source"),
+                   "has_series": False}
+        if not blk:
+            warn_list.append(f"{spec['name']} 금리를 받지 못했습니다.")
+            continue
+        if spec["key"] in series_keys and blk.get("value") is not None:
+            # 일봉으로 이미 들어온 미국 10·30년물은 행을 두 개 만들지 않고, 같은 시점의 시장 호가를
+            #   교차검증 값으로만 붙인다(화면 값은 일봉 종가를 그대로 쓴다).
+            for m in marks:
+                if m["key"] != spec["key"]:
+                    continue
+                m["quote"] = {"value": blk["value"], "asof": blk.get("asof"),
+                              "source": blk.get("source"), "bp": blk.get("bp")}
+                gap = round(float(blk["value"]) - float(m["value"]), 3)
+                if abs(gap) >= 0.02:
+                    warn_list.append(f"{spec['name']} 일봉 종가({m['value']}%)와 시장 호가({blk['value']}%)가 "
+                                     f"{gap:+.3f}%p 차이 — 기준 시점이 다를 수 있습니다.")
+            continue
+        marks.append(blk)
+
+    by = {m["key"]: m for m in marks}
+
+    def spread(key: str, a: str, b: str, name: str, a_name: str, b_name: str) -> Optional[Dict[str, Any]]:
+        x, y = by.get(a) or {}, by.get(b) or {}
+        if x.get("value") is None or y.get("value") is None:
+            return None
+        v = round(float(x["value"]) - float(y["value"]), 3)
+        return {"key": key, "name": name, "value": v, "unit": "%p", "bp": round(v * 100, 1),
+                "parts": [a_name, b_name]}
+
+    spreads = {s["key"]: s for s in (
+        spread("US_10Y_2Y", "US10Y", "US2Y", "미 장단기 금리차 (10년 − 2년)", "미 10년", "미 2년"),
+        spread("US_30Y_10Y", "US30Y", "US10Y", "미 장기 금리차 (30년 − 10년)", "미 30년", "미 10년"),
+        spread("KR_10Y_3Y", "KR10Y", "KR3Y", "국고채 커브 (10년 − 3년)", "한 10년", "한 3년"),
+        spread("KR_US_10Y", "KR10Y", "US10Y", "한미 10년물 금리차 (한 − 미)", "한 10년", "미 10년"),
+    ) if s}
+
+    etfs = _fx_etf_rows(etf_block, BOND_INVEST_ETF_SPECS)
+    if not etfs:
+        warn_list.append("국내 상장 채권 ETF 목록을 받지 못했습니다.")
+
+    lq = {i.get("key"): i for i in (liquidity or {}).get("indicators") or []}
+    ctx = {"by": by, "spreads": spreads, "etfs": etfs, "vix": lq.get("VIX") or {}}
+
+    outlook = {"disclaimer": ("수집한 금리·가격으로만 계산한 참고용 신호입니다. 투자 자문·권유가 아니며, "
+                              "금리의 방향이나 채권 가격을 예측하지 않습니다.")}
+    for key in ("us_long", "kr_bond", "parking"):
+        outlook[key] = _bond_outlook(key, ctx)
+
+    # ---- 금리·스프레드 신호 3칸 ----
+    macro: List[Dict[str, Any]] = []
+    if by.get("US10Y", {}).get("value") is not None:
+        u = by["US10Y"]
+        macro.append({
+            "name": "미 10년물", "value": f"{_fx_num(u['value'], 3)}%",
+            "sub": "20일 " + _fx_sign(u.get("change_20d_bp"), 0, "bp"),
+            "tone": "good" if (u.get("change_20d_bp") is not None and u["change_20d_bp"] <= -10)
+                    else ("bad" if (u.get("change_20d_bp") is not None and u["change_20d_bp"] >= 10) else "flat"),
+            "note": "금리 하락 = 채권 가격 상승. 20일 변화가 -10bp 이하면 순풍",
+        })
+    s2 = spreads.get("US_10Y_2Y")
+    if s2:
+        macro.append({
+            "name": "미 장단기 금리차", "value": _fx_sign(s2["value"], 2, "%p"),
+            "sub": "10년 − 2년", "tone": "good" if s2["value"] < 0 else "flat",
+            "note": "역전(−)이면 경기 둔화 신호로 읽혀 왔고, 짧은 만기가 상대적으로 유리",
+        })
+    sk = spreads.get("KR_US_10Y")
+    if sk:
+        macro.append({
+            "name": "한미 10년물 금리차", "value": _fx_sign(sk["value"], 2, "%p"),
+            "sub": f"한 {_fx_num((by.get('KR10Y') or {}).get('value'), 3)}% · 미 {_fx_num((by.get('US10Y') or {}).get('value'), 3)}%",
+            "tone": "bad" if sk["value"] <= -0.5 else ("good" if sk["value"] >= 0 else "flat"),
+            "note": "한국이 −0.5%p보다 낮으면 원화 채권에는 금리 상방 압력",
+        })
+    outlook["macro"] = macro
+
+    return {
+        "available": bool(marks),
+        "asof": now_iso,
+        "benchmarks": marks,
+        "spreads": list(spreads.values()),
+        "outlook": outlook,
+        "etfs": etfs,
+        "warnings": warn_list,
+        "note": ("미국 금리는 Yahoo Finance 의 10·30·5년물 지수(^TNX·^TYX·^FVX)와 미국 채권 ETF(TLT·IEF·SHY) "
+                 "일봉 종가(지연)이고, 한국 국고채 3·5·10년과 미국 2·10·30년의 현재값은 CNBC(Tradeweb) 시장 "
+                 "호가입니다. 한국 국고채의 일별 시계열은 쓰는 공개 소스에 없어 현재값·전일 변동(bp)만 싣고, "
+                 "추정 시계열을 만들지 않았습니다. 금리와 채권 ETF 가격은 서로 반대로 움직입니다(금리↓ → 가격↑)."),
+        "sources": [
+            {"name": "Yahoo Finance chart API", "use": "미 국채 10·30·5년물 지수(^TNX·^TYX·^FVX)와 "
+                                                    "미국 채권 ETF(TLT·IEF·SHY) 6개월 일봉 — 금리 추세·차트"},
+            {"name": "CNBC quote API (Tradeweb 호가)", "use": "한국 국고채 3·5·10년, 미국 2·10·30년 현재 금리와 전일 변동"},
+            {"name": "NAVER 증권 ETF 목록 API", "use": "국내 상장 채권 ETF 현재가·NAV·순자산·3개월 수익률"},
+            {"name": "FRED·Yahoo(유동성 지표)", "use": "VIX — 단기·파킹형 판단의 변동성 신호"},
+        ],
+    }
+
+
 def liquidity_temperature(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """수집된 지표로만 계산하는 유동성 온도(참고용)."""
     by = {i["key"]: i for i in items}
@@ -7573,6 +8365,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="🔍 종목 발굴 기간 3단(단타·중기·장기) 점수만 다시 계산해 덮어쓴다(수집 없이 수 초)")
     ap.add_argument("--only-c7", action="store_true",
                     help="🔥 C7 시장·상대강도 필터(지수 200일선·종목 60일 상대강도)만 다시 계산해 덮어쓴다(수집 없이 1초)")
+    ap.add_argument("--only-assets", action="store_true",
+                    help="🪙 금·은 · 💱 환율 투자 · 🏦 채권 투자 블록만 다시 받아 덮어쓴다(전체 수집 없이 수십 초)")
     args = ap.parse_args(argv)
     VERBOSE = bool(args.verbose)
     DART_API_KEY = (args.dart_key or None) if args.dart_key else None
@@ -7678,6 +8472,59 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
               f"(60일 상대강도>0 {_c7['rs_strong']}) → {args.out}")
         return 0
 
+    if args.only_assets:                        # 금·은 + 환율·채권 투자 블록만 갱신(전체 수집은 수십 분)
+        prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 자산 블록만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        etf_list = collect_etf_list()
+        if not etf_list.get("items"):
+            etf_list = prev_data.get("etf_list") or {"items": []}
+            warn("ETF 목록을 새로 받지 못해 직전 목록으로 ETF 표를 만듭니다")
+        fx_blk = prev_data.get("fx") or {}
+        bonds_blk = prev_data.get("bonds") or {}
+        liq_blk = prev_data.get("liquidity") or {}
+        try:
+            precious = collect_precious_metals(liq_blk, fx_blk, etf_list)
+        except Exception as _e:                 # noqa: BLE001 — 한 블록이 실패해도 나머지를 살린다
+            warn(f"금·은 투자 블록 생성 실패 — {_e}")
+            precious = prev_data.get("precious_metals") or {}
+        try:
+            fx_invest = collect_fx_invest(fx_blk, bonds_blk, etf_list)
+        except Exception as _e:                 # noqa: BLE001
+            warn(f"환율 투자 블록 생성 실패 — {_e}")
+            fx_invest = prev_data.get("fx_invest") or {}
+        try:
+            bond_invest = collect_bond_invest(bonds_blk, etf_list, liq_blk)
+        except Exception as _e:                 # noqa: BLE001
+            warn(f"채권 투자 블록 생성 실패 — {_e}")
+            bond_invest = prev_data.get("bond_invest") or {}
+        prev_data["precious_metals"] = precious
+        prev_data["fx_invest"] = fx_invest
+        prev_data["bond_invest"] = bond_invest
+        _c = prev_data.setdefault("meta", {}).setdefault("counts", {})
+        _c["precious_metals_etfs"] = len((precious or {}).get("etfs") or [])
+        _c["fx_invest_pairs"] = len((fx_invest or {}).get("pairs") or [])
+        _c["fx_invest_etfs"] = len((fx_invest or {}).get("etfs") or [])
+        _c["usd_signal"] = (((fx_invest or {}).get("outlook") or {}).get("usd") or {}).get("signal")
+        _c["jpy_signal"] = (((fx_invest or {}).get("outlook") or {}).get("jpy") or {}).get("signal")
+        _c["bond_invest_marks"] = len((bond_invest or {}).get("benchmarks") or [])
+        _c["bond_invest_etfs"] = len((bond_invest or {}).get("etfs") or [])
+        _c["us_long_signal"] = (((bond_invest or {}).get("outlook") or {}).get("us_long") or {}).get("signal")
+        _c["kr_bond_signal"] = (((bond_invest or {}).get("outlook") or {}).get("kr_bond") or {}).get("signal")
+        _c["parking_signal"] = (((bond_invest or {}).get("outlook") or {}).get("parking") or {}).get("signal")
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        print(f"[fetch] 자산 블록 갱신 — 금·은 ETF {_c['precious_metals_etfs']} / "
+              f"환율 {_c['fx_invest_pairs']}통화·ETF {_c['fx_invest_etfs']} (달러 {_c['usd_signal']}·엔 {_c['jpy_signal']}) / "
+              f"채권 {_c['bond_invest_marks']}벤치·ETF {_c['bond_invest_etfs']} "
+              f"(미장기 {_c['us_long_signal']}·국고채 {_c['kr_bond_signal']}·파킹 {_c['parking_signal']}) → {args.out}")
+        if WARNINGS:
+            print(f"[fetch] 경고 {len(WARNINGS)}건:")
+            for w in WARNINGS:
+                print(f"        - {w}")
+        return 0
+
     if args.only_sectors:                       # 업종·테마만 갱신(전체 수집은 수 분 걸린다)        prev_data = load_previous(args.out)
         sectors, themes = collect_kr_sectors()
         if not (sectors or themes):
@@ -7756,6 +8603,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     "note": "금·은 투자 데이터를 만들지 못했습니다.",
                     "warnings": [str(_e)], "gold": None, "silver": None,
                     "ratio": None, "macro": {}, "etfs": [], "outlook": None}
+    # 💱 환율 투자 · 🏦 채권 투자 — 통화별 시세·일봉, 한미/미일 금리차 연계 투자의견, 금리·채권 ETF
+    try:
+        fx_invest = collect_fx_invest(fx, bonds, etf_list)
+        if fx_invest.get("available"):
+            print(f"[fetch] 💱 환율 투자 — 통화 {len(fx_invest.get('pairs') or [])}종 / "
+                  f"달러 {(fx_invest.get('outlook') or {}).get('usd', {}).get('signal')} / "
+                  f"엔 {(fx_invest.get('outlook') or {}).get('jpy', {}).get('signal')} / "
+                  f"ETF {len(fx_invest.get('etfs') or [])}종")
+    except Exception as _e:                   # noqa: BLE001 — 환율 탭이 없어도 전체 수집을 막지 않는다
+        warn(f"환율 투자 블록 생성 실패 — {_e}")
+        fx_invest = {"available": False, "note": "환율 투자 데이터를 만들지 못했습니다.",
+                     "warnings": [str(_e)], "pairs": [], "outlook": {}, "etfs": []}
+    try:
+        bond_invest = collect_bond_invest(bonds, etf_list, liquidity)
+        if bond_invest.get("available"):
+            print(f"[fetch] 🏦 채권 투자 — 벤치마크 {len(bond_invest.get('benchmarks') or [])}종 / "
+                  f"미장기 {(bond_invest.get('outlook') or {}).get('us_long', {}).get('signal')} / "
+                  f"국고채 {(bond_invest.get('outlook') or {}).get('kr_bond', {}).get('signal')} / "
+                  f"파킹 {(bond_invest.get('outlook') or {}).get('parking', {}).get('signal')} / "
+                  f"ETF {len(bond_invest.get('etfs') or [])}종")
+    except Exception as _e:                   # noqa: BLE001 — 채권 탭이 없어도 전체 수집을 막지 않는다
+        warn(f"채권 투자 블록 생성 실패 — {_e}")
+        bond_invest = {"available": False, "note": "채권 투자 데이터를 만들지 못했습니다.",
+                       "warnings": [str(_e)], "benchmarks": [], "outlook": {}, "etfs": []}
     prefetch_all()
     stocks = collect_stocks()
     # 🔥 C7 시장·상대강도 필터 — 지수 200일선 위/아래와 종목 60일 상대강도를 전 종목에 계산한다.
@@ -7977,6 +8848,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "precious_metals_etfs": len((precious or {}).get("etfs") or []),
                 "gold_signal": (((precious or {}).get("outlook") or {}).get("gold") or {}).get("signal"),
                 "silver_signal": (((precious or {}).get("outlook") or {}).get("silver") or {}).get("signal"),
+                "fx_invest_pairs": len((fx_invest or {}).get("pairs") or []),
+                "fx_invest_etfs": len((fx_invest or {}).get("etfs") or []),
+                "usd_signal": (((fx_invest or {}).get("outlook") or {}).get("usd") or {}).get("signal"),
+                "jpy_signal": (((fx_invest or {}).get("outlook") or {}).get("jpy") or {}).get("signal"),
+                "bond_invest_marks": len((bond_invest or {}).get("benchmarks") or []),
+                "bond_invest_etfs": len((bond_invest or {}).get("etfs") or []),
+                "us_long_signal": (((bond_invest or {}).get("outlook") or {}).get("us_long") or {}).get("signal"),
+                "kr_bond_signal": (((bond_invest or {}).get("outlook") or {}).get("kr_bond") or {}).get("signal"),
+                "parking_signal": (((bond_invest or {}).get("outlook") or {}).get("parking") or {}).get("signal"),
                 "fx": len(fx["items"]),
                 "liquidity_kr": len(kr_liquidity["items"]),
                 "bonds": len(bonds["items"]),
@@ -8019,6 +8899,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "strategy_summary": strategy,
         "etf_list": etf_list,
         "precious_metals": precious,
+        "fx_invest": fx_invest,
+        "bond_invest": bond_invest,
         "market_events": events,
         "paper_trading": paper,
         "macro_regime": macro,
@@ -8056,6 +8938,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     # 기준금리 사이클 시계열의 출처도 함께 남긴다(채권 탭 장기 차트 근거).
     for _s in (us_rate or {}).get("sources") or []:
+        if not any((x or {}).get("name") == _s.get("name") for x in data["meta"]["sources"]):
+            data["meta"]["sources"].append(_s)
+
+    # 💱 환율 투자 · 🏦 채권 투자의 출처도 화면 하단 목록에 남긴다(자료가 겹치면 한 번만).
+    for _s in ((fx_invest or {}).get("sources") or []) + ((bond_invest or {}).get("sources") or []):
         if not any((x or {}).get("name") == _s.get("name") for x in data["meta"]["sources"]):
             data["meta"]["sources"].append(_s)
 

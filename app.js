@@ -726,6 +726,9 @@
         }
         // 금·은 차트는 그린 폭에 맞춰 좌표를 잡으므로 폭이 바뀌면 다시 그린다.
         if (STATE.data && STATE.tab === 'metals' && $('#metalsBody')) drawMetalsChart();
+        // 환율·채권 차트도 같은 이유로 폭이 바뀌면 다시 그린다.
+        if (STATE.data && STATE.tab === 'fx' && $('#fxChartHost')) drawFxChart();
+        if (STATE.data && STATE.tab === 'bondinvest' && $('#bdChartHost')) drawBdChart();
       });
     }
     // 업종·테마 트리맵 — 숨은 탭에서 그렸거나(폭 0) 화면 폭이 바뀌면 그린 폭과 달라지므로 다시 그린다.
@@ -756,20 +759,21 @@
   /* ---------------------------------------------------------------- 브라우저 뒤로 가기
      모바일/홈화면 PWA에서 뒤로 가기를 눌러도 사이트를 바로 나가지 않고,
      직전에 보던 탭·차트 종목·기업분석 리포트로 돌아가게 한다. */
-  var TAB_LIST = ['indices', 'decision', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'metals', 'reversal', 'daytrading'];
+  var TAB_LIST = ['indices', 'decision', 'supply', 'liquidity', 'bonds', 'screener', 'rising', 'vcp', 'etfall', 'chart', 'company', 'report', 'portfolio', 'paper', 'metals', 'fx', 'bondinvest', 'reversal', 'daytrading'];
 
-  /* 상단 메뉴 7개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds 등)을 그대로
-     받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다. */
+  /* 상단 메뉴 8개 — 화면을 묶은 단위. 주소 해시는 예전 탭 이름(#reversal·#bonds·#metals 등)을 그대로
+     받아, 종목 클릭·추세전환 내부 링크·옛 즐겨찾기 딥링크가 모두 같은 화면으로 이어진다.
+     · ⚡ 추세·유동성 = 추세전환감지·수급·유동성·국채금리를 한 메뉴로
+     · 🪙 금·환율·채권 = 금·은 · 환율 · 채권 투자를 한 메뉴로(묶음 키 assets, #metals 해시 호환) */
   var TAB_GROUPS = [
     { key: 'indices', views: ['indices'] },
     { key: 'decision', views: ['decision'] },
-    { key: 'trend', views: ['reversal', 'supply'] },
-    { key: 'macro', views: ['liquidity', 'bonds'] },
+    { key: 'trend', views: ['reversal', 'supply', 'liquidity', 'bonds'] },
     { key: 'discovery', views: ['screener', 'daytrading', 'rising', 'vcp', 'etfall'] },
     { key: 'analysis', views: ['chart', 'company', 'report'] },
     { key: 'portfolio', views: ['portfolio'] },
     { key: 'paper', views: ['paper'] },
-    { key: 'metals', views: ['metals'] }
+    { key: 'assets', views: ['metals', 'fx', 'bondinvest'] }
   ];
   function groupOfTab(tab) {
     for (var i = 0; i < TAB_GROUPS.length; i++) {
@@ -903,7 +907,7 @@
 
   function showSkeleton() {
     $('#indexGrid').innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
-    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#vcpBody', '#etfAllBody', '#chartBody', '#companyBody', '#reportBody', '#portfolioBody', '#paperBody', '#metalsBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
+    ['#supplyBody', '#liquidityBody', '#bondsBody', '#screenBody', '#risingBody', '#vcpBody', '#etfAllBody', '#chartBody', '#companyBody', '#reportBody', '#portfolioBody', '#paperBody', '#metalsBody', '#fxBody', '#bondinvestBody', '#reversalBody', '#trAlert', '#dtEnv', '#dtPicks', '#dtGuide'].forEach(function (s) {
       var t = $(s); if (t) t.innerHTML = '<div class="skeleton">데이터 불러오는 중 <span class="loading-dot"></span></div>';
     });
   }
@@ -1009,6 +1013,8 @@
     if (tab === 'portfolio' && STATE.data) renderPortfolio();
     if (tab === 'paper' && STATE.data) renderPaper();
     if (tab === 'metals' && STATE.data) renderMetals();
+    if (tab === 'fx' && STATE.data) renderFxInvest();
+    if (tab === 'bondinvest' && STATE.data) renderBondInvest();
     if (tab === 'reversal' && STATE.data) renderReversal();
     if (tab === 'decision' && STATE.data) renderDecision();
     if (tab === 'daytrading' && STATE.data) renderDayTrading();
@@ -1138,6 +1144,8 @@
     if (STATE.tab === 'portfolio') renderPortfolio();
     if (STATE.tab === 'paper') renderPaper();
     if (STATE.tab === 'metals') renderMetals();
+    if (STATE.tab === 'fx') renderFxInvest();
+    if (STATE.tab === 'bondinvest') renderBondInvest();
     if (STATE.tab === 'reversal') renderReversal();
     if (STATE.tab === 'decision') renderDecision();
     if (STATE.tab === 'daytrading') renderDayTrading();
@@ -15848,6 +15856,663 @@
   }
 
 
+  /* ======================================================================================
+     💱 환율 투자 · 🏦 채권 투자 (금·환율·채권 메뉴의 하위 탭 2개)
+       수치는 scripts/fetch_data.py 의 fx_invest / bond_invest 블록을 그대로 쓰고 화면에서 만들지 않는다.
+       카드·표·형광펜·차트는 🪙 금·은 투자(.mt-*)와 같은 부품을 그대로 써서 톤을 맞춘다.
+     ====================================================================================== */
+  var FX_MODES = [
+    { key: 'usd', label: '원/달러' },
+    { key: 'jpy', label: '100엔/원' },
+    { key: 'eur', label: '원/유로' },
+    { key: 'cny', label: '원/위안' },
+    { key: 'dxy', label: '달러지수' },
+    { key: 'both', label: '달러+엔' }
+  ];
+  var BD_MODES = [
+    { key: 'rate', label: '미 금리 3종' },
+    { key: 'etf', label: 'TLT·IEF·SHY' },
+    { key: 'both', label: '미 10Y+TLT' }
+  ];
+
+  /* 환테크 수단별 세금·비용 — 상품 설명서가 아니라 '무엇이 다른지' 비교용 요약이다.
+     세율·수수료는 상품·시점·금융소득 종합과세 여부에 따라 달라진다(표 아래에 함께 적는다). */
+  var FX_TAX_ROWS = [
+    { med: '은행 외화예금 (달러·엔)', tax: '이자소득세 15.4% · 환차익은 비과세',
+      cost: '환전 스프레드(현찰 기준 최대 1.75% 수준, 우대율에 따라 축소)',
+      use: '만기 없이 굴리는 목돈. 환차익에 세금이 없어 장기 보유에 유리' },
+    { med: '증권사 환전 + 외화 RP·MMF', tax: 'RP·MMF 이자 15.4% · 환차익 비과세',
+      cost: '환전 스프레드 0.1~0.5% + 운용 수수료',
+      use: '주식 계좌 안에서 달러를 잠시 대기시킬 때' },
+    { med: '환율 선물 ETF (미국달러선물·엔선물)',
+      tax: '매매차익 배당소득세 15.4% (연금저축·IRP는 과세이연)',
+      cost: '총보수 0.1~0.45% + 선물 롤오버 비용',
+      use: '소액·분할 매매. 레버리지·인버스는 일간 배수라 오래 들면 흐려짐' },
+    { med: '달러 단기채 ETF (SOFR·미국달러단기채)',
+      tax: '매매차익 배당소득세 15.4% · 이자분에 미국 원천징수',
+      cost: '총보수 0.05~0.25% · 환헤지 없는(UH) 상품이 대부분',
+      use: '달러 이자와 환차를 함께. 주식 대기자금을 달러로 둘 때' },
+    { med: '엔화 노출 상품 (엔선물·엔화 초단기국채)',
+      tax: '매매차익 배당소득세 15.4%',
+      cost: '총보수 0.15~0.5% · 엔 금리가 낮아 기대 이자는 작음',
+      use: '여행·결제용 엔 자금을 굴리거나 엔 강세에 베팅할 때' }
+  ];
+
+  /* 채권 투자 수단별 세금·비용 */
+  var BD_TAX_ROWS = [
+    { med: '장내 채권 직접매수 (개인)', tax: '이자소득세 15.4% · 개인 매매차익은 비과세',
+      cost: '증권사 수수료 + 호가 스프레드 · 최소 거래 단위가 큼',
+      use: '만기까지 들고 이자를 받는 방식. 중간 매도는 유동성이 얇음' },
+    { med: '장외 채권 (발행시장·은행 판매)', tax: '이자소득세 15.4%',
+      cost: '판매사 수수료(가입·중도해지) · 상품마다 조건이 다름',
+      use: '은행·증권사에서 권하는 채권형 상품. 중도해지 손실 확인 필수' },
+    { med: '국내 채권 ETF (국고채·미국채)', tax: '매매차익 배당소득세 15.4% (연금저축·IRP는 과세이연)',
+      cost: '총보수 0.05~0.3% · 환헤지(H) 상품은 헤지 비용이 보수에 반영',
+      use: '소액·분할 매매. 듀레이션(만기)을 골라 금리 방향에 대응' },
+    { med: '파킹형 ETF (CD·KOFR·머니마켓)', tax: '매매차익 배당소득세 15.4%',
+      cost: '총보수 0.02~0.1% · 사실상 원금 변동이 거의 없음',
+      use: '대기자금 보관. 하루만 맡겨도 이자가 붙는 구조' },
+    { med: 'RP·MMF·정기예금', tax: '이자소득세 15.4% (비과세 종합저축은 감면)',
+      cost: 'RP·MMF 운용 수수료 / 예금은 중도해지 시 약정금리 미만',
+      use: '확정 이자를 원할 때. 예금은 만기 전 인출에 불리' }
+  ];
+
+  function fxData() { return (STATE.data && STATE.data.fx_invest) || null; }
+  function bdData() { return (STATE.data && STATE.data.bond_invest) || null; }
+
+  function fxPair(key) {
+    var list = (fxData() || {}).pairs || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    return null;
+  }
+
+  function bdItem(key) {
+    var list = (bdData() || {}).benchmarks || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    return null;
+  }
+
+  /* 투자의견 카드 — 신호 배지 + 점수 게이지 + 핵심 근거 3줄 + 전략 줄 + 채점 근거 접기 */
+  function twOutlookCard(o, opt) {
+    if (!o) return '';
+    var cfg = opt || {};
+    var sigCls = mtSigClass(o.tone);
+    var score = Math.max(0, Math.min(100, Number(o.score) || 0));
+    var checks = (o.checks || []).slice().sort(function (a, b) {
+      return Math.abs(b.delta || 0) - Math.abs(a.delta || 0);
+    });
+    var lead = checks.filter(function (c) { return (c.delta || 0) !== 0; });
+    var reasons = (lead.length >= 3 ? lead : checks).slice(0, 3).map(function (c) {
+      var hc = c.verdict === '긍정' ? 'bull' : (c.verdict === '부정' ? 'bear' : 'key');
+      return '<li><span class="mt-rv hl-' + hc + '">' + escHtml(c.verdict || '중립') + '</span>' +
+        escHtml(c.reason || '') + '</li>';
+    }).join('');
+    var plan = (cfg.plan || []).map(function (r) {
+      return '<div class="mt-plan-row"><b>' + escHtml(r.k) + '</b><span>' + escHtml(r.v || '—') + '</span></div>';
+    }).join('');
+    return '<div class="card mt-op ' + (cfg.cls || '') + '">' +
+      '<div class="mt-op-head">' +
+        '<span class="mt-op-title"><i class="mt-dot ' + (cfg.dot || '') + '"></i>' + escHtml(cfg.title || '') + '</span>' +
+        '<span class="mt-sig ' + sigCls + '">' + escHtml(o.signal || '—') + '</span>' +
+      '</div>' +
+      '<div class="mt-op-score">' +
+        '<b class="' + sigCls + '">' + fmt(score, 0) + '</b><small>/100</small>' +
+        '<div class="mt-score-bar"><i class="' + sigCls + '" style="width:' + score.toFixed(0) + '%"></i></div>' +
+        (cfg.price || '') +
+      '</div>' +
+      '<ul class="mt-reasons">' + reasons + '</ul>' +
+      '<div class="mt-plan">' + plan + '</div>' +
+      (o.risk ? '<p class="mt-risk">⚠ ' + escHtml(o.risk) + '</p>' : '') +
+      (checks.length ? '<details class="note-fold mt-checks"><summary>ⓘ 채점 근거 ' + checks.length + '개</summary>' +
+        '<div class="note-body"><ul>' + checks.map(function (c) {
+          return '<li><b>' + escHtml(c.name || '') + '</b> ' + escHtml(c.value || '') + ' · ' +
+            (c.delta > 0 ? '+' : '') + fmt(c.delta, 1) + '점</li>';
+        }).join('') + '</ul></div></details>' : '') +
+      '</div>';
+  }
+
+  /* 매크로·금리 신호 3칸 — 금·은 블록과 같은 카드 형태를 제목만 바꿔 쓴다 */
+  function twMacroCard(block, title, hint) {
+    var items = ((block || {}).outlook || {}).macro || [];
+    if (!items.length) return '';
+    return '<div class="card mt-macro">' +
+      '<div class="block-title">' + escHtml(title) + ' <span class="hint">' + escHtml(hint) + '</span></div>' +
+      '<div class="mt-macro-grid">' + items.map(function (x) {
+        return '<div class="mt-macro-item ' + (x.tone || 'flat') + '">' +
+          '<span class="mt-macro-name">' + escHtml(x.name || '') + '</span>' +
+          '<b>' + escHtml(x.value || '—') + '</b>' +
+          '<span class="mt-macro-sub">' + escHtml(x.sub || '') + '</span>' +
+          '<p>' + escHtml(x.note || '') + '</p></div>';
+      }).join('') + '</div></div>';
+  }
+
+  /* 통화 시세 — 현재가 + 단위 + 전일 대비 */
+  function twPriceSpan(p) {
+    if (!p || p.value === null || p.value === undefined) return '';
+    return '<span class="mt-op-price">' + fmt(p.value, p.digits) + '<small> ' + escHtml(p.unit || '') + '</small>' +
+      ' <em class="' + cls(p.change_pct) + '">' + pct(p.change_pct, 2) + '</em></span>';
+  }
+
+  /* ---------- 공용 추이 차트(선 여러 개 · 왼/오른쪽 축 · 크로스헤어 툴팁) ----------
+     lines: [{ cls, label, values, digits, unit, axis:'left'|'right' }]
+     호스트마다 계산 결과를 STATE.twGeo 에 남겨 두고 툴팁이 그 값을 읽어 이동한다. */
+  function twRangeOf(lines) {
+    var vals = [];
+    lines.forEach(function (l) {
+      (l.values || []).forEach(function (v) { if (v !== null && v !== undefined && isFinite(v)) vals.push(v); });
+    });
+    if (!vals.length) return [0, 1];
+    var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    var pad = (mx - mn) * 0.1 || Math.abs(mx) * 0.02 || 1;
+    return [mn - pad, mx + pad];
+  }
+
+  function twChartHtml(o) {
+    var host = $('#' + o.host);
+    var dates = (o.dates || []).slice();
+    var lines = (o.lines || []).filter(function (l) { return (l.values || []).length === dates.length; });
+    if (dates.length < 2 || !lines.length) {
+      return '<div class="note">최근 3개월 시계열이 모이면 차트가 그려집니다.</div>';
+    }
+    var W = Math.max(320, (host && host.clientWidth) || 720);
+    var narrow = W <= 640;
+    var H = narrow ? 220 : 280, L = 54, T = 14, B = 26;
+    var hasRight = lines.some(function (l) { return l.axis === 'right'; });
+    var R = hasRight ? 54 : 16;
+    var n = dates.length;
+    var leftLines = lines.filter(function (l) { return l.axis !== 'right'; });
+    var rightLines = lines.filter(function (l) { return l.axis === 'right'; });
+    var ra = twRangeOf(leftLines.length ? leftLines : lines);
+    var rb = twRangeOf(rightLines.length ? rightLines : leftLines);
+    var xf = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); };
+    function rangeOf(axis) { return axis === 'right' ? rb : ra; }
+    var yOf = function (v, axis) {
+      var r = rangeOf(axis);
+      return T + (H - T - B) * (1 - (v - r[0]) / (r[1] - r[0]));
+    };
+    var dL = (leftLines[0] && leftLines[0].digits) || 2;
+    var dR = (rightLines[0] && rightLines[0].digits) || 2;
+
+    var grid = '', i, gy, vL, vR;
+    for (i = 0; i <= 3; i++) {
+      gy = T + (H - T - B) * i / 3;
+      vL = ra[1] - (ra[1] - ra[0]) * i / 3;
+      vR = rb[1] - (rb[1] - rb[0]) * i / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>';
+      grid += '<text class="tw-axis" x="' + (L - 7) + '" y="' + (gy + 3.4).toFixed(1) +
+        '" text-anchor="end">' + fmt(vL, dL) + '</text>';
+      if (hasRight) {
+        grid += '<text class="tw-axis alt" x="' + (W - R + 7) + '" y="' + (gy + 3.4).toFixed(1) +
+          '" text-anchor="start">' + fmt(vR, dR) + '</text>';
+      }
+    }
+
+    var tn = narrow ? 3 : 5, ticks = [];
+    for (i = 0; i < tn; i++) ticks.push(Math.round((n - 1) * i / (tn - 1)));
+    var xlab = ticks.map(function (idx) {
+      var tx = xf(idx).toFixed(1);
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".5"/>' +
+        '<text class="tw-axis" x="' + tx + '" y="' + (H - B + 17) + '" text-anchor="middle">' +
+        escHtml(String(dates[idx]).slice(5).replace('-', '.')) + '</text>';
+    }).join('');
+
+    var paths = '', dots = '';
+    lines.forEach(function (l, li) {
+      var pts = [], k, v;
+      for (k = 0; k < n; k++) {
+        v = l.values[k];
+        if (v === null || v === undefined || !isFinite(v)) continue;
+        pts.push(xf(k).toFixed(1) + ',' + yOf(v, l.axis).toFixed(1));
+        if (k === n - 1) {
+          dots += '<circle class="tw-dot ' + l.cls + '" cx="' + xf(k).toFixed(1) + '" cy="' +
+            yOf(v, l.axis).toFixed(1) + '" r="3.2"/>';
+        }
+      }
+      if (pts.length > 1) paths += '<polyline class="tw-line tw-' + l.cls + '" points="' + pts.join(' ') + '"/>';
+    });
+
+    var ax = (lines[0] && lines[0].axis) || 'left';
+    var area = '';
+    if (lines.length === 1) {
+      var arr = lines[0].values, d = '', started = false, firstX = 0, lastX = 0, k2, v2;
+      for (k2 = 0; k2 < n; k2++) {
+        v2 = arr[k2];
+        if (v2 === null || v2 === undefined || !isFinite(v2)) continue;
+        if (!started) { d += 'M' + xf(k2).toFixed(1) + ',' + yOf(v2, ax).toFixed(1); firstX = xf(k2); started = true; }
+        else d += 'L' + xf(k2).toFixed(1) + ',' + yOf(v2, ax).toFixed(1);
+        lastX = xf(k2);
+      }
+      if (started) {
+        area = '<path class="tw-area" fill="url(#twFill-' + o.host + ')" d="' + d +
+          'L' + lastX.toFixed(1) + ',' + (H - B) + 'L' + firstX.toFixed(1) + ',' + (H - B) + 'Z"/>';
+      }
+    }
+
+    var geo = {
+      W: W, H: H, L: L, R: R, T: T, B: B, n: n, ra: ra, rb: rb,
+      dates: dates,
+      lines: lines.map(function (l) {
+        return { cls: l.cls, label: l.label || '', digits: l.digits, unit: l.unit || '',
+                 axis: l.axis || 'left', values: l.values };
+      })
+    };
+    STATE.twGeo = STATE.twGeo || {};
+    STATE.twGeo[o.host] = geo;
+
+    var legend = '';
+    if (lines.length > 1) {
+      legend = '<span class="mt-legend">' + lines.map(function (l) {
+        return '<i class="tw-' + l.cls + '"></i>' + escHtml(l.label);
+      }).join('') + '</span>';
+    }
+
+    var grad = lines.length === 1 ? (lines[0].cls || 'c1') : 'c1';
+    return '<svg class="tw-chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
+        '" role="img" aria-label="' + escHtml(o.aria || '최근 3개월 추이') + '">' +
+      '<defs><linearGradient id="twFill-' + o.host + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="var(--tw-' + grad + ')" stop-opacity=".26"/>' +
+        '<stop offset="100%" stop-color="var(--tw-' + grad + ')" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      grid + area + paths + xlab + dots +
+      '<line class="tw-cross" x1="0" y1="' + T + '" x2="0" y2="' + (H - B) +
+        '" stroke="var(--text-faint)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      lines.map(function (l) {
+        return '<circle class="tw-hdot ' + l.cls + '" cx="0" cy="0" r="3.4" opacity="0"/>';
+      }).join('') +
+      '<rect class="tw-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) +
+        '" height="' + (H - T - B) + '" fill="transparent"/>' +
+      '</svg>' + (legend ? '<p class="tw-legend-row">' + legend + '</p>' : '');
+  }
+
+  function twBind(hostId, tipId) {
+    var host = $('#' + hostId);
+    if (!host) return;
+    var svg = host.querySelector('.tw-chart');
+    var geo = (STATE.twGeo || {})[hostId];
+    var tip = $('#' + tipId);
+    if (!svg || !geo) return;
+    var cross = svg.querySelector('.tw-cross');
+    var dots = svg.querySelectorAll('.tw-hdot');
+    if (!cross) return;
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * geo.W;
+      var idx = Math.round((vx - geo.L) / (geo.W - geo.L - geo.R) * (geo.n - 1));
+      idx = Math.max(0, Math.min(geo.n - 1, idx));
+      var px = (geo.L + (geo.W - geo.L - geo.R) * idx / (geo.n - 1)).toFixed(1);
+      cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('opacity', '1');
+      var html = '<b>' + escHtml(String(geo.dates[idx]).slice(5).replace('-', '.')) + '</b>';
+      geo.lines.forEach(function (l, i) {
+        var v = l.values[idx];
+        var dot = dots[i];
+        if (v === null || v === undefined || !isFinite(v)) { if (dot) dot.setAttribute('opacity', '0'); return; }
+        if (dot) {
+          var r = l.axis === 'right' ? geo.rb : geo.ra;
+          dot.setAttribute('cx', px);
+          dot.setAttribute('cy', (geo.T + (geo.H - geo.T - geo.B) *
+            (1 - (v - r[0]) / (r[1] - r[0]))).toFixed(1));
+          dot.setAttribute('opacity', '1');
+        }
+        html += '<span class="tw-' + l.cls + '">' + escHtml(l.label) + ' <b>' +
+          fmt(v, l.digits) + escHtml(l.unit || '') + '</b></span>';
+      });
+      if (tip) {
+        tip.innerHTML = html;
+        tip.hidden = false;
+        var left = px / geo.W * rect.width;
+        left = Math.max(70, Math.min(rect.width - 70, left));
+        tip.style.left = left + 'px';
+      }
+    }
+
+    function leave() {
+      cross.setAttribute('opacity', '0');
+      for (var i = 0; i < dots.length; i++) dots[i].setAttribute('opacity', '0');
+      if (tip) tip.hidden = true;
+    }
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  /* ---------- 환율 차트 모델 ---------- */
+  function fxChartModel(mode) {
+    var usd = fxPair('USDKRW') || {}, jpy = fxPair('JPYKRW100') || {};
+    var eur = fxPair('EURKRW') || {}, cny = fxPair('CNYKRW') || {}, dxy = fxPair('DXY') || {};
+    var pick = mode === 'jpy' ? jpy : (mode === 'eur' ? eur : (mode === 'cny' ? cny : (mode === 'dxy' ? dxy : usd)));
+    if (mode === 'both') {
+      var jmap = {}, dates = [], i;
+      for (i = 0; i < (jpy.dates || []).length; i++) jmap[jpy.dates[i]] = jpy.closes[i];
+      (usd.dates || []).forEach(function (d) { if (jmap[d] !== undefined) dates.push(d); });
+      var umap = {};
+      for (i = 0; i < (usd.dates || []).length; i++) umap[usd.dates[i]] = usd.closes[i];
+      return {
+        dates: dates,
+        lines: [
+          { cls: 'c1', label: '원/달러', digits: 2, unit: '원', axis: 'left',
+            values: dates.map(function (d) { return umap[d]; }) },
+          { cls: 'c2', label: '100엔/원', digits: 2, unit: '원', axis: 'right',
+            values: dates.map(function (d) { return jmap[d]; }) }
+        ]
+      };
+    }
+    return {
+      dates: (pick.dates || []).slice(),
+      lines: [{ cls: 'c1', label: pick.name || '환율', digits: pick.digits || 2,
+                unit: pick.unit || '원', axis: 'left', values: (pick.closes || []).slice() }]
+    };
+  }
+
+  function drawFxChart() {
+    var host = $('#fxChartHost');
+    if (!host) return;
+    var m = fxChartModel(STATE.fxMode || 'usd');
+    host.innerHTML = twChartHtml({ host: 'fxChartHost', dates: m.dates, lines: m.lines,
+      aria: '최근 3개월 환율 추이' });
+    twBind('fxChartHost', 'fxTip');
+  }
+
+  /* ---------- 채권 차트 모델 ---------- */
+  function bdChartModel(mode) {
+    var u10 = bdItem('US10Y') || {}, u30 = bdItem('US30Y') || {}, u5 = bdItem('US5Y') || {};
+    var tlt = bdItem('TLT') || {}, ief = bdItem('IEF') || {}, shy = bdItem('SHY') || {};
+    if (mode === 'etf') {
+      var dates = (tlt.dates || []).slice();
+      return {
+        dates: dates,
+        lines: [
+          { cls: 'c3', label: 'TLT(20년+)', digits: 2, unit: '', axis: 'left', values: (tlt.closes || []).slice() },
+          { cls: 'c1', label: 'IEF(7-10년)', digits: 2, unit: '', axis: 'left', values: (ief.closes || []).slice() },
+          { cls: 'c2', label: 'SHY(1-3년)', digits: 2, unit: '', axis: 'left', values: (shy.closes || []).slice() }
+        ]
+      };
+    }
+    if (mode === 'both') {
+      var d2 = [], tmap = {}, i;
+      for (i = 0; i < (tlt.dates || []).length; i++) tmap[tlt.dates[i]] = tlt.closes[i];
+      (u10.dates || []).forEach(function (d) { if (tmap[d] !== undefined) d2.push(d); });
+      var umap = {};
+      for (i = 0; i < (u10.dates || []).length; i++) umap[u10.dates[i]] = u10.closes[i];
+      return {
+        dates: d2,
+        lines: [
+          { cls: 'c1', label: '미 10년물', digits: 3, unit: '%', axis: 'left',
+            values: d2.map(function (d) { return umap[d]; }) },
+          { cls: 'c3', label: 'TLT 가격', digits: 2, unit: '', axis: 'right',
+            values: d2.map(function (d) { return tmap[d]; }) }
+        ]
+      };
+    }
+    var dates2 = (u10.dates || []).slice();
+    return {
+      dates: dates2,
+      lines: [
+        { cls: 'c1', label: '미 10년', digits: 3, unit: '%', axis: 'left', values: (u10.closes || []).slice() },
+        { cls: 'c3', label: '미 30년', digits: 3, unit: '%', axis: 'left', values: (u30.closes || []).slice() },
+        { cls: 'c2', label: '미 5년', digits: 3, unit: '%', axis: 'left', values: (u5.closes || []).slice() }
+      ]
+    };
+  }
+
+  function drawBdChart() {
+    var host = $('#bdChartHost');
+    if (!host) return;
+    var m = bdChartModel(STATE.bdMode || 'rate');
+    host.innerHTML = twChartHtml({ host: 'bdChartHost', dates: m.dates, lines: m.lines,
+      aria: '최근 3개월 금리·채권 가격 추이' });
+    twBind('bdChartHost', 'bdTip');
+  }
+
+  /* ---------- ETF 표(환율·채권 공용) ---------- */
+  function twBadgeCls(type) {
+    var t = String(type || '');
+    if (t.indexOf('인버스') >= 0) return 'inv';
+    if (t.indexOf('레버리지') >= 0) return 'lev';
+    if (t.indexOf('파킹') >= 0 || t.indexOf('단기채') >= 0) return 'cash';
+    if (t.indexOf('국고채') >= 0) return 'krx';
+    if (t.indexOf('미국') >= 0 || t.indexOf('선물') >= 0) return 'fut';
+    return 'act';
+  }
+
+  function twEtfCard(block, title, hint, foot) {
+    var etfs = (block || {}).etfs || [];
+    if (!etfs.length) {
+      return '<div class="card mt-etf"><div class="block-title">' + escHtml(title) + '</div>' +
+        '<div class="note">ETF 목록을 받지 못했습니다. 다음 수집 뒤에 다시 확인해 주세요.</div></div>';
+    }
+    var rows = etfs.map(function (e) {
+      var dev = (e.deviation_pct === null || e.deviation_pct === undefined) ? '—' : pct(e.deviation_pct, 2);
+      var aum = e.aum_krw ? fmt(e.aum_krw / 100000000, 0) + '억' : '—';
+      var ret = (e.return_3m === null || e.return_3m === undefined) ? '—' : pct(e.return_3m, 1);
+      return '<tr>' +
+        '<td class="name-cell"><b>' + escHtml(e.name) + '</b><small>' + escHtml(e.code) +
+          (e.asset ? ' · ' + escHtml(e.asset) : '') + '</small></td>' +
+        '<td><span class="mt-badge ' + twBadgeCls(e.type) + '">' + escHtml(e.type || '') + '</span></td>' +
+        '<td class="num">' + fmt(e.price, 0) + '</td>' +
+        '<td class="num ' + cls(e.change_pct) + '">' + pct(e.change_pct, 2) + '</td>' +
+        '<td class="num">' + dev + '</td>' +
+        '<td class="num">' + ret + '</td>' +
+        '<td class="num">' + aum + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="card mt-etf">' +
+      '<div class="block-title">' + escHtml(title) + ' <span class="hint">' + etfs.length + '종 · ' +
+        escHtml(hint) + '</span></div>' +
+      '<div class="table-wrap"><table class="paper-table mt-etf-table">' +
+        '<thead><tr><th>종목</th><th>유형</th><th>현재가</th><th>등락</th><th>NAV괴리</th><th>3개월</th><th>순자산</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>' +
+      '<p class="mt-note">' + escHtml(foot) + '</p></div>';
+  }
+
+  /* ---------- 세금·비용 비교표 ---------- */
+  function twTaxCard(rows, title, hint, foot) {
+    var body = rows.map(function (r) {
+      return '<tr><td class="name-cell"><b>' + escHtml(r.med) + '</b></td>' +
+        '<td>' + escHtml(r.tax) + '</td>' +
+        '<td>' + escHtml(r.cost) + '</td>' +
+        '<td class="m-wide">' + escHtml(r.use) + '</td></tr>';
+    }).join('');
+    return '<div class="card mt-tax">' +
+      '<div class="block-title">' + escHtml(title) + ' <span class="hint">' + escHtml(hint) + '</span></div>' +
+      '<div class="table-wrap"><table class="paper-table mt-tax-table">' +
+        '<thead><tr><th>수단</th><th>세금</th><th>부가세·비용</th><th>이럴 때</th></tr></thead>' +
+        '<tbody>' + body + '</tbody></table></div>' +
+      '<p class="mt-note">' + escHtml(foot) + '</p></div>';
+  }
+
+  /* ---------- 💱 환율 투자 ---------- */
+  function renderFxInvest() {
+    var box = $('#fxBody');
+    if (!box) return;
+    var fx = fxData();
+    if (!fx || !fx.available) {
+      box.innerHTML = '<div class="card"><div class="block-title">💱 환율 투자</div>' +
+        '<div class="note">' + escHtml((fx && fx.note) || '환율 시세 데이터를 아직 받지 못했습니다.') +
+        ' 데이터는 평일 자동 수집(08:30·16:00) 뒤에 채워집니다.</div></div>';
+      return;
+    }
+    var o = fx.outlook || {};
+    var usd = fxPair('USDKRW') || {}, jpy = fxPair('JPYKRW100') || {};
+    var eur = fxPair('EURKRW') || {}, cny = fxPair('CNYKRW') || {}, dxy = fxPair('DXY') || {};
+    var html = '';
+
+    html += '<div class="mt-ops">' +
+      twOutlookCard(o.usd, {
+        title: '달러 투자의견', cls: 'usd', dot: 'k1', price: twPriceSpan(usd),
+        plan: [{ k: '단기', v: o.usd && o.usd.short }, { k: '중기', v: o.usd && o.usd.mid },
+               { k: '비중', v: o.usd && o.usd.weight }]
+      }) +
+      twOutlookCard(o.jpy, {
+        title: '엔화 투자의견', cls: 'jpy', dot: 'k2', price: twPriceSpan(jpy),
+        plan: [{ k: '단기', v: o.jpy && o.jpy.short }, { k: '중기', v: o.jpy && o.jpy.mid },
+               { k: '비중', v: o.jpy && o.jpy.weight }]
+      }) + '</div>';
+
+    html += twMacroCard(fx, '🧭 매크로 신호', '환율을 움직이는 달러지수·금리차·레인지');
+
+    html += '<div class="panel-head mt-sec"><h2>💱 주요 통화 시세 &amp; 3개월 추이</h2>' +
+      '<p class="hint">원화 1단위 표기 · 100엔/원은 100엔을 원으로 환산한 값 · 달러지수는 지수 포인트</p></div>';
+    html += '<div class="mt-kpis">' +
+      mtKpi('원/달러 (USD/KRW)', fmt(usd.value, 2), ' 원',
+        '<em class="' + cls(usd.change_pct) + '">' + pct(usd.change_pct, 2) + '</em> · 20일 ' + pct(usd.change_20d, 2), 'k1') +
+      mtKpi('100엔/원', fmt(jpy.value, 2), ' 원',
+        '<em class="' + cls(jpy.change_pct) + '">' + pct(jpy.change_pct, 2) + '</em> · 20일 ' + pct(jpy.change_20d, 2), 'k2') +
+      mtKpi('원/유로 (EUR/KRW)', fmt(eur.value, 2), ' 원',
+        '<em class="' + cls(eur.change_pct) + '">' + pct(eur.change_pct, 2) + '</em> · 20일 ' + pct(eur.change_20d, 2), 'k1') +
+      mtKpi('원/위안 (CNY/KRW)', fmt(cny.value, 2), ' 원',
+        '<em class="' + cls(cny.change_pct) + '">' + pct(cny.change_pct, 2) + '</em> · 20일 ' + pct(cny.change_20d, 2), 'k2') +
+      mtKpi('달러 인덱스 (DXY)', fmt(dxy.value, 3), ' pt',
+        '<em class="' + cls(dxy.change_pct) + '">' + pct(dxy.change_pct, 2) + '</em> · 20일 ' + pct(dxy.change_20d, 2), 'k3') +
+      '</div>';
+
+    html += '<div class="card mt-chart-card fx-chart-card">' +
+      '<div class="mt-chart-head">' +
+        '<div class="block-title">📈 최근 3개월 환율 추이</div>' +
+        '<div class="chips mt-modes">' + FX_MODES.map(function (m) {
+          return '<button type="button" class="chip ' + ((STATE.fxMode || 'usd') === m.key ? 'on' : '') +
+            '" data-fx-mode="' + m.key + '">' + m.label + '</button>';
+        }).join('') + '</div>' +
+      '</div>' +
+      '<div class="mt-chart-wrap"><div id="fxChartHost" class="mt-chart-host"></div>' +
+        '<div class="mt-tip tw-tip" id="fxTip" hidden></div></div>' +
+      '<p class="mt-note">' + escHtml(fx.note || '') + '</p>' +
+      '</div>';
+
+    html += twEtfCard(fx, '📊 국내 상장 환율 ETF',
+      '설정액 큰 순 · 현재가·등락은 수집 시점 기준',
+      '달러선물 = 원/달러 선물을 추종 · 달러인버스·레버리지는 일간 수익률의 −1배·2배라 오래 들고 있으면 가치가 흐려집니다 · ' +
+      '달러단기채 = 미국 단기금리(SOFR)에 달러로 예치하는 구조 · 국내에는 유로 환율 자체를 추종하는 ETF가 없어 ' +
+      '유로 노출 주식형(유로자산)으로 대신 표시합니다.');
+
+    html += twTaxCard(FX_TAX_ROWS, '💡 환테크 수단별 세금·비용', '무엇으로 달러·엔을 담을지 고르는 비교표',
+      '일반 개인·금융소득 종합과세 대상이 아닌 경우를 가정한 요약입니다. 세율·수수료·과세 방식은 ' +
+      '상품과 시점에 따라 달라지므로 가입 전 상품설명서와 세무 안내를 확인하세요.');
+
+    var warn = (fx.warnings || []).filter(Boolean);
+    html += foldNote('데이터 기준·한계', escHtml(fx.note || '') +
+      (warn.length ? '<ul>' + warn.map(function (w2) { return '<li>' + escHtml(w2) + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="hint" style="margin-top:6px">' + escHtml(o.disclaimer || '') + '</div>');
+    box.innerHTML = html;
+
+    $$('#fxBody [data-fx-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.fxMode = btn.getAttribute('data-fx-mode');
+        $$('#fxBody [data-fx-mode]').forEach(function (b) { b.classList.toggle('on', b === btn); });
+        drawFxChart();
+      });
+    });
+    drawFxChart();
+  }
+
+  /* ---------- 🏦 채권 투자 ---------- */
+  function renderBondInvest() {
+    var box = $('#bondinvestBody');
+    if (!box) return;
+    var bd = bdData();
+    if (!bd || !bd.available) {
+      box.innerHTML = '<div class="card"><div class="block-title">🏦 채권 투자</div>' +
+        '<div class="note">' + escHtml((bd && bd.note) || '채권·금리 데이터를 아직 받지 못했습니다.') +
+        ' 데이터는 평일 자동 수집(08:30·16:00) 뒤에 채워집니다.</div></div>';
+      return;
+    }
+    var o = bd.outlook || {};
+    var u10 = bdItem('US10Y') || {}, u30 = bdItem('US30Y') || {}, u5 = bdItem('US5Y') || {};
+    var kr3 = bdItem('KR3Y') || {}, kr10 = bdItem('KR10Y') || {}, kr5 = bdItem('KR5Y') || {};
+    var tlt = bdItem('TLT') || {}, ief = bdItem('IEF') || {}, shy = bdItem('SHY') || {};
+    var html = '';
+
+    html += '<div class="mt-ops three">' +
+      twOutlookCard(o.us_long, {
+        title: '미국 장기채 (TLT·30년)', cls: 'usb', dot: 'k1', price: twPriceSpan(tlt),
+        plan: [{ k: '단기', v: o.us_long && o.us_long.short }, { k: '중기', v: o.us_long && o.us_long.mid },
+               { k: '비중', v: o.us_long && o.us_long.weight }, { k: '헤지', v: o.us_long && o.us_long.hedge },
+               { k: '듀레이션', v: o.us_long && o.us_long.duration }]
+      }) +
+      twOutlookCard(o.kr_bond, {
+        title: '국내 국고채 (10·30년)', cls: 'krb', dot: 'k3', price: '',
+        plan: [{ k: '단기', v: o.kr_bond && o.kr_bond.short }, { k: '중기', v: o.kr_bond && o.kr_bond.mid },
+               { k: '비중', v: o.kr_bond && o.kr_bond.weight }, { k: '헤지', v: o.kr_bond && o.kr_bond.hedge },
+               { k: '듀레이션', v: o.kr_bond && o.kr_bond.duration }]
+      }) +
+      twOutlookCard(o.parking, {
+        title: '단기·파킹형 (CD·KOFR)', cls: 'park', dot: 'k2', price: '',
+        plan: [{ k: '단기', v: o.parking && o.parking.short }, { k: '중기', v: o.parking && o.parking.mid },
+               { k: '비중', v: o.parking && o.parking.weight }, { k: '헤지', v: o.parking && o.parking.hedge },
+               { k: '듀레이션', v: o.parking && o.parking.duration }]
+      }) + '</div>';
+
+    html += twMacroCard(bd, '📐 금리·스프레드 신호', '채권 가격을 움직이는 금리·커브·한미차');
+
+    html += '<div class="panel-head mt-sec"><h2>🏦 주요 금리·채권 벤치마크 &amp; 3개월 추이</h2>' +
+      '<p class="hint">금리는 %, 채권 ETF는 가격(USD) · 금리가 내려가면 채권 가격은 올라갑니다</p></div>';
+    html += '<div class="mt-kpis">' +
+      mtKpi('미 국채 10년', fmt(u10.value, 3), '%',
+        '<em class="' + cls(u10.change_20d_bp) + '">20일 ' + signed(u10.change_20d_bp, 0) + 'bp</em> · 일간 ' +
+        signed(u10.bp, 1) + 'bp', 'k1') +
+      mtKpi('미 국채 30년', fmt(u30.value, 3), '%',
+        '<em class="' + cls(u30.change_20d_bp) + '">20일 ' + signed(u30.change_20d_bp, 0) + 'bp</em> · 일간 ' +
+        signed(u30.bp, 1) + 'bp', 'k1') +
+      mtKpi('한국 국고채 10년', fmt(kr10.value, 3), '%',
+        '<em class="' + cls(kr10.bp) + '">일간 ' + signed(kr10.bp, 1) + 'bp</em>' +
+        (kr3.value !== null && kr3.value !== undefined ? ' · 3년 ' + fmt(kr3.value, 3) + '%' : ''), 'k3') +
+      mtKpi('한국 국고채 3년', fmt(kr3.value, 3), '%',
+        '5년 ' + fmt(kr5.value, 3) + '% · 커브(10−3) ' +
+        signed((kr10.value !== null && kr3.value !== null) ? (kr10.value - kr3.value) : null, 2) + '%p', 'k3') +
+      mtKpi('TLT (미 20년+ 장기채)', fmt(tlt.value, 2), ' USD',
+        '<em class="' + cls(tlt.change_20d) + '">20일 ' + pct(tlt.change_20d, 2) + '</em> · 듀레이션 16~17년', 'k2') +
+      mtKpi('IEF (미 7-10년 중기채)', fmt(ief.value, 2), ' USD',
+        '<em class="' + cls(ief.change_20d) + '">20일 ' + pct(ief.change_20d, 2) + '</em> · 듀레이션 7~8년', 'k2') +
+      mtKpi('SHY (미 1-3년 단기채)', fmt(shy.value, 2), ' USD',
+        '<em class="' + cls(shy.change_20d) + '">20일 ' + pct(shy.change_20d, 2) + '</em> · 듀레이션 1.8년', 'k2') +
+      '</div>';
+
+    html += '<div class="card mt-chart-card">' +
+      '<div class="mt-chart-head">' +
+        '<div class="block-title">📈 최근 3개월 금리·채권 가격</div>' +
+        '<div class="chips mt-modes">' + BD_MODES.map(function (m) {
+          return '<button type="button" class="chip ' + ((STATE.bdMode || 'rate') === m.key ? 'on' : '') +
+            '" data-bd-mode="' + m.key + '">' + m.label + '</button>';
+        }).join('') + '</div>' +
+      '</div>' +
+      '<div class="mt-chart-wrap"><div id="bdChartHost" class="mt-chart-host"></div>' +
+        '<div class="mt-tip tw-tip" id="bdTip" hidden></div></div>' +
+      '<p class="mt-note">미 국채 금리는 ^TNX·^TYX·^FVX 지수(일봉 종가), 채권 ETF는 달러 가격입니다. ' +
+      '한국 국고채는 일별 시계열을 쓰는 공개 소스가 없어 현재값만 표시합니다.</p>' +
+      '</div>';
+
+    html += twEtfCard(bd, '📊 국내 상장 채권 ETF',
+      '설정액 큰 순 · 현재가·등락은 수집 시점 기준',
+      '미국장기(H) = 환헤지, 미국장기(UH) = 환노출 · 국고채10년·30년은 국내 금리에 직접 반응하고 ' +
+      '파킹형(MMF·CD·KOFR)은 원금 변동이 거의 없는 대기자금용입니다.');
+
+    html += twTaxCard(BD_TAX_ROWS, '💡 채권 투자 수단별 세금·비용', '직접매수·ETF·파킹·예금 비교',
+      '일반 개인·금융소득 종합과세 대상이 아닌 경우를 가정한 요약입니다. 세율·수수료·과세 방식은 ' +
+      '상품과 시점에 따라 달라지므로 가입 전 상품설명서와 세무 안내를 확인하세요.');
+
+    var warn = (bd.warnings || []).filter(Boolean);
+    html += foldNote('데이터 기준·한계', escHtml(bd.note || '') +
+      (warn.length ? '<ul>' + warn.map(function (w2) { return '<li>' + escHtml(w2) + '</li>'; }).join('') + '</ul>' : '') +
+      '<div class="hint" style="margin-top:6px">' + escHtml(o.disclaimer || '') + '</div>');
+    box.innerHTML = html;
+
+    $$('#bondinvestBody [data-bd-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.bdMode = btn.getAttribute('data-bd-mode');
+        $$('#bondinvestBody [data-bd-mode]').forEach(function (b) { b.classList.toggle('on', b === btn); });
+        drawBdChart();
+      });
+    });
+    drawBdChart();
+  }
+
+
   function renderPortfolio() {
     var box = $('#portfolioBody');
     if (!box || !STATE.data) return;
@@ -18583,6 +19248,11 @@
       // 🪙 금·은 투자 — 렌더·차트 점검용
       renderMetals: renderMetals, drawMetalsChart: drawMetalsChart,
       metalsMode: function (m) { if (m) STATE.mtMode = m; return STATE.mtMode || 'both'; },
+      // 💱 환율 투자 · 🏦 채권 투자 — 렌더·차트 점검용
+      renderFxInvest: renderFxInvest, drawFxChart: drawFxChart, fxChartModel: fxChartModel,
+      renderBondInvest: renderBondInvest, drawBdChart: drawBdChart, bdChartModel: bdChartModel,
+      fxMode: function (m) { if (m) STATE.fxMode = m; return STATE.fxMode || 'usd'; },
+      bdMode: function (m) { if (m) STATE.bdMode = m; return STATE.bdMode || 'rate'; },
       // ④ 실전 3종(매물대·상대강도·주봉 일치) 자체 점검용
       vpCalc: vpCalc, rsCalc: rsCalc, rsBenchOf: rsBenchOf, weekCalc: weekCalc, mtfBadge: mtfBadge,
       // ⚡ 추세전환감지 시점 판정 자체 점검용 — 오늘 행동 배지·툴팁 판정을 합성 데이터로 확인한다

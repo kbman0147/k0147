@@ -137,12 +137,12 @@ button { font-family: inherit; }
 .icon-btn:active { transform: scale(.96); }
 
 /* ---------- 1차 메뉴(대메뉴) ----------
-   데스크톱: 7개 메뉴를 같은 폭의 한 줄로(가운데 정렬). 좁아지면 모바일 4+3 그리드.
+   데스크톱: 8개 메뉴를 같은 폭의 한 줄로(가운데 정렬). 좁아지면 모바일 4+4 그리드.
    모양은 알약이 아닌 '둥근 사각 세그먼트'(11px)로, 비활성은 카드 톤·활성은 꽉 채운 진한 색.
    2차 하위 탭(.subnav)은 배경 없는 밑줄 탭이라 두 층이 한눈에 구분된다. */
 .tabs {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 5px;
   /* 본문(최대 1280px)과 같은 폭을 넘지 않게 좌우 여백을 넓혀 가운데 정렬한다. */
   padding: 7px max(18px, calc((100% - 1280px) / 2)) 8px;
@@ -1012,11 +1012,11 @@ select:focus, input:focus { outline: 2px solid var(--accent-soft); border-color:
 .pf-opt.sell { color: var(--down); border-color: color-mix(in srgb, var(--down) 35%, transparent); }
 .pf-opt em { font-style: normal; font-weight: 400; color: var(--text-faint); }
 
-/* 탭이 9개 — 태블릿 폭(1024~1199px)에서도 한 줄로 놓고, 이모지를 빼 폭을 아낀다. */
+/* 탭이 8개 — 태블릿 폭(1024~1199px)에서도 한 줄로 놓고, 이모지를 빼 폭을 아낀다. */
 @media (max-width: 1199px) and (min-width: 1024px) {
   .tabs {
     display: grid;
-    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 5px; padding: 7px 12px 8px;
     overflow: visible;
   }
@@ -1207,13 +1207,14 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 }
 
 /* ---------- 좁은 화면 상단 메뉴 ----------
-   9개 메뉴가 스와이프 없이 한눈에 들어오게 한다.
-   · 761~1023px: 9칸 한 줄(짧은 이름)
-   · 760px 이하: 3×3 그리드 — 9개가 남김없이 떨어지고 이름이 잘리지 않는다. */
+   8개 메뉴가 스와이프 없이 한눈에 들어오게 한다.
+   · 761~1023px: 12칸 그리드에 각 메뉴 span 3 → 한 줄 4개 × 2줄(4+4)
+   · 760px 이하: 같은 4+4(짧은 이름·좁은 글자로 맞춤)
+   → 8개가 남김없이 떨어지고 이름이 잘리지 않는다. */
 @media (max-width: 1023px) {
   .tabs {
     display: grid;
-    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-auto-rows: 1fr;
     justify-content: stretch;
     gap: 4px;
@@ -1223,29 +1224,22 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
   }
   .tab {
     display: grid; place-items: center;
-    grid-column: span 1;
+    grid-column: span 3;
     width: 100%; min-width: 0; max-width: none;
     margin: 0; padding: 8px 2px;
     font-size: 12.5px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; overflow: visible; text-overflow: ellipsis;
     border-radius: 10px;
   }
   .tab .t-ico, .tab .t-full { display: none; }
   .tab .t-short { display: inline; }
 }
-@media (max-width: 760px) {
-  .tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px;
-  }
-  .tab { padding: 9px 3px; font-size: 13px; }
-}
 @media (max-width: 400px) {
   .tabs { gap: 4px; padding: 6px 7px 7px; }
-  .tab { padding: 7px 1px; font-size: 12px; border-radius: 10px; }
+  .tab { padding: 7px 1px; font-size: 11.5px; border-radius: 10px; letter-spacing: -.03em; }
 }
 @media (max-width: 340px) {
-  .tab { font-size: 11px; padding: 7px 1px; letter-spacing: -.03em; }
+  .tab { font-size: 10.5px; padding: 7px 0; letter-spacing: -.04em; }
 }
 
 /* ---------- 지수·시황 첫 화면: 시황 스트립 + 오늘의 요약 2단 ---------- */
@@ -6241,3 +6235,71 @@ html[data-theme="light"] { --mt-gold: #a27600; --mt-silver: #64748b; }
   .mt-chart-card, .mt-etf, .mt-tax, .mt-ratio { padding: 11px 11px 10px; }
   .mt-plan-row { grid-template-columns: 30px minmax(0, 1fr); }
 }
+
+/* ======================================================================================
+   💱 환율 투자 · 🏦 채권 투자 — 금·은 투자(.mt-*)의 카드·표·형광펜을 그대로 쓰고,
+   통화·채권 계열의 색(--tw-*)과 공용 추이 차트(.tw-*)만 더한다.
+   ====================================================================================== */
+:root { --tw-1: #4c9ffe; --tw-2: #f0883e; --tw-3: #4ec78a; }
+html[data-theme="light"] { --tw-1: #1f6fd0; --tw-2: #c26512; --tw-3: #17865a; }
+
+/* 투자의견 카드 왼쪽 포인트 색 — 통화·자산별로 구분 */
+.mt-op.usd { border-left-color: var(--tw-1); }
+.mt-op.jpy { border-left-color: var(--tw-2); }
+.mt-op.usb { border-left-color: var(--tw-1); }
+.mt-op.krb { border-left-color: var(--tw-3); }
+.mt-op.park { border-left-color: var(--tw-2); }
+.mt-dot.k1 { background: var(--tw-1); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tw-1) 22%, transparent); }
+.mt-dot.k2 { background: var(--tw-2); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tw-2) 22%, transparent); }
+.mt-dot.k3 { background: var(--tw-3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tw-3) 22%, transparent); }
+
+/* 채권은 카드가 3장 — 넓은 화면에서 3열, 좁아지면 1열(기존 .mt-ops 규칙을 그대로 따른다) */
+.mt-ops.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1180px) {
+  .mt-ops.three { grid-template-columns: minmax(0, 1fr); }
+}
+.mt-ops.three .mt-op { padding: 13px 14px 11px; }
+/* 3열 카드는 폭이 좁아 '듀레이션' 같은 네 글자 항목명이 줄바꿈되지 않게 이름 칸을 넓힌다. */
+.mt-ops.three .mt-plan-row { grid-template-columns: 48px minmax(0, 1fr); }
+.mt-ops.three .mt-plan-row b { white-space: nowrap; }
+.mt-ops.three .mt-op-score > b { font-size: 24px; }
+.mt-ops.three .mt-op-price { margin-left: 0; width: 100%; }
+
+/* 시세 KPI — 통화·자산별 강조색 */
+.mt-kpi.k1 .mt-kpi-val { color: var(--tw-1); }
+.mt-kpi.k2 .mt-kpi-val { color: var(--tw-2); }
+.mt-kpi.k3 .mt-kpi-val { color: var(--tw-3); }
+
+/* 유형 배지 — 단기·대기자금(파킹) */
+.mt-badge.cash {
+  color: var(--tw-3); border-color: color-mix(in srgb, var(--tw-3) 45%, transparent);
+  background: color-mix(in srgb, var(--tw-3) 12%, transparent);
+}
+
+/* 공용 추이 차트 */
+.tw-chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+.tw-axis { font-size: 10px; fill: var(--text-faint); font-family: var(--mono); }
+.tw-axis.alt { fill: var(--text-dim); }
+.tw-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.tw-area { stroke: none; }
+.tw-dot { stroke: var(--card); stroke-width: 2; }
+.tw-hdot { stroke: var(--card); stroke-width: 2; }
+.tw-line.tw-c1 { stroke: var(--tw-1); }
+.tw-line.tw-c2 { stroke: var(--tw-2); }
+.tw-line.tw-c3 { stroke: var(--tw-3); }
+.tw-dot.tw-c1, .tw-hdot.tw-c1 { fill: var(--tw-1); }
+.tw-dot.tw-c2, .tw-hdot.tw-c2 { fill: var(--tw-2); }
+.tw-dot.tw-c3, .tw-hdot.tw-c3 { fill: var(--tw-3); }
+.tw-legend-row { margin: 4px 0 0; }
+.mt-legend i.tw-c1 { background: var(--tw-1); }
+.mt-legend i.tw-c2 { background: var(--tw-2); }
+.mt-legend i.tw-c3 { background: var(--tw-3); }
+.tw-tip span b { font-weight: 800; }
+.tw-tip span.tw-c1 b { color: var(--tw-1); }
+.tw-tip span.tw-c2 b { color: var(--tw-2); }
+.tw-tip span.tw-c3 b { color: var(--tw-3); }
+
+/* 💡 수단별 세금·비용 표 — 설명이 길어 줄바꿈을 허용한다(가로 스크롤 없이 카드 폭에 맞춤). */
+.mt-tax-table th, .mt-tax-table td { white-space: normal; word-break: keep-all; }
+.mt-tax-table td.name-cell { min-width: 118px; }
+.mt-tax-table td.m-wide { color: var(--text-dim); }

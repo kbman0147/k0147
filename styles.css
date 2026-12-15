@@ -6332,3 +6332,86 @@ html[data-theme="light"] { --tw-1: #1f6fd0; --tw-2: #c26512; --tw-3: #17865a; }
 .mt-tax-table th, .mt-tax-table td { white-space: normal; word-break: keep-all; }
 .mt-tax-table td.name-cell { min-width: 118px; }
 .mt-tax-table td.m-wide { color: var(--text-dim); }
+
+/* ================================================================ 수급 탭 — 외국인 누적 순매수 추이
+   기간(5·20·60·120·200일) × 시장(코스피+코스닥/코스피/코스닥) × 지수 겹쳐 보기.
+   왼쪽 축 = 외국인 누적 순매수(억원·조), 오른쪽 축 = 지수 등락률(기간 첫날 0%). */
+:root { --ft-kospi: #e0a92b; --ft-kosdaq: #a970f5; }
+html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
+
+.ft-card { padding: 12px 13px 10px; }
+.ft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ft-head .block-title { margin-bottom: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.ft-meta { font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ft-ctrls { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 9px 0 0; align-items: center; }
+.ft-group { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ft-glabel { font-size: 10px; color: var(--text-faint); font-weight: 700; letter-spacing: .02em; margin-right: 1px; }
+.ft-group .chip { padding: 3px 9px; font-size: 11px; }
+.ft-tick { display: inline-block; width: 9px; opacity: 0; margin-right: 2px; }
+.chip.on .ft-tick { opacity: 1; }
+.ft-idx-chip.on { background: var(--bg-soft); color: var(--text); border-color: var(--text-faint); }
+.ft-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 5px; margin-top: 10px; }
+.ft-stat { background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.ft-stat-l { display: block; font-size: 9.5px; color: var(--text-faint); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-stat > b { display: block; margin-top: 1px; font-size: 13.5px; font-weight: 800; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-stat > b.up { color: var(--up); }
+.ft-stat > b.down { color: var(--down); }
+.ft-stat > b.flat { color: var(--text-dim); }
+.ft-stat small { display: block; margin-top: 1px; font-size: 9.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ft-stat.kospi > b { color: var(--ft-kospi); }
+.ft-stat.kosdaq > b { color: var(--ft-kosdaq); }
+.ft-chart-wrap { position: relative; margin-top: 8px; }
+.ft-chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+.ft-axis { font-size: 10px; fill: var(--text-faint); font-family: var(--mono); }
+.ft-axis.pct { fill: var(--text-dim); }
+.ft-axis.zero { fill: var(--text-dim); font-weight: 700; }
+.ft-line { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ft-line.cum { stroke-width: 2.6; }
+.ft-line.cum.up { stroke: var(--up); }
+.ft-line.cum.down { stroke: var(--down); }
+.ft-line.cum.flat { stroke: var(--text-dim); }
+.ft-line.kospi { stroke: var(--ft-kospi); }
+.ft-line.kosdaq { stroke: var(--ft-kosdaq); }
+.ft-area { stroke: none; }
+.ft-area.up { fill: color-mix(in srgb, var(--up) 22%, transparent); }
+.ft-area.down { fill: color-mix(in srgb, var(--down) 22%, transparent); }
+.ft-zero { stroke: var(--text-dim); stroke-width: 1; stroke-opacity: .55; stroke-dasharray: 4 3; }
+.ft-zero.pct { stroke: var(--text-faint); stroke-opacity: .4; stroke-width: 1; stroke-dasharray: 2 3; }
+.ft-dot { stroke: var(--card); stroke-width: 2; }
+.ft-dot.cum.up { fill: var(--up); }
+.ft-dot.cum.down { fill: var(--down); }
+.ft-dot.cum.flat { fill: var(--text-dim); }
+.ft-dot.kospi { fill: var(--ft-kospi); }
+.ft-dot.kosdaq { fill: var(--ft-kosdaq); }
+.ft-hdot { stroke: var(--card); stroke-width: 2; }
+.ft-hdot.cum { fill: var(--text); }
+.ft-hdot.kospi { fill: var(--ft-kospi); }
+.ft-hdot.kosdaq { fill: var(--ft-kosdaq); }
+.ft-legend { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 10.5px; color: var(--text-faint); font-weight: 600; }
+.ft-legend i { width: 13px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 4px; }
+.ft-legend i.cum { background: linear-gradient(180deg, var(--up) 0 50%, var(--down) 50% 100%); height: 4px; }
+.ft-legend i.kospi { background: var(--ft-kospi); }
+.ft-legend i.kosdaq { background: var(--ft-kosdaq); }
+.ft-tip[hidden] { display: none; }
+.ft-tip {
+  position: absolute; top: 2px; transform: translateX(-50%); display: grid; gap: 1px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 9px; box-shadow: var(--shadow);
+  padding: 6px 9px; font-size: 11.5px; line-height: 1.5; white-space: nowrap; pointer-events: none; z-index: 3;
+}
+.ft-tip > b { font-size: 10.5px; color: var(--text-faint); font-weight: 700; }
+.ft-tip span { color: var(--text-dim); }
+.ft-tip span b { color: var(--text); font-weight: 800; }
+.ft-tip b.up, .ft-tip em.up { color: var(--up); }
+.ft-tip b.down, .ft-tip em.down { color: var(--down); }
+.ft-tip em { font-style: normal; font-weight: 700; }
+.ft-tip span.ft-t-idx.kospi b { color: var(--ft-kospi); }
+.ft-tip span.ft-t-idx.kosdaq b { color: var(--ft-kosdaq); }
+.ft-note { margin: 7px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--text-faint); word-break: keep-all; }
+.ft-card .so-tip { margin-top: 9px; }
+
+@media (max-width: 640px) {
+  .ft-ctrls { gap: 5px 8px; }
+  .ft-group .chip { padding: 3px 8px; font-size: 10.5px; }
+  .ft-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ft-stat > b { font-size: 12.5px; }
+}

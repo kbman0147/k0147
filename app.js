@@ -3314,6 +3314,535 @@
       '</div>';
   }
 
+  /* ================================================================ 수급 탭: 외국인 누적 순매수 추이
+     코스피·코스닥 200거래일의 외국인 순매수(억원)와 지수 종가를 기간(5·20·60·120·200일)별 누적선으로 겹쳐 본다.
+     값은 scripts/fetch_data.py 가 만든 supply.foreign_trend(과거→현재) 를 그대로 쓰고 화면에서 새 숫자를 만들지 않는다. */
+
+  var FT_PERIODS = [5, 20, 60, 120, 200];
+  var FT_PERIOD_DEFAULT = 20;
+  var FT_MARKETS = [
+    { key: 'both', label: '코스피+코스닥' },
+    { key: 'kospi', label: '코스피' },
+    { key: 'kosdaq', label: '코스닥' }
+  ];
+  var FT_IDX = [{ key: 'kospi', label: '코스피 지수' }, { key: 'kosdaq', label: '코스닥 지수' }];
+
+  function ftMeta() { return ((STATE.data || {}).supply || {}).foreign_trend_meta || {}; }
+
+  function ftRows() {
+    var t = ((STATE.data || {}).supply || {}).foreign_trend;
+    return (t && t.length) ? t : [];
+  }
+
+  function ftPeriodKey() {
+    var k = Number(STATE.ftPeriod);
+    return FT_PERIODS.indexOf(k) >= 0 ? k : FT_PERIOD_DEFAULT;
+  }
+
+  function ftMarketKey() {
+    for (var i = 0; i < FT_MARKETS.length; i++) if (FT_MARKETS[i].key === STATE.ftMarket) return STATE.ftMarket;
+    return 'both';
+  }
+
+  function ftMarketLabel(key) {
+    for (var i = 0; i < FT_MARKETS.length; i++) if (FT_MARKETS[i].key === key) return FT_MARKETS[i].label;
+    return '코스피+코스닥';
+  }
+
+  function ftIdxOn(which) {
+    var m = STATE.ftIdx || {};
+    return m[which] !== false;
+  }
+
+  function ftLast(arr) {
+    if (!arr) return null;
+    for (var i = arr.length - 1; i >= 0; i--) {
+      var v = arr[i];
+      if (v !== null && v !== undefined && !isNaN(v)) return v;
+    }
+    return null;
+  }
+
+  function ftLastIdx(arr) {
+    for (var i = arr.length - 1; i >= 0; i--) {
+      var v = arr[i];
+      if (v !== null && v !== undefined && !isNaN(v)) return i;
+    }
+    return -1;
+  }
+
+  /* 억원 → '−2조 4,500억' 처럼 조·억을 함께 읽히게 (누적이 수조까지 커진다). */
+  function ftWon(v) {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    var a = Math.abs(v), jo = Math.floor(a / 10000), eok = Math.round(a % 10000);
+    if (eok === 10000) { jo += 1; eok = 0; }
+    var s = v < 0 ? '-' : '+';
+    if (jo > 0 && eok > 0) return s + fmt(jo) + '조 ' + fmt(eok) + '억';
+    if (jo > 0) return s + fmt(jo) + '조';
+    return s + fmt(eok) + '억';
+  }
+
+  /* 축 눈금 표기 — 같은 축 안에서 단위가 섞이지 않게 범위 폭으로 조/억을 정한다. */
+  function ftQty(v, jo) {
+    if (v === null || v === undefined || isNaN(v)) return '—';
+    if (jo) return (v / 10000).toFixed(1) + '조';
+    return fmt(Math.round(v)) + '억';
+  }
+
+  /* 선택 기간 × 시장의 누적·일별·지수 시계열. cum 은 값이 있는 첫날부터 쌓는다(없는 과거를 0으로 채우지 않음). */
+  function ftSeriesData() {
+    var rows = ftRows(), p = ftPeriodKey(), mkt = ftMarketKey();
+    var key = mkt === 'kospi' ? 'kospi_foreign' : (mkt === 'kosdaq' ? 'kosdaq_foreign' : 'total_foreign');
+    var win = rows.slice(Math.max(0, rows.length - p));
+    var dates = [], daily = [], cum = [], kc = [], qc = [], acc = null;
+    win.forEach(function (r) {
+      dates.push(r.date);
+      var v = (typeof r[key] === 'number') ? r[key] : null;
+      daily.push(v);
+      if (v !== null) acc = (acc === null ? 0 : acc) + v;
+      cum.push(acc);
+      kc.push(typeof r.kospi_close === 'number' ? r.kospi_close : null);
+      qc.push(typeof r.kosdaq_close === 'number' ? r.kosdaq_close : null);
+    });
+    function rel(arr) {
+      var base = null;
+      for (var i = 0; i < arr.length; i++) if (arr[i] !== null) { base = arr[i]; break; }
+      return arr.map(function (v) { return (v === null || !base) ? null : (v / base - 1) * 100; });
+    }
+    return { dates: dates, daily: daily, cum: cum, kospi: kc, kosdaq: qc,
+             kospiPct: rel(kc), kosdaqPct: rel(qc), period: p, market: mkt };
+  }
+
+  function ftLegendHtml(showK, showQ) {
+    return '<span class="ft-legend" id="ftLegend"><i class="cum"></i>외국인 누적' +
+      (showK ? '<i class="kospi"></i>코스피' : '') +
+      (showQ ? '<i class="kosdaq"></i>코스닥' : '') + '</span>';
+  }
+
+  function ftStatsHtml(d) {
+    var cum = ftLast(d.cum);
+    var kp = ftLast(d.kospiPct), qp = ftLast(d.kosdaqPct);
+    var kl = ftLast(d.kospi), ql = ftLast(d.kosdaq);
+    var buy = 0, sell = 0, flat = 0;
+    d.daily.forEach(function (v) {
+      if (v === null || v === undefined) return;
+      if (v > 0) buy++; else if (v < 0) sell++; else flat++;
+    });
+    var days = d.daily.filter(function (v) { return v !== null && v !== undefined; }).length;
+    var mk = ftMarketLabel(d.market);
+    var cumLabel = d.period + '일 누적 순매수';
+    var cells = [];
+
+    cells.push('<div class="ft-stat cum">' +
+      '<span class="ft-stat-l">' + cumLabel + '</span>' +
+      '<b class="' + cls(cum) + '">' + ftWon(cum) + '</b>' +
+      '<small>' + escHtml(mk) + ' · 외국인 현물</small></div>');
+
+    cells.push('<div class="ft-stat kospi">' +
+      '<span class="ft-stat-l">코스피 ' + d.period + '일</span>' +
+      '<b class="' + cls(kp) + '">' + pct(kp, 2) + '</b>' +
+      '<small>' + fmt(kl, 2) + ' pt</small></div>');
+
+    cells.push('<div class="ft-stat kosdaq">' +
+      '<span class="ft-stat-l">코스닥 ' + d.period + '일</span>' +
+      '<b class="' + cls(qp) + '">' + pct(qp, 2) + '</b>' +
+      '<small>' + fmt(ql, 2) + ' pt</small></div>');
+
+    cells.push('<div class="ft-stat days">' +
+      '<span class="ft-stat-l">순매수 / 순매도 일수</span>' +
+      '<b>' + buy + '일 / ' + sell + '일</b>' +
+      '<small>' + days + '거래일 중' + (flat ? ' · 보합 ' + flat + '일' : '') + '</small></div>');
+
+    return cells.join('');
+  }
+
+  /* 받침에 맞춰 조사를 고른다('코스닥는' → '코스닥은'). */
+  function ftJosa(word, withBatchim, noBatchim) {
+    var s2 = String(word || '');
+    if (!s2) return noBatchim;
+    var c = s2.charCodeAt(s2.length - 1);
+    if (c < 0xAC00 || c > 0xD7A3) return noBatchim;
+    return ((c - 0xAC00) % 28) ? withBatchim : noBatchim;
+  }
+
+  /* 수급과 지수의 방향이 같은지, 최근 5일이 기간 방향에서 돌아섰는지를 한 줄로 읽어 준다. */
+  function ftReadHtml(d) {
+    var cum = ftLast(d.cum);
+    if (cum === null) return '';
+    var mkt = d.market;
+    var ref = mkt === 'both' ? ftLast(d.kospiPct) : (mkt === 'kospi' ? ftLast(d.kospiPct) : ftLast(d.kosdaqPct));
+    var refName = (mkt === 'kosdaq') ? '코스닥' : '코스피';
+    var tail = d.daily.slice(-5).filter(function (v) { return v !== null && v !== undefined; });
+    var t5 = tail.length ? tail.reduce(function (a, b) { return a + b; }, 0) : null;
+    var line;
+    if (ref === null) {
+      line = '외국인은 ' + d.period + '일간 <b>' + ftWon(cum) + '</b>을 순매수했습니다.';
+    } else if (cum > 0 && ref > 0) {
+      line = '외국인이 <b>' + ftWon(cum) + '</b> 순매수한 동안 ' + refName + '도 <b>' + pct(ref, 2) +
+        '</b> 올라, 수급이 지수를 끌어올린 구간입니다.';
+    } else if (cum > 0 && ref <= 0) {
+      line = '외국인은 <b>' + ftWon(cum) + '</b> 순매수인데 ' + refName + ftJosa(refName, '은', '는') +
+        ' <b>' + pct(ref, 2) + '</b> 내렸습니다. 국내 매도 물량을 외국인이 받아낸 구간이라, ' +
+        '수급만 보면 바닥 다지기에 가깝습니다.';
+    } else if (cum <= 0 && ref > 0) {
+      line = '외국인은 <b>' + ftWon(cum) + '</b> 순매도인데 ' + refName + ftJosa(refName, '은', '는') +
+        ' <b>' + pct(ref, 2) + '</b> 올랐습니다. 개인·기관이 물량을 받아낸 장이라, ' +
+        '외국인이 돌아오면 탄력이 붙는 자리입니다.';
+    } else {
+      line = '외국인 순매도(<b>' + ftWon(cum) + '</b>)와 ' + refName + ' 하락(<b>' + pct(ref, 2) +
+        '</b>)이 겹쳤습니다. 수급이 매수로 돌아서는지가 반등의 첫 조건입니다.';
+    }
+    var turn = '';
+    if (t5 !== null && t5 !== 0 && d.period > 5) {
+      if (t5 > 0 && cum < 0) turn = ' 최근 5일은 <b>' + ftWon(t5) + '</b>로 매수 전환했습니다.';
+      else if (t5 < 0 && cum > 0) turn = ' 최근 5일은 <b>' + ftWon(t5) + '</b>로 매도 전환했습니다.';
+      else turn = ' 최근 5일 누적은 ' + ftWon(t5) + '으로 기간 방향과 같습니다.';
+    }
+    return '<div class="so-tip"><b>그래서 어떻게?</b> ' + line + turn + '</div>';
+  }
+
+  function ftChartHtml() {
+    var d = ftSeriesData();
+    var host = $('#ftChartHost');
+    if (!d.dates.length) {
+      return '<div class="note">외국인 누적 순매수 시계열을 아직 받지 못했습니다. 다음 수집(평일 08:30·30분 간격) 뒤에 다시 확인해 주세요.</div>';
+    }
+    if (d.dates.length < 2) {
+      return '<div class="note">선택한 기간(' + d.period + '일)의 거래일이 2일 이상 모여야 차트를 그릴 수 있습니다.</div>';
+    }
+    function hasVal(a) { return a.some(function (v) { return v !== null && v !== undefined; }); }
+    var W = Math.max(300, (host && host.clientWidth) || 0);
+    var narrow = W <= 620;
+    var H = narrow ? 212 : 286, L = narrow ? 48 : 54, R = narrow ? 46 : 50, T = 14, B = 24;
+    var n = d.dates.length;
+    var showK = ftIdxOn('kospi') && hasVal(d.kospiPct);
+    var showQ = ftIdxOn('kosdaq') && hasVal(d.kosdaqPct);
+
+    function dom(arr, zero) {
+      var vals = arr.filter(function (v) { return v !== null && v !== undefined && !isNaN(v); });
+      if (!vals.length) return [0, 1];
+      var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+      if (zero) { mn = Math.min(mn, 0); mx = Math.max(mx, 0); }
+      if (mn === mx) { mn -= 1; mx += 1; }
+      var pad = (mx - mn) * 0.08;
+      return [mn - pad, mx + pad];
+    }
+    var ra = dom(d.cum, true);
+    var idxVals = [];
+    if (showK) idxVals = idxVals.concat(d.kospiPct);
+    if (showQ) idxVals = idxVals.concat(d.kosdaqPct);
+    var rb = dom(idxVals, true);
+    var xf = function (i) { return L + (W - L - R) * (n === 1 ? 0.5 : i / (n - 1)); };
+    var ya = function (v) { return T + (H - T - B) * (1 - (v - ra[0]) / (ra[1] - ra[0])); };
+    var yb = function (v) { return T + (H - T - B) * (1 - (v - rb[0]) / (rb[1] - rb[0])); };
+    var yz = ya(0), yb0 = yb(0);
+
+    var joUnit = (ra[1] - ra[0]) >= 10000;   // 1조 이상 범위만 조 단위로 적는다(작으면 억이 더 읽힌다)
+    var grid = '', i, gy, va, vb;
+    for (i = 0; i <= 3; i++) {
+      gy = T + (H - T - B) * i / 3;
+      va = ra[1] - (ra[1] - ra[0]) * i / 3;
+      vb = rb[1] - (rb[1] - rb[0]) * i / 3;
+      grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
+        '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>';
+      grid += '<text class="ft-axis" x="' + (L - 6) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end">' +
+        ftQty(va, joUnit) + '</text>';
+      /* 지수 0% 선이 이 눈금 바로 옆에 있으면 '0%' 표시와 겹치므로 눈금 숫자를 비운다. */
+      if ((showK || showQ) && Math.abs(yb(0) - gy) > 14) {
+        grid += '<text class="ft-axis pct" x="' + (W - R + 6) + '" y="' + (gy + 3.4).toFixed(1) +
+          '" text-anchor="start">' + pct(vb, 1) + '</text>';
+      }
+    }
+    /* 0 기준선 — 왼쪽은 외국인 누적 0억, 오른쪽은 지수 0%(기간 첫날)이라 자리가 다르면 둘 다 그린다. */
+    var zero = '<line class="ft-zero" x1="' + L + '" y1="' + yz.toFixed(1) + '" x2="' + (W - R) +
+      '" y2="' + yz.toFixed(1) + '"/>' +
+      '<text class="ft-axis zero" x="' + (L - 6) + '" y="' + (yz + 3.4).toFixed(1) + '" text-anchor="end">0</text>';
+    if ((showK || showQ) && Math.abs(yb0 - yz) > 10) {
+      zero += '<line class="ft-zero pct" x1="' + L + '" y1="' + yb0.toFixed(1) + '" x2="' + (W - R) +
+        '" y2="' + yb0.toFixed(1) + '"/>' +
+        '<text class="ft-axis pct" x="' + (W - R + 6) + '" y="' + (yb0 + 3.4).toFixed(1) +
+        '" text-anchor="start">0%</text>';
+    }
+
+    function tickLabel(s) {
+      return d.period >= 120 ? s.slice(2, 4) + '.' + s.slice(5, 7) : s.slice(5, 7) + '.' + s.slice(8, 10);
+    }
+    var tn = narrow ? 3 : 5, ticks = [];
+    for (i = 0; i < tn; i++) ticks.push(Math.round((n - 1) * i / (tn - 1)));
+    var xlab = ticks.map(function (k) {
+      var tx = xf(k).toFixed(1);
+      /* 마지막 눈금은 오른쪽 축 숫자와 겹치지 않게 오른쪽 정렬한다. */
+      var anchor = k === n - 1 ? 'end' : (k === 0 ? 'start' : 'middle');
+      return '<line x1="' + tx + '" y1="' + (H - B) + '" x2="' + tx + '" y2="' + (H - B + 4) +
+          '" stroke="var(--text-faint)" stroke-width="1" stroke-opacity=".5"/>' +
+        '<text class="ft-axis" x="' + tx + '" y="' + (H - B + 16) + '" text-anchor="' + anchor + '">' +
+        escHtml(tickLabel(d.dates[k])) + '</text>';
+    }).join('');
+
+    function pts(arr, yf) {
+      var out = [], k, v;
+      for (k = 0; k < n; k++) {
+        v = arr[k];
+        if (v === null || v === undefined) continue;
+        out.push(xf(k).toFixed(1) + ',' + yf(v).toFixed(1));
+      }
+      return out.join(' ');
+    }
+    function endDot(arr, yf, cls2) {
+      var k = ftLastIdx(arr);
+      if (k < 0) return '';
+      return '<circle class="ft-dot ' + cls2 + '" cx="' + xf(k).toFixed(1) + '" cy="' +
+        yf(arr[k]).toFixed(1) + '" r="3.2"/>';
+    }
+    /* 누적선과 0선 사이를 채운다 — 0 위는 빨강, 아래는 파랑(양수 매수/음수 매도). */
+    function areaToZero(arr) {
+      var s = '', started = false, firstX = '', lastX = '', k, v;
+      for (k = 0; k < n; k++) {
+        v = arr[k];
+        if (v === null || v === undefined) continue;
+        s += (started ? 'L' : 'M') + xf(k).toFixed(1) + ',' + ya(v).toFixed(1);
+        if (!started) { firstX = xf(k).toFixed(1); started = true; }
+        lastX = xf(k).toFixed(1);
+      }
+      if (!started) return '';
+      return s + 'L' + lastX + ',' + yz.toFixed(1) + 'L' + firstX + ',' + yz.toFixed(1) + 'Z';
+    }
+
+    var cumLast = ftLast(d.cum);
+    var cumCls = cumLast > 0 ? 'up' : (cumLast < 0 ? 'down' : 'flat');
+    var area = areaToZero(d.cum);
+    var clipUpH = Math.max(0, yz - T).toFixed(1);
+    var clipDnH = Math.max(0, (H - B) - yz).toFixed(1);
+    var cumPts = pts(d.cum, ya);
+    var kPts = showK ? pts(d.kospiPct, yb) : '';
+    var qPts = showQ ? pts(d.kosdaqPct, yb) : '';
+
+    STATE.ftGeo = { W: W, H: H, L: L, R: R, T: T, B: B, n: n, ser: d,
+                    ya: ya, yb: yb, showK: showK, showQ: showQ };
+
+    var aria = '최근 ' + d.period + '거래일 외국인 누적 순매수와 코스피·코스닥 지수 추이';
+    return '<svg class="ft-chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H +
+        '" role="img" aria-label="' + escHtml(aria) + '">' +
+      '<defs>' +
+        '<clipPath id="ftClipUp"><rect x="' + L + '" y="' + T + '" width="' + (W - L - R) +
+          '" height="' + clipUpH + '"/></clipPath>' +
+        '<clipPath id="ftClipDn"><rect x="' + L + '" y="' + yz.toFixed(1) + '" width="' + (W - L - R) +
+          '" height="' + clipDnH + '"/></clipPath>' +
+      '</defs>' +
+      grid + zero +
+      (area ? '<path class="ft-area up" d="' + area + '" clip-path="url(#ftClipUp)"/>' : '') +
+      (area ? '<path class="ft-area down" d="' + area + '" clip-path="url(#ftClipDn)"/>' : '') +
+      (kPts ? '<polyline class="ft-line kospi" points="' + kPts + '"/>' : '') +
+      (qPts ? '<polyline class="ft-line kosdaq" points="' + qPts + '"/>' : '') +
+      (cumPts ? '<polyline class="ft-line cum up" points="' + cumPts + '" clip-path="url(#ftClipUp)"/>' : '') +
+      (cumPts ? '<polyline class="ft-line cum down" points="' + cumPts + '" clip-path="url(#ftClipDn)"/>' : '') +
+      xlab +
+      (showK ? endDot(d.kospiPct, yb, 'kospi') : '') +
+      (showQ ? endDot(d.kosdaqPct, yb, 'kosdaq') : '') +
+      (cumLast !== null ? endDot(d.cum, ya, 'cum ' + cumCls) : '') +
+      '<line class="ft-cross" x1="0" y1="' + T + '" x2="0" y2="' + (H - B) +
+        '" stroke="var(--text-faint)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>' +
+      '<circle class="ft-hdot cum" cx="0" cy="0" r="3.6" opacity="0"/>' +
+      (showK ? '<circle class="ft-hdot kospi" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      (showQ ? '<circle class="ft-hdot kosdaq" cx="0" cy="0" r="3.2" opacity="0"/>' : '') +
+      '<rect class="ft-hit" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' +
+        (H - T - B) + '" fill="transparent"/>' +
+      '</svg>';
+  }
+
+  function bindFtChart() {
+    var host = $('#ftChartHost');
+    if (!host) return;
+    var svg = host.querySelector('.ft-chart');
+    var g = STATE.ftGeo;
+    if (!svg || !g) return;
+    var tip = $('#ftTip');
+    var cross = svg.querySelector('.ft-cross');
+    var hit = svg.querySelector('.ft-hit');
+    var dotC = svg.querySelector('.ft-hdot.cum');
+    var dotK = svg.querySelector('.ft-hdot.kospi');
+    var dotQ = svg.querySelector('.ft-hdot.kosdaq');
+    if (!cross || !hit) return;
+    var d = g.ser;
+
+    function put(dot, x, y) {
+      if (!dot) return;
+      dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('opacity', '1');
+    }
+
+    function move(ev) {
+      var rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      var cx = (ev.touches && ev.touches[0] ? ev.touches[0].clientX : ev.clientX);
+      var vx = (cx - rect.left) / rect.width * g.W;
+      var k = Math.round((vx - g.L) / (g.W - g.L - g.R) * (g.n - 1));
+      k = Math.max(0, Math.min(g.n - 1, k));
+      var px = (g.L + (g.W - g.L - g.R) * k / (g.n - 1)).toFixed(1);
+      cross.setAttribute('x1', px); cross.setAttribute('x2', px); cross.setAttribute('opacity', '1');
+      if (dotC && d.cum[k] !== null && d.cum[k] !== undefined) put(dotC, px, g.ya(d.cum[k]).toFixed(1));
+      if (dotK && d.kospiPct[k] !== null && d.kospiPct[k] !== undefined) {
+        put(dotK, px, g.yb(d.kospiPct[k]).toFixed(1));
+      }
+      if (dotQ && d.kosdaqPct[k] !== null && d.kosdaqPct[k] !== undefined) {
+        put(dotQ, px, g.yb(d.kosdaqPct[k]).toFixed(1));
+      }
+      if (tip) {
+        var day = d.daily[k];
+        var html = '<b>' + escHtml(String(d.dates[k]).replace(/-/g, '.')) + '</b>' +
+          '<span class="ft-t-day">당일 <b class="' + cls(day) + '">' + ftWon(day) + '</b></span>' +
+          '<span class="ft-t-cum">' + d.period + '일 누적 <b class="' + cls(d.cum[k]) + '">' + ftWon(d.cum[k]) + '</b></span>';
+        if (d.kospi[k] !== null && d.kospi[k] !== undefined) {
+          html += '<span class="ft-t-idx kospi">코스피 <b>' + fmt(d.kospi[k], 2) + '</b> <em class="' +
+            cls(d.kospiPct[k]) + '">' + pct(d.kospiPct[k], 2) + '</em></span>';
+        }
+        if (d.kosdaq[k] !== null && d.kosdaq[k] !== undefined) {
+          html += '<span class="ft-t-idx kosdaq">코스닥 <b>' + fmt(d.kosdaq[k], 2) + '</b> <em class="' +
+            cls(d.kosdaqPct[k]) + '">' + pct(d.kosdaqPct[k], 2) + '</em></span>';
+        }
+        tip.innerHTML = html;
+        tip.hidden = false;
+        var left = px / g.W * rect.width;
+        left = Math.max(78, Math.min(rect.width - 78, left));
+        tip.style.left = left + 'px';
+      }
+    }
+
+    function leave() {
+      cross.setAttribute('opacity', '0');
+      if (dotC) dotC.setAttribute('opacity', '0');
+      if (dotK) dotK.setAttribute('opacity', '0');
+      if (dotQ) dotQ.setAttribute('opacity', '0');
+      if (tip) tip.hidden = true;
+    }
+
+    svg.addEventListener('mousemove', move);
+    svg.addEventListener('touchstart', move, { passive: true });
+    svg.addEventListener('touchmove', move, { passive: true });
+    svg.addEventListener('mouseleave', leave);
+    svg.addEventListener('touchend', leave);
+  }
+
+  function drawFtStats() {
+    var host = $('#ftStatsHost');
+    if (!host) return;
+    var d = ftSeriesData();
+    host.innerHTML = ftStatsHtml(d);
+    var read = $('#ftRead');
+    if (read) read.innerHTML = ftReadHtml(d);
+  }
+
+  function drawForeignTrend() {
+    var host = $('#ftChartHost');
+    if (!host) return;
+    // 기간·시장을 바꾸면 앞서 띄운 툴팁은 다른 기간의 숫자라 그대로 두면 안 된다.
+    var tipEl = $('#ftTip');
+    if (tipEl) { tipEl.hidden = true; tipEl.innerHTML = ''; }
+    var d = ftSeriesData();
+    var titleEl = $('#ftChartTitle');
+    if (titleEl) {
+      titleEl.textContent = '📉 최근 ' + d.period + '거래일 외국인 누적 순매수 추이';
+    }
+    var legEl = $('#ftLegend');
+    var showK = ftIdxOn('kospi'), showQ = ftIdxOn('kosdaq');
+    if (legEl) legEl.outerHTML = ftLegendHtml(showK, showQ);
+    host.innerHTML = ftChartHtml();
+    drawFtStats();
+    bindFtChart();
+    watchFtWidth();
+  }
+
+  /* 숨은 탭에서 폭 0으로 그렸거나 화면 폭이 바뀌면 그린 폭과 달라지므로 다시 그린다(SVG 좌표를 폭에 맞춤). */
+  function watchFtWidth() {
+    if (typeof ResizeObserver === 'undefined') return;
+    var host = $('#ftChartHost');
+    if (!host) return;
+    if (STATE.ftRO && STATE.ftROHost === host) return;
+    if (STATE.ftRO) { try { STATE.ftRO.disconnect(); } catch (e) {} }
+    STATE.ftROHost = host;
+    STATE.ftRO = new ResizeObserver(function () {
+      if (!STATE.data || STATE.tab !== 'supply') return;
+      var g = STATE.ftGeo, w = host.clientWidth;
+      if (w < 200 || !g) return;
+      if (Math.abs(w - g.W) <= 2) return;
+      host.innerHTML = ftChartHtml();
+      bindFtChart();
+    });
+    try { STATE.ftRO.observe(host); } catch (e) { STATE.ftRO = null; }
+  }
+
+  function ftCardHtml() {
+    var meta = ftMeta(), rows = ftRows();
+    var period = ftPeriodKey(), mkt = ftMarketKey();
+    var bad = rows.length < 2;
+    var head = '<div class="ft-head">' +
+      '<div class="block-title"><span id="ftChartTitle">📉 최근 ' + period +
+        '거래일 외국인 누적 순매수 추이</span>' +
+        ftLegendHtml(ftIdxOn('kospi'), ftIdxOn('kosdaq')) + '</div>' +
+      '<span class="ft-meta">' + (meta.days ? escHtml(String(meta.days)) + '거래일 · ' +
+        escHtml(String(meta.from || '').replace(/-/g, '.')) + '~' +
+        escHtml(String(meta.to || '').replace(/-/g, '.')) : '') +
+        (meta.stale ? ' · 일별 수집 지연(직전 수집분)' : '') + '</span></div>';
+
+    var ctrls = '<div class="ft-ctrls">' +
+      '<span class="ft-group"><span class="ft-glabel">기간</span>' +
+        FT_PERIODS.map(function (p) {
+          return '<button type="button" class="chip' + (p === period ? ' on' : '') +
+            '" data-ft-period="' + p + '">' + p + '일</button>';
+        }).join('') + '</span>' +
+      '<span class="ft-group"><span class="ft-glabel">시장</span>' +
+        FT_MARKETS.map(function (m) {
+          return '<button type="button" class="chip' + (m.key === mkt ? ' on' : '') +
+            '" data-ft-market="' + m.key + '">' + m.label + '</button>';
+        }).join('') + '</span>' +
+      '<span class="ft-group"><span class="ft-glabel">지수</span>' +
+        FT_IDX.map(function (x) {
+          var on = ftIdxOn(x.key);
+          return '<button type="button" class="chip ft-idx-chip' + (on ? ' on' : '') +
+            '" data-ft-idx="' + x.key + '"><span class="ft-tick">✓</span>' + x.label + '</button>';
+        }).join('') + '</span>' +
+      '</div>';
+
+    var body = bad
+      ? '<div class="note">외국인 누적 순매수 시계열을 아직 받지 못했습니다. 다음 수집(평일 08:30·30분 간격) 뒤에 다시 확인해 주세요.</div>'
+      : '<div class="ft-stats" id="ftStatsHost"></div>' +
+        '<div class="ft-chart-wrap"><div id="ftChartHost" class="ft-chart-host"></div>' +
+        '<div class="ft-tip" id="ftTip" hidden></div></div>' +
+        '<p class="ft-note">굵은 선 = 외국인 누적 순매수(억원, 0선 위 빨강·아래 파랑) · 얇은 선 = 지수 ' +
+        '(기간 첫날 종가를 0%로 둔 등락률) · 점 위에 마우스를 올리거나 손가락으로 짚으면 그날 수치가 나옵니다.</p>' +
+        '<div id="ftRead"></div>';
+
+    return '<div class="card ft-card" style="margin-top:12px">' + head + ctrls + body + '</div>';
+  }
+
+  function bindForeignTrend() {
+    var box = $('#supplyBody');
+    if (!box) return;
+    $$('#supplyBody [data-ft-period]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.ftPeriod = Number(btn.getAttribute('data-ft-period'));
+        $$('#supplyBody [data-ft-period]').forEach(function (b) { b.classList.toggle('on', b === btn); });
+        drawForeignTrend();
+      });
+    });
+    $$('#supplyBody [data-ft-market]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        STATE.ftMarket = btn.getAttribute('data-ft-market');
+        $$('#supplyBody [data-ft-market]').forEach(function (b) { b.classList.toggle('on', b === btn); });
+        drawForeignTrend();
+      });
+    });
+    $$('#supplyBody [data-ft-idx]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var k = btn.getAttribute('data-ft-idx');
+        STATE.ftIdx = STATE.ftIdx || { kospi: true, kosdaq: true };
+        STATE.ftIdx[k] = !ftIdxOn(k);
+        btn.classList.toggle('on', STATE.ftIdx[k]);
+        drawForeignTrend();
+      });
+    });
+    drawForeignTrend();
+  }
+
   function renderSupply() {
     var s = STATE.data.supply || {};
     var spot = s.spot || {};
@@ -3347,7 +3876,7 @@
             ' · 장중 잠정치 · ±' + (orad.band || 5) + '억 미만은 중립</div>') +
       '</div>';
 
-    var html = supplyOpinionHtml(s) +
+    var html = supplyOpinionHtml(s) + ftCardHtml() +
       '<div class="section-grid">' +
       '<div class="card">' + flowRows('코스피 현물 순매수', spot.KOSPI, '억원') + '</div>' +
       '<div class="card">' + flowRows('코스닥 현물 순매수', spot.KOSDAQ, '억원') + '</div>' +
@@ -3415,6 +3944,7 @@
 
     $('#supplyBody').innerHTML = html;
     $('#supplyAsOf').textContent = '기준 ' + supplyStamp(s) + ' · 외국인/기관/개인 순매수';
+    bindForeignTrend();
 
     var hist = s.history || [];
     var target = $('#supplyHistory');

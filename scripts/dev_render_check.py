@@ -174,6 +174,9 @@ function parseEls(sel, html) {
   else if (sel === '[data-krr]') attr = 'data-krr';
   else if (sel === '[data-paperteam]') attr = 'data-paperteam';
   else if (sel === '[data-wmode]') attr = 'data-wmode';
+  else if (sel === '#supplyBody [data-ft-period]') attr = 'data-ft-period';
+  else if (sel === '#supplyBody [data-ft-market]') attr = 'data-ft-market';
+  else if (sel === '#supplyBody [data-ft-idx]') attr = 'data-ft-idx';
   else if (sel === '#fxBody [data-fx-mode]') attr = 'data-fx-mode';
   else if (sel === '#bondinvestBody [data-bd-mode]') attr = 'data-bd-mode';
   else if (sel === '[data-paperrow]') attr = 'data-paperrow';
@@ -2750,6 +2753,72 @@ try {
   // 원복: 변이 전과 같은 조합 표시로 돌아왔는지
   out.soa.restored = (sb().match(/class="sa-mix[^"]*"/) || [''])[0] === mixBefore;
 } catch (e) { out.errors.push('soa: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 📉 수급 탭: 외국인 누적 순매수 추이(5·20·60·120·200일 × 코스피·코스닥 × 지수 겹쳐 보기) ----
+out.ftrend = {};
+try {
+  var ftTab = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'supply'; })[0];
+  if (ftTab && ftTab._h && ftTab._h.click) ftTab._h.click();
+  var ftB = function () { return (__els['#supplyBody'] || {})._html || ''; };
+  var ftSvg = function () { return (__els['#ftChartHost'] || {})._html || ''; };
+  var ftStats = function () { return (__els['#ftStatsHost'] || {})._html || ''; };
+  var ftCumPts = function () {
+    var m = ftSvg().match(/class="ft-line cum up" points="([^"]*)"/);
+    return m ? m[1].split(' ').length : 0;
+  };
+  out.ftrend.card = ftB().indexOf('class="card ft-card"') >= 0;
+  out.ftrend.periods = (ftB().match(/data-ft-period="/g) || []).length;
+  out.ftrend.markets = (ftB().match(/data-ft-market="/g) || []).length;
+  out.ftrend.idxChips = (ftB().match(/data-ft-idx="/g) || []).length;
+  out.ftrend.defaultOn = ftB().indexOf('data-ft-period="20" class="chip on"') >= 0 ||
+    /class="chip on" data-ft-period="20"/.test(ftB());
+  out.ftrend.svg = ftSvg().indexOf('<svg class="ft-chart"') >= 0;
+  out.ftrend.lines = (ftSvg().match(/class="ft-line /g) || []).length;      // 누적(위/아래 2겹) + 코스피 + 코스닥
+  out.ftrend.points20 = ftCumPts();
+  out.ftrend.zero = ftSvg().indexOf('class="ft-zero"') >= 0;                // 0원 기준선
+  out.ftrend.area = (ftSvg().match(/class="ft-area /g) || []).length;       // 양수 빨강 / 음수 파랑 두 겹
+  out.ftrend.clip = ftSvg().indexOf('url(#ftClipUp)') >= 0 && ftSvg().indexOf('url(#ftClipDn)') >= 0;
+  out.ftrend.stats = ftStats().indexOf('20일 누적 순매수') >= 0 &&
+    ftStats().indexOf('순매수 / 순매도 일수') >= 0 && ftStats().indexOf('코스피 20일') >= 0 &&
+    ftStats().indexOf('코스닥 20일') >= 0;
+  out.ftrend.read = ((__els['#ftRead'] || {})._html || '').indexOf('그래서 어떻게?') >= 0;
+  // 범례 span 은 카드 HTML 안에 들어 있다(실브라우저에서는 토글 때 outerHTML 로 다시 그린다).
+  out.ftrend.legend = ftB().indexOf('class="ft-legend" id="ftLegend"') >= 0
+    && ftB().indexOf('>외국인 누적<') >= 0;
+  out.ftrend.clean = !/undefined|NaN/.test(ftB() + ftSvg() + ftStats());
+
+  // 기간 칩 200일 → 제목·점 개수가 함께 바뀌는지
+  var pick = function (sel, val) {
+    var arr = document.querySelectorAll(sel);
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].getAttribute(sel.indexOf('period') >= 0 ? 'data-ft-period'
+            : (sel.indexOf('market') >= 0 ? 'data-ft-market' : 'data-ft-idx')) === val) return arr[i];
+    }
+    return null;
+  };
+  var c200 = pick('#supplyBody [data-ft-period]', '200');
+  out.ftrend.has200 = !!c200;
+  if (c200 && c200._h && c200._h.click) c200._h.click();
+  out.ftrend.title200 = ((__els['#ftChartTitle'] || {}).textContent || ftSvg() || '').length >= 0
+    && ftStats().indexOf('200일 누적 순매수') >= 0;
+  out.ftrend.points200 = ftCumPts();
+  var cK = pick('#supplyBody [data-ft-market]', 'kospi');
+  if (cK && cK._h && cK._h.click) cK._h.click();
+  out.ftrend.kospiOnly = ftStats().indexOf('코스피 · 외국인 현물') >= 0;
+  var cQ = pick('#supplyBody [data-ft-idx]', 'kosdaq');
+  if (cQ && cQ._h && cQ._h.click) cQ._h.click();
+  out.ftrend.idxOff = (ftSvg().match(/class="ft-line /g) || []).length === 3;   // 누적 2겹 + 코스피만
+  out.ftrend.clean2 = !/undefined|NaN/.test(ftSvg() + ftStats());
+  // 원복 — 기본(20일 · 코스피+코스닥 · 지수 둘 다)
+  var c20 = pick('#supplyBody [data-ft-period]', '20');
+  if (c20 && c20._h && c20._h.click) c20._h.click();
+  var cBoth = pick('#supplyBody [data-ft-market]', 'both');
+  if (cBoth && cBoth._h && cBoth._h.click) cBoth._h.click();
+  var cQ2 = pick('#supplyBody [data-ft-idx]', 'kosdaq');
+  if (cQ2 && cQ2._h && cQ2._h.click) cQ2._h.click();
+  out.ftrend.restored = ftStats().indexOf('20일 누적 순매수') >= 0 && ftCumPts() === 20 &&
+    (ftSvg().match(/class="ft-line /g) || []).length === 4;
+} catch (e) { out.errors.push('ftrend: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- ⚙️ 수급 탭: 프로그램 매매(차익·비차익) 수급의 질 판정 ----
 out.prog = {};
@@ -6788,6 +6857,7 @@ fetch = function(){ return {
 
     # ---- 🎯 오늘의 종목 ----
     _dt = res.get("daytrading") or {}
+    _ft = res.get("ftrend") or {}
     checks += [
         ("🎯 오늘의 종목 데이터(daytrading) 존재", bool(_dt.get("has"))),
         (f"① 난이도 신호등 카드('{_dt.get('envLabel')}' · 신호 {_dt.get('lamps')}칸 · 근거 {_dt.get('ev')}개)",
@@ -6811,6 +6881,19 @@ fetch = function(){ return {
          (_dt.get("sessions") or 0) == 3 and _dt.get("sessionNames") == 3
          and (_dt.get("rules") or 0) == 5 and _dt.get("rulesNames") == 5),
         ("오늘의 종목 undefined/NaN 없음", not _dt.get("bad")),
+        # 📉 외국인 누적 순매수 추이(기간 5·20·60·120·200일 × 코스피·코스닥 × 지수 겹쳐 보기)
+        (f"📉 외국인 추이 카드 · 기간 {_ft.get('periods')}칩 · 시장 {_ft.get('markets')} · 지수 {_ft.get('idxChips')} · 기본 20일",
+         _ft.get("card") and _ft.get("periods") == 5 and _ft.get("markets") == 3
+         and _ft.get("idxChips") == 2 and _ft.get("defaultOn")),
+        (f"📉 20일 선 {_ft.get('lines')}개(누적 2겹+지수 2) · 점 {_ft.get('points20')}개 · 0선·면 {_ft.get('area')}겹·클립",
+         _ft.get("svg") and _ft.get("lines") == 4 and _ft.get("points20") == 20
+         and _ft.get("zero") and _ft.get("area") == 2 and _ft.get("clip")),
+        (f"📉 요약(누적·코스피·코스닥·순매수일수)·해석 문장·범례 · undefined/NaN 없음",
+         _ft.get("stats") and _ft.get("read") and _ft.get("legend") and _ft.get("clean")),
+        (f"📉 200일 전환 → 점 {_ft.get('points200')}개 · 코스피만 선택 {_ft.get('kospiOnly')} · 코스닥 지수 끄기 {_ft.get('idxOff')}",
+         _ft.get("has200") and _ft.get("points200") == 200 and _ft.get("kospiOnly")
+         and _ft.get("idxOff") and _ft.get("clean2")),
+        ("📉 기간·시장·지수 원복 → 20일 · 선 4개", bool(_ft.get("restored"))),
     ]
 
     print("\n== 콘텐츠 확인 ==")
@@ -6865,6 +6948,7 @@ fetch = function(){ return {
     print("\n== 시총 대비 예탁금·신용잔고 비중 ==\n  " + json.dumps(res.get("krr") or {}, ensure_ascii=False))
     print("\n== 수급 주체별 조합 ==\n  " + json.dumps(res.get("soa") or {}, ensure_ascii=False))
     print("\n== 수급 프로그램 매매 ==\n  " + json.dumps(res.get("prog") or {}, ensure_ascii=False))
+    print("\n== 외국인 누적 순매수 추이 ==\n  " + json.dumps(res.get("ftrend") or {}, ensure_ascii=False))
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
     print("\n== 🔥 C7 시장·상대강도 ==\n  " + json.dumps(res.get("c7") or {}, ensure_ascii=False))

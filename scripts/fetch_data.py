@@ -6351,8 +6351,166 @@ def collect_option_flow() -> Optional[Dict[str, Any]]:
     }
 
 
+FOREIGN_TREND_DAYS = 200          # 외국인 누적 순매수 추이에 쓰는 거래일 수(최대 관찰 기간)
+DAUM_INDEX_DAYS_URL = ("https://finance.daum.net/api/market_index/days"
+                       "?market={market}&page={page}&perPage={per_page}")
+DAUM_INVESTOR_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+    "Referer": "https://finance.daum.net/domestic/investors",
+}
+
+
+def _daum_market_days(market: str, need: int = FOREIGN_TREND_DAYS) -> List[Dict[str, Any]]:
+    """다음 금융 증시자금동향의 일별 지수 종가 + 외국인 순매수 거래대금.
+
+    지수 종가와 외국인 순매수가 같은 응답에 들어 있어 200거래일을 한 번에 맞출 수 있다.
+    실패하면 빈 목록(값을 만들어 내지 않는다).
+    """
+    per_page = 100
+    raw: List[Dict[str, Any]] = []
+    for page in range(1, (need // per_page) + 3):
+        url = DAUM_INDEX_DAYS_URL.format(market=market, page=page, per_page=per_page)
+        data = get_json(url, headers=DAUM_INVESTOR_HEADERS, timeout=20)
+        rows = (data or {}).get("data") or []
+        if not rows:
+            break
+        raw.extend(rows)
+        if len(raw) >= need + 20:
+            break
+
+    by_date: Dict[str, Dict[str, Any]] = {}
+    for r in raw:
+        if not isinstance(r, dict):
+            continue
+        d = str(r.get("date") or "")[:10]
+        if len(d) != 10:
+            continue
+        close = num(r.get("tradePrice"))
+        vol = num(r.get("accTradeVolume"))
+        # 장 개시 전(거래량 0)의 당일 행은 종가가 전일 값이라 시계열에 넣지 않는다.
+        if not close or not vol:
+            continue
+        fbuy = num(r.get("foreignStraightPurchasePrice"))
+        by_date[d] = {
+            "date": d,
+            "close": round(close, 2),
+            "foreign": None if fbuy is None else round(fbuy / 100000000.0, 1),   # 원 → 억원
+        }
+    return [by_date[k] for k in sorted(by_date)][-need:]
+
+
+def collect_foreign_trend(spot: Optional[Dict[str, Any]] = None,
+                          indices: Optional[List[Dict[str, Any]]] = None,
+                          prev_rows: Optional[List[Dict[str, Any]]] = None,
+                          prev_meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """코스피·코스닥 200거래일 외국인 순매수와 지수 종가 시계열(과거→현재).
+
+    수집에 실패하면 직전 수집분을 그대로 이어 써서 화면에서 차트가 사라지지 않게 한다.
+    """
+    try:
+        kospi = {r["date"]: r for r in _daum_market_days("KOSPI")}
+        kosdaq = {r["date"]: r for r in _daum_market_days("KOSDAQ")}
+    except Exception as _e:                    # noqa: BLE001 — 추이 차트가 없어도 전체 수집은 계속한다
+        kospi, kosdaq = {}, {}
+        warn(f"외국인 누적 순매수 추이(다음 금융) 수집 실패 — {_e}")
+
+    dates = sorted(set(kospi) | set(kosdaq))[-FOREIGN_TREND_DAYS:]
+    rows: List[Dict[str, Any]] = []
+    for d in dates:
+        a, b = kospi.get(d) or {}, kosdaq.get(d) or {}
+        rows.append({
+            "date": d,
+            "kospi_close": a.get("close"),
+            "kospi_foreign": a.get("foreign"),
+            "kosdaq_close": b.get("close"),
+            "kosdaq_foreign": b.get("foreign"),
+        })
+
+    # 다음 금융이 막혀 새 시계열을 못 받으면, 직전 수집분을 그대로 깔고 당일 값만 얹는다.
+    stale = False
+    if len(rows) < 2 and len(prev_rows or []) >= 2:
+        rows = [dict(r) for r in prev_rows if isinstance(r, dict)]
+        stale = True
+        warn("외국인 누적 순매수 추이를 새로 받지 못해 직전 수집분에 당일 값만 이어 붙입니다.")
+
+    spot = spot or {}
+    def _iso(bizdate: Any) -> str:
+        s = str(bizdate or "")
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 else ""
+
+    sp_bd = _iso((spot.get("KOSPI") or {}).get("bizdate")) or \
+            _iso((spot.get("KOSDAQ") or {}).get("bizdate"))
+    sp_vals = [num((spot.get(m) or {}).get("foreign")) for m in ("KOSPI", "KOSDAQ")]
+    # 장 개시 전에는 NAVER가 당일 날짜에 0을 주므로, 0뿐이면 아직 거래가 없는 것으로 보고 얹지 않는다.
+    if sp_bd and all((v is None or v == 0) for v in sp_vals):
+        sp_bd = ""
+    merged_today = False
+    if sp_bd and (not rows or sp_bd >= rows[-1]["date"]):
+        # 당일 장중 값(NAVER 투자자별 수급)이 가장 최신 날짜면 그 날 행에 자연스럽게 얹는다.
+        # 같은 기준일의 다른 화면(수급 총괄 카드·일별 이력)과 숫자가 어긋나지 않게 하기 위함이다.
+        target = rows[-1] if rows and sp_bd == rows[-1]["date"] else None
+        if target is None:
+            target = {"date": sp_bd, "kospi_close": None, "kospi_foreign": None,
+                      "kosdaq_close": None, "kosdaq_foreign": None}
+            rows.append(target)
+        for mk, src in (("kospi", "KOSPI"), ("kosdaq", "KOSDAQ")):
+            v = num(((spot.get(src) or {}).get("foreign")))
+            if v is not None:
+                target[f"{mk}_foreign"] = round(v, 1)
+                merged_today = True
+
+    # 지수 종가는 다음 금융 값을 그대로 쓰고, 비어 있는 최신 행만 지수 수집값으로 채운다(덮어쓰지 않음).
+    if indices and rows:
+        last = rows[-1]
+        for mk, key in (("kospi", "KOSPI"), ("kosdaq", "KOSDAQ")):
+            if last.get(f"{mk}_close") is not None:
+                continue
+            for it in indices:
+                if (it or {}).get("key") != key:
+                    continue
+                close = num(it.get("close"))
+                if close and str(it.get("asof") or "")[:10] == last["date"]:
+                    last[f"{mk}_close"] = round(close, 2)
+                break
+
+    for r in rows:
+        f = [r.get("kospi_foreign"), r.get("kosdaq_foreign")]
+        f = [v for v in f if isinstance(v, (int, float))]
+        r["total_foreign"] = round(sum(f), 1) if f else None
+
+    rows = [r for r in rows if r.get("kospi_foreign") is not None or r.get("kosdaq_foreign") is not None
+            or r.get("kospi_close") is not None or r.get("kosdaq_close") is not None]
+
+    if len(rows) < 2:
+        keep = [r for r in (prev_rows or []) if isinstance(r, dict)]
+        out = dict(prev_meta or {})
+        out["unit"] = out.get("unit") or {"flow": "억원", "index": "pt"}
+        out["days"] = len(keep)
+        out["from"] = keep[0].get("date") if keep else None
+        out["to"] = keep[-1].get("date") if keep else None
+        out["stale"] = True
+        out["rows"] = keep
+        return out
+
+    meta = {
+        "days": len(rows),
+        "from": rows[0]["date"] if rows else None,
+        "to": rows[-1]["date"] if rows else None,
+        "unit": {"flow": "억원", "index": "pt"},
+        "today_merged": merged_today,
+        "stale": stale,
+        "source": ("다음 금융 증시자금동향 일별(지수 종가·외국인 순매수 거래대금) "
+                   "— 당일 값은 NAVER 금융 투자자별 수급으로 맞춤"),
+        "note": ("외국인 순매수는 거래대금(억원) 기준입니다. 선물·옵션은 넣지 않은 현물 숫자이고, "
+                 "누적은 기간 첫날부터 그날까지의 합이라 기간을 바꾸면 시작점이 달라집니다."),
+        "rows": rows,
+    }
+    return meta
+
+
 def collect_supply(prev_history: List[Dict[str, Any]],
-                   prev_supply: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   prev_supply: Optional[Dict[str, Any]] = None,
+                   indices: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """국내 현물·선물 수급 + 프로그램 매매 + 코스피200 콜·풋옵션. NAVER 공개 API·KB증권 기준."""
     kospi = naver_index_integration("KOSPI")
     kosdaq = naver_index_integration("KOSDAQ")
@@ -6501,6 +6659,12 @@ def collect_supply(prev_history: List[Dict[str, Any]],
                  "단위가 다른 선물은 따로 보여 줍니다."),
     }
 
+    # 외국인 누적 순매수 추이 — 코스피·코스닥 200거래일 외국인 순매수(억원)와 지수 종가
+    f_trend = collect_foreign_trend(spot, indices,
+                                    (prev_supply or {}).get("foreign_trend") or None,
+                                    (prev_supply or {}).get("foreign_trend_meta") or None)
+    f_trend_meta = {k: v for k, v in f_trend.items() if k != "rows"}
+
     return {
         "bizdate": bizdate,
         "note": stale_note,
@@ -6522,6 +6686,9 @@ def collect_supply(prev_history: List[Dict[str, Any]],
         "options": option_flow,
         "series": flow_series,
         "history": history,
+        # 외국인 누적 순매수 추이 — 과거→현재(오래된 순) 정렬 리스트 + 메타
+        "foreign_trend": f_trend.get("rows") or [],
+        "foreign_trend_meta": f_trend_meta,
         "limits": [
             "현물 수급(개인/외국인/기관 순매수)은 NAVER 금융 공개 API가 제공하는 최신 확정 거래일 값입니다(단위: 억원).",
             "선물 수급은 코스피200 선물 투자자별 순매수 계약수이며, 코스피200 현물지수 수급은 별도 항목(spot_supply)으로 표시합니다.",
@@ -8651,7 +8818,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     fx = collect_fx()
     kr_liquidity = collect_kr_liquidity()
     bonds = collect_bonds()
-    supply = collect_supply(prev_history, prev.get("supply") or {})
+    supply = collect_supply(prev_history, prev.get("supply") or {}, indices)
     kr_sectors, kr_themes = collect_kr_sectors()
     # 업종·테마 소속 종목(큐브 클릭 상세) — 업종명은 국내 유니버스의 업종 표기로도 쓴다.
     sector_stocks = collect_kr_sector_stocks(kr_sectors, kr_themes)
@@ -8948,6 +9115,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "krx_list": (krx.get("counts") or {}).get("total", 0),
                 "supply_spot_markets": sum(1 for v in supply["spot"].values() if v),
                 "supply_history_days": len(supply["history"]),
+                "supply_foreign_trend_days": len(supply.get("foreign_trend") or []),
                 "volume_surge_cond1": volume_surge["counts"]["cond1"],
                 "volume_surge_cond2": volume_surge["counts"]["cond2"],
                 **{f"volume_surge_cond{_n}_{_d}": (((volume_surge.get("periods") or {}).get(str(_d)) or {}).get("counts") or {}).get(f"cond{_n}", 0)

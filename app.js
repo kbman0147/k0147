@@ -3545,8 +3545,11 @@
       vb = rb[1] - (rb[1] - rb[0]) * i / 3;
       grid += '<line x1="' + L + '" y1="' + gy.toFixed(1) + '" x2="' + (W - R) + '" y2="' + gy.toFixed(1) +
         '" stroke="var(--line-soft)" stroke-width="1" stroke-dasharray="3 4"/>';
-      grid += '<text class="ft-axis" x="' + (L - 6) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end">' +
-        ftQty(va, joUnit) + '</text>';
+      /* 0선 바로 옆 눈금은 '0' 표시와 겹치므로 숫자를 비운다(선은 남긴다). */
+      if (Math.abs(yz - gy) > 20) {
+        grid += '<text class="ft-axis" x="' + (L - 6) + '" y="' + (gy + 3.4).toFixed(1) + '" text-anchor="end">' +
+          ftQty(va, joUnit) + '</text>';
+      }
       /* 지수 0% 선이 이 눈금 바로 옆에 있으면 '0%' 표시와 겹치므로 눈금 숫자를 비운다. */
       if ((showK || showQ) && Math.abs(yb(0) - gy) > 14) {
         grid += '<text class="ft-axis pct" x="' + (W - R + 6) + '" y="' + (gy + 3.4).toFixed(1) +

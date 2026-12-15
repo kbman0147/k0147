@@ -10200,13 +10200,24 @@
         '</div></div>' +
       pane('eok', byPane.eok, false, '억원', '왼쪽 축 현물 / 오른쪽 축 콜·풋옵션 · 누적') +
       pane('fut', byPane.fut, true, '계약', '누적 순매수') +
-      '<p class="tr-flow-foot">' + (ser.note || '') + ' ' + optNote + ' 점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요.</p>' +
+      '<p class="tr-flow-foot">' + (ser.note || '') + ' ' + optNote + ' 점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요. ' +
+        '<button type="button" class="mini-btn tr-flow-more" data-goto-supply="1">' +
+        '📉 수급 탭에서 200거래일 · 지수와 함께 보기 →</button></p>' +
       '</div>';
   }
 
   function bindTrFlow(box, ser) {
     var rows = (ser && ser.rows) || [];
     var root = box ? $$('.tr-flow', box)[0] : null;
+    if (box) {
+      // 이 그래프는 20거래일 현물·선물·옵션이다. 200거래일·지수 겹쳐 보기는 수급 탭에 있다.
+      $$('[data-goto-supply]', box).forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          switchTab('supply');
+        });
+      });
+    }
     if (!root || rows.length < 2) return;
 
     $$('[data-flow-tab]', root).forEach(function (b) {

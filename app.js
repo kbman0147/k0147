@@ -87,7 +87,7 @@
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
     screenShow: 50,            // 종목 발굴 — 표에 보여 줄 행 수(더 보기로 늘린다)
-    screenTeam: null,          // 종목 발굴 — 🏆 모의투자 팀별 발굴 기준(A~K, null=전체)
+    screenTeam: null,          // 종목 발굴 — 🏆 모의투자 팀별 발굴 기준(A~L, null=전체)
     pteamView: null,           // 🏆 팀별 발굴 계산 캐시(종목 데이터가 바뀌면 다시 계산)
     ptHeld: null,              // 🏆 모의투자 보유 종목 색인 캐시(종목코드 → 팀 배열)
     periodSel: 'ALL',          // 종목 발굴 — 투자 기간 세그먼트(ALL/d/m/l)
@@ -6794,7 +6794,7 @@
       test: function (s) { var u = targetUpside(s); return u !== null && u >= 15; } },
     { id: 'foreign', label: '외인+기관 순매수', hint: '외국인과 기관 합계가 순매수',
       test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } },
-    { id: 'paperhold', label: '🏆 모의투자 보유', hint: '모의투자 A~K 11팀이 지금 실제로 보유 중인 종목만',
+    { id: 'paperhold', label: '🏆 모의투자 보유', hint: '모의투자 A~L 12팀이 지금 실제로 보유 중인 종목만',
       test: function (s) { return paperHeldTeams(s.code).length > 0; } }
   ];
   var SORTS = [
@@ -7368,16 +7368,20 @@
 
   /* ================================================================
      🏆 종목발굴 ↔ 모의투자 연결
-     스크리너에서 '모의투자 A~K 각 팀이 오늘 새로 살 종목'을 그 팀 기준으로 바로 본다.
+     스크리너에서 '모의투자 A~L 각 팀이 오늘 새로 살 종목'을 그 팀 기준으로 바로 본다.
      · 기준은 백엔드 scripts/fetch_data.py 의 _paper_candidates 와 같다
        (팀 chart_weights 로 가중평균한 팀 점수 · 팀별 조건 · 팀별 진입 기준 점수).
      · 진입 기준 점수는 데이터의 teams[key].macro.min_score 를 쓴다(매크로 방어 국면이면 +3점이 이미 반영된 값).
      · 보유 여부는 teams[key].positions 로만 판단한다(추정하지 않는다).
      ================================================================ */
   var PT_SHORT = { A: '공격', B: '균형', C: '안정', D: '수급추세', E: '눌림목',
-                   F: 'C7', G: '밸류', H: 'VCP', I: '외인기관', J: '자산배분', K: '저베타밸류' };
+                   F: 'C7', G: '밸류', H: 'VCP', I: '외인기관', J: '자산배분', K: '저베타밸류',
+                   L: '배당인컴' };
   /* 백엔드 PAPER_TEAMS.min_score — 데이터에 macro.min_score 가 없을 때만 쓰는 기본값 */
-  var PT_MIN_DEFAULT = { A: 62, B: 60, C: 0, D: 62, E: 60, F: 50, G: 0, H: 50, I: 55, J: 0, K: 0 };
+  var PT_MIN_DEFAULT = { A: 62, B: 60, C: 0, D: 62, E: 60, F: 50, G: 0, H: 50, I: 55, J: 0, K: 0, L: 0 };
+  /* 백엔드 PAPER_L_ETFS(배당 ETF 슬리브) · PAPER_L_ETF_SCORE(배당수익률 미수집 ETF의 중립 점수) */
+  var PT_L_ETFS = ['458730', 'SCHD'];
+  var PT_L_ETF_SCORE = 60;
   /* 백엔드 PAPER_C_ETFS(C팀 대표 ETF) · PAPER_TEAMS["J"].alloc(J팀 고정 자산배분) */
   var PT_C_ETFS = ['069500', '360750', '133690', '458730', '488770', 'SPY', 'QQQ', 'SCHD', 'TLT'];
   var PT_J_ALLOC = [{ code: '069500', w: 20, cls: '주식' }, { code: 'SPY', w: 20, cls: '주식' },
@@ -7511,6 +7515,25 @@
     return { score: score, why: why.join(' · ') };
   }
 
+  /* L팀 인컴 점수 — 배당수익률 70% + 배당성향 건강도 15% + 저변동 15% (_paper_div_points 와 같음).
+     배당수익률 3% 미만은 인컴형 후보가 아니다(배당 ETF는 ptCandOf 에서 따로 다룬다). */
+  function ptDivPoints(s) {
+    var dy = s.div_yield;
+    if (typeof dy !== 'number' || dy < 3) return null;
+    var dS = dy >= 7 ? 100 : (dy >= 6 ? 92 : (dy >= 5 ? 82 : (dy >= 4.5 ? 72 : (dy >= 4 ? 62 : (dy >= 3.5 ? 52 : 42)))));
+    var why = ['배당 ' + fmt(dy, 1) + '%'];
+    var payout = null;
+    if (typeof s.dps === 'number' && typeof s.eps === 'number' && s.eps > 0) payout = s.dps / s.eps * 100;
+    var pS = (payout !== null && payout >= 20 && payout <= 70) ? 90
+      : (payout !== null && payout < 20 ? 70 : (payout !== null ? 45 : 60));
+    if (payout !== null) why.push('배당성향 ' + fmt(payout, 0) + '%');
+    var beta = s.beta60;
+    var bS = (typeof beta === 'number' && beta <= 0.5) ? 90
+      : (typeof beta === 'number' && beta <= 0.8 ? 75 : (typeof beta === 'number' ? 60 : 65));
+    if (typeof beta === 'number') why.push('β ' + beta.toFixed(2));
+    return { score: Math.round((dS * 0.70 + pS * 0.15 + bS * 0.15) * 10) / 10, why: why.join(' · ') };
+  }
+
   /* 한 종목이 그 팀의 발굴 기준에 맞는지 — 맞으면 {score, sortVals, basis} 를 돌려준다.
      sortVals 는 백엔드 rank_key 와 같은 순서(앞에서부터 큰 값이 먼저 정렬). */
   function ptCandOf(key, s) {
@@ -7568,13 +7591,17 @@
       if (highdiv) why.push('배당 ' + fmt(dyv, 1) + '%');
       return { score: sc50, sortVals: [(pr.value || 0), sc50], basis: '저평가·고배당 ' + why.join('·') };
     }
-    if (key === 'F') {                       // C7 주도주(지수 200일선 위 + 상대강도 우위)
+    if (key === 'F') {                       // C7 주도주(7/7) + 약세장 5/7 폴백
       if (isEtf || (market !== 'KR' && market !== 'US')) return null;
       var cx = s.c7 || {};
-      if (!(cx.lead || (cx.index_above_ma200 && cx.rs_strong))) return null;
+      var fLead = !!(cx.lead || (cx.index_above_ma200 && cx.rs_strong));
+      var pc = (typeof cx.pass_count === 'number') ? cx.pass_count : null;
+      var fNear = (pc !== null && pc >= 5 && typeof cx.rs_60d === 'number');
+      if (!fLead && !fNear) return null;
       var rs = (typeof cx.rs_60d === 'number') ? cx.rs_60d : -99;
-      return { score: sc50, sortVals: [rs, sc50],
-               basis: 'C7 주도주 · 상대강도 ' + (rs === -99 ? '—' : signed(rs, 2) + '%p') +
+      return { score: sc50, sortVals: [fLead ? 2 : 1, rs, sc50],
+               basis: (fLead ? 'C7 주도주(7/7)' : 'C7 차순위(' + pc + '/7 · 약세장 폴백)') +
+                      ' · 상대강도 ' + (rs === -99 ? '—' : signed(rs, 2) + '%p') +
                       ' · 차트 ' + fmt(sc50, 1) + '점' };
     }
     if (key === 'G') {                       // 저PER·저PBR·고배당 밸류
@@ -7613,6 +7640,19 @@
       if (!kp) return null;
       return { score: kp.score, sortVals: [kp.score, (typeof s.div_yield === 'number' ? s.div_yield : 0)],
                basis: 'K팀 점수 ' + fmt(kp.score, 1) + ' · ' + kp.why };
+    }
+    if (key === 'L') {                       // 배당 인컴형 — 배당수익률 3% 이상 + 배당 ETF 슬리브
+      if (market !== 'KR' && market !== 'US') return null;
+      if (isEtf) {
+        if (PT_L_ETFS.indexOf(String(s.code)) < 0) return null;
+        var edy = (typeof s.div_yield === 'number') ? s.div_yield : 0;
+        return { score: PT_L_ETF_SCORE, sortVals: [PT_L_ETF_SCORE, edy],
+                 basis: '배당 ETF · ' + (edy ? '배당 ' + fmt(edy, 1) + '%' : '배당수익률 미수집(가격 추세만)') };
+      }
+      var dp = ptDivPoints(s);
+      if (!dp) return null;
+      return { score: dp.score, sortVals: [dp.score, (typeof s.div_yield === 'number' ? s.div_yield : 0)],
+               basis: '인컴 점수 ' + fmt(dp.score, 1) + ' · ' + dp.why };
     }
     return null;
   }
@@ -7699,7 +7739,7 @@
         '<button type="button" class="chip ghost" data-ptteamgoto="' + cur + '" title="이 팀의 모의투자 상세로">🏆 ' + cur + '팀 상세 →</button>' +
         '<button type="button" class="chip ghost" data-teamclear="1">↺ 해제</button>';
     } else {
-      info = '<span class="scr-team-hint">모의투자 A~K 팀이 오늘 새로 살 종목을 그 팀 기준으로 모아 봅니다</span>';
+      info = '<span class="scr-team-hint">모의투자 A~L 팀이 오늘 새로 살 종목을 그 팀 기준으로 모아 봅니다</span>';
     }
     return '<div class="scr-team' + (cur ? ' on' : '') + '">' +
       '<span class="scr-team-k">🏆 팀별 발굴</span>' +
@@ -15262,12 +15302,13 @@
   }
 
   /* ================================================================
-     🤖 A~K 자동 모의투자 리그 · 11팀 — 결과만 바로 보는 화면
+     🤖 A~L 자동 모의투자 리그 · 12팀 — 결과만 바로 보는 화면
      ================================================================ */
-  /* 팀별 고정 색 — 11팀을 리더보드·탭·자산 곡선에서 같은 색으로 알아본다(라이트·다크 공통). */
+  /* 팀별 고정 색 — 12팀을 리더보드·탭·자산 곡선에서 같은 색으로 알아본다(라이트·다크 공통). */
   var TEAM_COLORS = {
     A: '#2563eb', B: '#d97706', C: '#059669', D: '#dc2626', E: '#7c3aed',
-    F: '#0891b2', G: '#db2777', H: '#65a30d', I: '#ea580c', J: '#475569', K: '#0d9488'
+    F: '#0891b2', G: '#db2777', H: '#65a30d', I: '#ea580c', J: '#475569', K: '#0d9488',
+    L: '#a21caf'
   };
   function teamColor(k) { return TEAM_COLORS[k] || '#64748b'; }
 
@@ -15277,7 +15318,7 @@
   }
 
   /* ---------------------------------------------------------------- 🔍 투자종목 통합 조회
-     A~K 11팀의 보유 포지션과 자동 체결 일지를 종목코드 하나로 합쳐, 팀 탭을 하나하나 열지 않고
+     A~L 12팀의 보유 포지션과 자동 체결 일지를 종목코드 하나로 합쳐, 팀 탭을 하나하나 열지 않고
      종목명·코드로 바로 찾는다. 청산된 종목도 '체결 포함'에 남겨 그 팀이 무엇을 사고팔았는지 보인다.
      · 검색어 입력은 목록 영역(#paperFindBody)만 다시 그린다 → 입력창·커서가 그대로 유지된다.
      · 필터 칩도 같은 영역만 갱신해 세로 스크롤 위치를 뺏지 않는다. */
@@ -15655,6 +15696,19 @@
             (dfe.stopped.length > 3 ? ' 외' : '') + ')</span>'
           : '') + '</div>'
       : '';
+    var pk = t.park || null;
+    var parkLine = (pk && pk.qty)
+      ? '<div class="paper-park" title="무이자 현금 대신 CD금리 ETF에 넣어 두고, 매수 자금이 필요하면 자동 환매합니다">' +
+        '🏦 대기자금 파킹 — ' + escHtml(pk.name || pk.code) + ' <b>' + fmt(pk.qty, 0) + '주</b> · ' +
+        wonFmt(pk.value_krw) +
+        (typeof pk.ret_pct === 'number' ? ' <em class="' + cls(pk.ret_pct) + '">' + pct(pk.ret_pct, 2) + '</em>' : '') +
+        ' <span class="hint">매수 신호가 오면 자동 환매</span></div>'
+      : '';
+    var cg = t.cash_guard;
+    var guardLine = (cg && cg.line)
+      ? '<div class="paper-def ' + (cg.on ? 'on' : 'off') + '" title="' + escHtml(cg.rule || '') + '">' +
+        escHtml(cg.line) + '</div>'
+      : '';
     var adj = (typeof mac.adj === 'number') ? mac.adj
       : ((mm && mm.regime === 'defense' && ['C', 'G', 'J', 'K'].indexOf(key) < 0) ? 3 : 0);
     var macChip = mm
@@ -15674,9 +15728,15 @@
       '<span>' + wonFmt(st.equity) + '</span></div>' +
       '</div>' +
       defLine +
+      guardLine +
+      parkLine +
       wbadges +
       '<div class="paper-kpis">' +
-      '<div><span>현금</span><b>' + wonFmt(st.cash) + '</b><em>투자 ' + fmt(st.invested_pct, 1) + '%</em></div>' +
+      '<div><span>현금</span><b>' + wonFmt(st.cash_equiv === undefined || st.cash_equiv === null ? st.cash : st.cash_equiv) + '</b><em>투자 ' + fmt(st.invested_pct, 1) + '%' +
+        (st.park_value ? ' · 파킹 ' + wonFmt(st.park_value) : '') + '</em></div>' +
+      (t.dividend_rule
+        ? '<div><span>배당 인컴</span><b class="up">' + signed(st.dividend_income || 0) + '원</b><em>일할 적립(연 배당/252)</em></div>'
+        : '') +
       '<div><span>실현 손익</span><b class="' + cls(st.realized) + '">' + signed(st.realized) + '원</b><em>완료 ' + (st.closed || 0) + '건</em></div>' +
       '<div><span>평가 손익</span><b class="' + cls(st.unrealized) + '">' + signed(st.unrealized) + '원</b><em>보유 ' + (st.positions || 0) + '종목</em></div>' +
       '<div><span>최대 낙폭(MDD)</span><b class="down">' + pct(st.mdd, 2) + '</b><em>자산 곡선</em></div>' +
@@ -15696,7 +15756,7 @@
       '</div>';
   }
 
-  /* 📈 팀별 자산 곡선 비교 — 11팀을 같은 축에 색으로 구분해 겹쳐 그린다(원금 1억 기준선 포함). */
+  /* 📈 팀별 자산 곡선 비교 — 12팀을 같은 축에 색으로 구분해 겹쳐 그린다(원금 1억 기준선 포함). */
   function paperCurvesHtml(pt) {
     var teams = pt.teams || {};
     var keys = (pt.ranking || Object.keys(teams).sort()).filter(function (k) { return teams[k]; });
@@ -15744,7 +15804,7 @@
   }
 
   /* ⚖️ 팀별 차트 기법 가중치 — 위 리더보드와 같은 숫자(수익률·승률·손익비·MDD)를 두 번 보여 주지 않도록
-     성과표는 걷어내고, 13대 기법 × 11팀 가중치 매트릭스만 접이식(<details>)으로 둔다.
+     성과표는 걷어내고, 13대 기법 × 12팀 가중치 매트릭스만 접이식(<details>)으로 둔다.
      리더보드의 '팀 · 전략' 칸에 적용 가중치 TOP2를 작은 글씨로 붙여 그 정보도 한 곳에서 본다. */
   function paperWeightsCompareHtml(pt) {
     var teams = pt.teams || {};

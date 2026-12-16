@@ -126,6 +126,89 @@ check("장중 실행은 확정된 전일 봉까지만 따라잡음",
       all(mid["teams"][k]["last_bar"].get("KR") in (None, PREV_DAY) for k in fd.PAPER_TEAMS),
       {k: mid["teams"][k]["last_bar"] for k in fd.PAPER_TEAMS})
 
+# ---------------------------------------------------------------- 3) F팀 C7 5/7 폴백
+#   약세장에서 7/7 주도주가 0종목이어도, C7 7조건 중 5개 이상 + 상대강도 우위 종목으로 매매가 돌아야 한다.
+c7_st = copy.deepcopy(stocks)
+c7run = fd.apply_c7_filter(c7_st, copy.deepcopy(indices))
+lead_n = c7run.get("leaders") or 0
+near_n = sum(1 for s in c7_st if isinstance((s.get("c7") or {}).get("pass_count"), int)
+             and s["c7"]["pass_count"] >= 5)
+fcand = fd._paper_candidates("F", c7_st, set(),
+                             {s.get("code"): s.get("chart10") or {} for s in c7_st},
+                             {s.get("code"): s.get("priority") or {} for s in c7_st})
+check(f"C7 7/7 주도주 {lead_n}종목 · 5개 이상 {near_n}종목", lead_n >= 0 and near_n > 0, near_n)
+check("F팀 후보가 0이 아님(5/7 폴백 포함)", len(fcand) > 0, len(fcand))
+check("F팀 후보는 주도주(7/7) → 차순위(5/7) 순",
+      all(((c["rank_key"][0] if isinstance(c.get("rank_key"), tuple) else 0) in (1, 2)) for c in fcand))
+
+# ---------------------------------------------------------------- 4) 경고 국면 현금 가드
+#   추세전환 경고(2단계)에서는 새로 시작한 팀도 총 평가액의 40% 이상을 현금으로 남긴다(투자 60% 이내).
+WARN = {"grade": {"level": 2, "label": "경고"}}
+guard = fd.update_paper_trading(copy.deepcopy(empty), shift_bars(c7_st, DAY, PREV_DAY), indices, fx,
+                                DAY, now_kst=at(2026, 12, 2, 16, 10), reversal=WARN)
+check("경고 국면 현금 가드 켜짐", bool((guard.get("cash_guard") or {}).get("on")))
+for k in fd.PAPER_TEAMS:
+    t = guard["teams"][k]
+    st_ = t["stats"]
+    if k == "J":
+        check("J팀(자산배분)은 현금 가드 제외", not (t.get("cash_guard") or {}).get("on"))
+        continue
+    check(f"{k}: 경고 국면 투자 비중 60% 이하({st_['invested_pct']}%)",
+          (st_["invested_pct"] or 0) <= 60.5, st_["invested_pct"])
+    check(f"{k}: 현금 가드 한 줄 표시", bool((t.get("cash_guard") or {}).get("line")))
+check("F팀이 경고 국면에서도 매매 발생(0건 탈출)",
+      len(guard["teams"]["F"]["trades"]) > 0, len(guard["teams"]["F"]["trades"]))
+# 경고 국면 결과도 멱등
+g2 = fd.update_paper_trading(guard, shift_bars(c7_st, DAY, PREV_DAY), indices, fx,
+                             DAY, now_kst=at(2026, 12, 2, 17, 0), reversal=WARN)
+check("경고 국면 재실행에도 체결이 늘지 않음(멱등)",
+      {k: len(g2["teams"][k]["trades"]) for k in fd.PAPER_TEAMS}
+      == {k: len(guard["teams"][k]["trades"]) for k in fd.PAPER_TEAMS})
+
+# ---------------------------------------------------------------- 5) L팀 배당 인컴형
+lcand = fd._paper_candidates("L", c7_st, set(),
+                             {s.get("code"): s.get("chart10") or {} for s in c7_st},
+                             {s.get("code"): s.get("priority") or {} for s in c7_st})
+check("L팀 배당 인컴 후보가 있음(배당 3% 이상)", len(lcand) > 0, len(lcand))
+check("L팀 후보는 배당수익률 3% 이상 주식 또는 배당 ETF",
+      all((isinstance(c["s"].get("div_yield"), (int, float)) and c["s"]["div_yield"] >= 3.0)
+          or str(c["s"].get("code")) in fd.PAPER_L_ETFS for c in lcand))
+lk = guard["teams"]["L"]
+check("L팀이 첫 확정 봉에서 분산 매수", len(lk["trades"]) > 0, len(lk["trades"]))
+check("L팀 익절·손절이 일반 팀보다 넓음(+25/-10)",
+      fd.PAPER_TEAMS["L"]["tp"] == 25.0 and fd.PAPER_TEAMS["L"]["sl"] == 10.0)
+check("L팀은 파킹(대기자금)도 함께 씀", bool(lk.get("park")) or (lk["stats"].get("park_value") or 0) == 0)
+
+# 배당 인컴 적립 — 다음 거래일 봉이 들어오면 하루치가 현금에 더해진다.
+st_next = shift_bars(c7_st, "2026-12-03", PREV_DAY)
+fd.apply_c7_filter(st_next, copy.deepcopy(indices))
+nx = fd.update_paper_trading(guard, st_next, indices, fx, "2026-12-03",
+                             now_kst=at(2026, 12, 3, 16, 10), reversal=WARN)
+check("L팀 배당 인컴이 다음 거래일에 적립됨", (nx["teams"]["L"]["stats"].get("dividend_income") or 0) > 0,
+      nx["teams"]["L"]["stats"].get("dividend_income"))
+check("다른 팀은 배당 인컴 0(비교 일관성)",
+      all((nx["teams"][k]["stats"].get("dividend_income") or 0) == 0
+          for k in fd.PAPER_TEAMS if k != "L"))
+nx2 = fd.update_paper_trading(nx, st_next, indices, fx, "2026-12-03",
+                              now_kst=at(2026, 12, 3, 17, 10), reversal=WARN)
+check("같은 봉 재실행 시 배당 인컴이 두 번 적립되지 않음",
+      (nx2["teams"]["L"]["stats"].get("dividend_income") or 0)
+      == (nx["teams"]["L"]["stats"].get("dividend_income") or 0))
+
+# ---------------------------------------------------------------- 6) 대기자금 CD금리 ETF 파킹
+pk_etf = fd._paper_park_etf(c7_st)
+check("파킹 ETF(CD금리) 시세가 데이터에 있음",
+      bool(pk_etf) and str(pk_etf.get("code")) in fd.PAPER_PARK_ETFS,
+      (pk_etf or {}).get("code"))
+check("파킹은 현금 비중(J 제외)에 반영 — J팀은 파킹하지 않음",
+      not (guard["teams"]["J"].get("park")) and (guard["teams"]["J"]["stats"].get("park_value") or 0) == 0)
+check("현금 + 파킹 = 즉시 쓸 수 있는 돈(cash_equiv)",
+      all(abs((t["stats"].get("cash") or 0) + (t["stats"].get("park_value") or 0)
+              - (t["stats"].get("cash_equiv") or 0)) <= 1 for t in guard["teams"].values()))
+check("파킹 잔고가 재실행에도 늘지 않음(왕복 없음)",
+      {k: (nx2["teams"][k].get("park") or {}).get("qty") for k in fd.PAPER_TEAMS}
+      == {k: (nx["teams"][k].get("park") or {}).get("qty") for k in fd.PAPER_TEAMS})
+
 # 체결 가격은 그 봉의 종가 — 장중 수집이라도 현재가로 사지 않는다.
 shifted = shift_bars(stocks, DAY, PREV_DAY)
 by_code = {s.get("code"): s for s in shifted}

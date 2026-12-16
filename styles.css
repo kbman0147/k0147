@@ -6023,6 +6023,127 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
   .dec-pick { padding-right: 26px; }
 }
 
+/* ---------- 📑 증권사 리포트 종합 (🧭 오늘의 판단 탭 · 최근 7일) ----------
+   공통 의견 · 엇갈리는 전망(A/B 비교) · 향후 1주일 핵심 지표 3선 · 원문 리포트 목록(접힘).
+   모바일에서는 A/B를 위아래로 쌓고, 긴 제목·링크는 줄바꿈해 가로 넘침을 만들지 않는다. */
+.bkr-card {
+  margin-top: 12px; padding: 14px 16px 12px;
+  border-left: 4px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.bkr-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 4px; }
+.bkr-head-t { flex: 1 1 auto; min-width: 0; }
+.bkr-head-t h3 { margin: 0; font-size: 15.5px; line-height: 1.35; word-break: keep-all; }
+.bkr-window { font-size: 12px; font-weight: 700; color: var(--accent); }
+.bkr-sec { margin-top: 14px; }
+.bkr-sec-h {
+  display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap;
+  margin: 0 0 8px; font-size: 13px; font-weight: 800; letter-spacing: -.01em;
+}
+.bkr-sec-h small { font-size: 11px; font-weight: 500; color: var(--text-faint); }
+.bkr-cons, .bkr-ind-list, .bkr-rep-list { list-style: none; margin: 0; padding: 0; }
+.bkr-cons { display: grid; gap: 8px; }
+.bkr-con, .bkr-dis, .bkr-ind {
+  border: 1px solid var(--line-soft); border-radius: 12px; padding: 10px 12px;
+  background: var(--bg-soft); min-width: 0;
+}
+.bkr-con-top { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
+.bkr-ico { flex: 0 0 auto; font-size: 15px; line-height: 1.35; }
+.bkr-con-t { flex: 1 1 180px; min-width: 0; font-size: 13.5px; font-weight: 800; line-height: 1.45; word-break: keep-all; }
+.bkr-cnt {
+  flex: 0 0 auto; font-size: 10.5px; font-weight: 700; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 999px; padding: 1px 7px; white-space: nowrap;
+}
+.bkr-detail { margin: 6px 0 0; font-size: 12.5px; line-height: 1.7; color: var(--text-dim); word-break: keep-all; }
+.bkr-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 7px; }
+.bkr-chip {
+  max-width: 100%; font-size: 10.5px; color: var(--text-dim); background: var(--card);
+  border: 1px solid var(--line-soft); border-radius: 999px; padding: 1px 8px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bkr-src { list-style: none; margin: 8px 0 0; padding: 7px 0 0; border-top: 1px dashed var(--line-soft); display: grid; gap: 4px; }
+.bkr-src-i { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; min-width: 0; }
+.bkr-src-l {
+  min-width: 0; font-size: 11px; line-height: 1.5; color: var(--text-dim);
+  text-decoration: none; word-break: keep-all; overflow-wrap: anywhere;
+}
+.bkr-src-l b { color: var(--text); font-weight: 700; }
+.bkr-src-t { color: var(--text-dim); }
+a.bkr-src-l:hover { color: var(--accent); text-decoration: underline; }
+.bkr-pdf {
+  flex: 0 0 auto; font-size: 10.5px; font-weight: 700; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 999px; padding: 1px 8px; text-decoration: none; white-space: nowrap;
+}
+.bkr-pdf:hover { background: var(--accent-soft); }
+.bkr-dis-list { display: grid; gap: 10px; }
+.bkr-dis-head { margin-bottom: 8px; }
+.bkr-dis-t { display: block; font-size: 13.5px; line-height: 1.45; word-break: keep-all; }
+.bkr-dis-sum { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-faint); word-break: keep-all; }
+.bkr-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bkr-side {
+  min-width: 0; border: 1px solid var(--line-soft); border-top: 3px solid var(--accent);
+  border-radius: 10px; padding: 9px 10px; background: var(--card);
+}
+.bkr-side.side-b { border-top-color: var(--warn); }
+.bkr-side-lab { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 800; line-height: 1.4; word-break: keep-all; }
+.bkr-side-lab i {
+  flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center;
+  font-style: normal; font-size: 10px; font-weight: 800; color: var(--accent); background: var(--accent-soft);
+}
+.bkr-side.side-b .bkr-side-lab i { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.bkr-point { margin: 6px 0 0; font-size: 12px; line-height: 1.65; color: var(--text-dim); word-break: keep-all; }
+.bkr-ind-list { display: grid; gap: 8px; }
+.bkr-ind-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.bkr-rank {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; background: var(--accent-soft); color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.bkr-ind-name { flex: 1 1 auto; min-width: 0; font-size: 13.5px; line-height: 1.4; word-break: keep-all; }
+.bkr-when {
+  font-size: 10.5px; font-weight: 700; color: var(--accent); line-height: 1.5;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 999px; padding: 1px 8px; max-width: 100%; word-break: keep-all;
+}
+.bkr-ind-row { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px; margin-top: 4px; font-size: 12px; line-height: 1.62; }
+.bkr-ind-row em { font-style: normal; font-size: 10.5px; font-weight: 800; color: var(--text-faint); padding-top: 2px; }
+.bkr-ind-row p { margin: 0; color: var(--text-dim); word-break: keep-all; }
+.bkr-ind-row.chk em { color: var(--accent); }
+.bkr-ind-row.chk p { color: var(--text); }
+.bkr-all { margin-top: 12px; border-top: 1px dashed var(--line-soft); padding-top: 9px; }
+.bkr-all > summary { cursor: pointer; list-style: none; font-size: 12.5px; font-weight: 700; color: var(--text-dim); }
+.bkr-all > summary::-webkit-details-marker { display: none; }
+.bkr-all > summary::before { content: '▸ '; color: var(--text-faint); }
+.bkr-all[open] > summary::before { content: '▾ '; }
+.bkr-all > summary .hint { margin-left: 6px; font-weight: 400; font-size: 11px; }
+.bkr-rep-list { margin-top: 9px; display: grid; gap: 6px; }
+.bkr-rep {
+  display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) auto; align-items: center;
+  gap: 4px 10px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 9px;
+  background: var(--bg-soft); font-size: 12px; min-width: 0;
+}
+.bkr-rep-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; font-size: 10.5px; color: var(--text-faint); }
+.bkr-rep-date { font-variant-numeric: tabular-nums; }
+.bkr-rep-broker { font-weight: 700; color: var(--text-dim); }
+.bkr-rep-cat {
+  font-size: 10px; color: var(--text-faint); border: 1px solid var(--line-soft);
+  border-radius: 999px; padding: 0 6px; white-space: nowrap;
+}
+.bkr-rep-title {
+  min-width: 0; font-size: 12.5px; line-height: 1.5; font-weight: 600; color: var(--text);
+  text-decoration: none; word-break: keep-all; overflow-wrap: anywhere;
+}
+a.bkr-rep-title:hover { color: var(--accent); text-decoration: underline; }
+@media (max-width: 640px) {
+  .bkr-card { padding: 12px 12px 10px; }
+  .bkr-head-t h3 { font-size: 14.5px; }
+  .bkr-sides { grid-template-columns: minmax(0, 1fr); }
+  .bkr-rep { grid-template-columns: minmax(0, 1fr) auto; }
+  .bkr-rep-meta { grid-column: 1 / -1; }
+  .bkr-ind-row { grid-template-columns: 30px minmax(0, 1fr); }
+}
+
 /* ---------- 🏆 종목발굴 ↔ 모의투자 연결 (2026-12-10) ----------
    · 스크리너 맨 위 '팀별 발굴' 선택 줄 — 한 줄만 차지하게 select + 요약 문구로 둔다.
    · 보유 팀 배지(.ptag)는 색을 팀 고정색(--tc)에 맞춰 라이트·다크 모두 같은 대비를 낸다. */

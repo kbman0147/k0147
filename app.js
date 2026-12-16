@@ -9099,6 +9099,7 @@
         '<button type="button" class="dec-chip" data-dec-go="liquidity">💧 유동성·채권</button>' +
         '<button type="button" class="dec-chip" data-dec-go="supply">📊 수급·프로그램</button>' +
         '<button type="button" class="dec-chip" data-dec-go="report">📋 종합 투자 리포트</button>' +
+        '<button type="button" class="dec-chip" data-dec-scroll="dec-broker">📑 증권사 리포트</button>' +
       '</div>' +
       '<p class="dec-note">권장 비중은 ‘감각’입니다 — 1~3단계 점수를 45:30:25로 묶은 종합 점수로 정합니다 ' +
       '(62점 이상 공격 / 42~61 선별 / 41점 이하 방어). 수집 데이터를 규칙대로 계산한 참고 자료이며 투자 자문이 아닙니다.</p>' +
@@ -9511,6 +9512,13 @@
     $$('[data-dec-go]', box).forEach(function (b) {
       b.addEventListener('click', function () { switchTab(b.getAttribute('data-dec-go')); });
     });
+    $$('[data-dec-scroll]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-dec-scroll');
+        var el = (document.getElementById && id) ? document.getElementById(id) : $('#' + id);
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
     $$('[data-dec-report]', box).forEach(function (b) {
       b.addEventListener('click', function () { openReportFor(b.getAttribute('data-dec-report')); });
     });
@@ -9549,8 +9557,156 @@
     }
     var c = decCtx();
     box.innerHTML = decHeroHtml(c) + '<div class="dec-steps">' +
-      decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>';
+      decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>' +
+      brokerReportsHtml(STATE.data);
     bindDecision(box);
+  }
+
+  /* ---------------------------------------------------------------- 📑 증권사 리포트 종합
+     market_data.json['brokerage_reports'] 하나만 그린다. 네이버 금융 리서치(경제분석·투자전략)
+     최근 7일 리포트를 자동 수집·요약한 블록으로, ① 공통 의견 ② 엇갈리는 전망(A/B 비교)
+     ③ 향후 1주일 핵심 지표 3선 ④ 원문 리포트 목록(접기/펼치기 · PDF 링크)을 한 카드에 담는다. */
+  function bkrUrl(u) {
+    u = String(u || '').trim();
+    return /^https?:\/\//i.test(u) ? u : '';
+  }
+
+  function bkrChipsHtml(list) {
+    var out = [];
+    (list || []).forEach(function (x) {
+      if (x) out.push('<span class="bkr-chip">' + escHtml(x) + '</span>');
+    });
+    return out.length ? '<div class="bkr-chips">' + out.join('') + '</div>' : '';
+  }
+
+  /* 출처 리포트 한 줄 — 증권사 · 제목(원문 링크) + PDF 링크 */
+  function bkrSrcListHtml(reports) {
+    var rows = [];
+    (reports || []).forEach(function (r) {
+      if (!r) return;
+      var u = bkrUrl(r.url), p = bkrUrl(r.pdf);
+      var t = String(r.title || '').trim();
+      var inner = '<b>' + escHtml(r.broker || '리포트') + '</b>' +
+        (t ? ' <span class="bkr-src-t">' + escHtml(t) + '</span>' : '');
+      rows.push('<li class="bkr-src-i">' +
+        (u ? '<a class="bkr-src-l" href="' + escHtml(u) + '" target="_blank" rel="noopener">' +
+             inner + ' <span aria-hidden="true">↗</span></a>'
+           : '<span class="bkr-src-l">' + inner + '</span>') +
+        (p ? '<a class="bkr-pdf" href="' + escHtml(p) + '" target="_blank" rel="noopener" ' +
+             'aria-label="' + escHtml((r.broker || '리포트') + ' PDF 보기') + '">PDF</a>' : '') +
+        '</li>');
+    });
+    return rows.length ? '<ul class="bkr-src">' + rows.join('') + '</ul>' : '';
+  }
+
+  function brokerReportsHtml(d) {
+    var b = (d || {}).brokerage_reports;
+    if (!b || !b.total_collected) return '';
+    var cons = b.consensus || [], dis = b.disagreements || [], ind = b.indicators || [];
+    var reps = b.reports || [];
+    var w = b.window || {};
+    var range = '';
+    if (w.start && w.end) {
+      range = String(w.start).replace(/-/g, '.') + ' ~ ' + String(w.end).replace(/-/g, '.').slice(5);
+    }
+    var cats = b.categories || {};
+    var catBits = [];
+    if (cats.economy) catBits.push('경제분석 ' + cats.economy);
+    if (cats.invest) catBits.push('투자전략·시황 ' + cats.invest);
+    var meta = [range, '리포트 ' + b.total_collected + '건',
+      '증권사 ' + ((b.brokers || []).length) + '곳', catBits.join(' · ')].filter(Boolean).join(' · ');
+    var srcLabel = b.analysis_source === 'curated+auto' ? '리포트 요약 원문 대조 정리' : '자동 요약(제목·요약·PDF 앞부분)';
+
+    var consHtml = cons.map(function (c) {
+      return '<li class="bkr-con">' +
+        '<div class="bkr-con-top"><span class="bkr-ico" aria-hidden="true">' + escHtml(c.icon || '📌') + '</span>' +
+          '<b class="bkr-con-t">' + escHtml(c.title || '') + '</b>' +
+          (c.count ? '<span class="bkr-cnt">' + escHtml(c.count) + '개사</span>' : '') + '</div>' +
+        (c.detail ? '<p class="bkr-detail">' + escHtml(c.detail) + '</p>' : '') +
+        bkrChipsHtml(c.brokers) +
+        bkrSrcListHtml(c.reports) +
+        '</li>';
+    }).join('');
+
+    var disHtml = dis.map(function (x) {
+      var sides = (x.sides || []).map(function (s, i) {
+        return '<div class="bkr-side ' + (i === 0 ? 'side-a' : 'side-b') + '">' +
+          '<span class="bkr-side-lab"><i aria-hidden="true">' + (i === 0 ? 'A' : 'B') + '</i>' +
+            escHtml(s.label || '') + '</span>' +
+          (s.point ? '<p class="bkr-point">' + escHtml(s.point) + '</p>' : '') +
+          bkrChipsHtml(s.brokers) +
+          bkrSrcListHtml(s.reports) +
+          '</div>';
+      }).join('');
+      return '<article class="bkr-dis">' +
+        '<div class="bkr-dis-head"><b class="bkr-dis-t">' + escHtml(x.icon || '⚖️') + ' ' +
+          escHtml(x.title || '') + '</b>' +
+          (x.summary ? '<p class="bkr-dis-sum">' + escHtml(x.summary) + '</p>' : '') + '</div>' +
+        '<div class="bkr-sides">' + sides + '</div>' +
+        '</article>';
+    }).join('');
+
+    var indHtml = ind.map(function (it, i) {
+      return '<li class="bkr-ind">' +
+        '<div class="bkr-ind-head"><span class="bkr-rank" aria-hidden="true">' + escHtml(it.rank || (i + 1)) + '</span>' +
+          '<b class="bkr-ind-name">' + escHtml(it.name || '') + '</b>' +
+          (it.when ? '<span class="bkr-when">' + escHtml(it.when) + '</span>' : '') + '</div>' +
+        (it.why ? '<div class="bkr-ind-row"><em>왜</em><p>' + escHtml(it.why) + '</p></div>' : '') +
+        (it.check ? '<div class="bkr-ind-row chk"><em>체크</em><p>' + escHtml(it.check) + '</p></div>' : '') +
+        bkrSrcListHtml(it.reports) +
+        '</li>';
+    }).join('');
+
+    var repHtml = reps.map(function (r) {
+      var u = bkrUrl(r.url), p = bkrUrl(r.pdf);
+      var ds = String(r.date || '');
+      ds = ds.length >= 10 ? ds.slice(5).replace('-', '.') : ds;
+      return '<li class="bkr-rep">' +
+        '<span class="bkr-rep-meta"><span class="bkr-rep-date">' + escHtml(ds) + '</span>' +
+          '<span class="bkr-rep-broker">' + escHtml(r.broker || '') + '</span>' +
+          (r.category_label ? '<span class="bkr-rep-cat">' + escHtml(r.category_label) + '</span>' : '') +
+        '</span>' +
+        (u ? '<a class="bkr-rep-title" href="' + escHtml(u) + '" target="_blank" rel="noopener">' +
+             escHtml(r.title || '') + ' <span aria-hidden="true">↗</span></a>'
+           : '<span class="bkr-rep-title">' + escHtml(r.title || '') + '</span>') +
+        (p ? '<a class="bkr-pdf" href="' + escHtml(p) + '" target="_blank" rel="noopener" ' +
+             'aria-label="' + escHtml((r.broker || '리포트') + ' PDF 보기') + '">PDF 보기 <span aria-hidden="true">↗</span></a>' : '') +
+        '</li>';
+    }).join('');
+
+    var secEmpty = '<p class="dec-empty">표시할 내용이 없습니다.</p>';
+    return '<section class="card bkr-card" id="dec-broker" aria-labelledby="bkr-title">' +
+      '<div class="bkr-head">' +
+        '<div class="bkr-head-t">' +
+          '<h3 id="bkr-title">📑 증권사 리포트 종합 <span class="bkr-window">(최근 ' +
+            escHtml(w.days || 7) + '일)</span></h3>' +
+          '<p class="dec-sub">' + escHtml(meta) + ' · ' + escHtml(srcLabel) + '</p>' +
+        '</div>' +
+        '<span class="dec-badge b-key">' + escHtml(b.total_collected || reps.length) + '건</span>' +
+      '</div>' +
+
+      '<div class="bkr-sec">' +
+        '<h4 class="bkr-sec-h"><span aria-hidden="true">🤝</span> 공통 의견 <small>증권사들이 함께 짚은 것</small></h4>' +
+        (consHtml ? '<ol class="bkr-cons">' + consHtml + '</ol>' : secEmpty) +
+      '</div>' +
+
+      '<div class="bkr-sec">' +
+        '<h4 class="bkr-sec-h"><span aria-hidden="true">⚖️</span> 엇갈리는 전망 <small>같은 이슈, 다른 시각 — A vs B</small></h4>' +
+        (disHtml ? '<div class="bkr-dis-list">' + disHtml + '</div>' : secEmpty) +
+      '</div>' +
+
+      '<div class="bkr-sec">' +
+        '<h4 class="bkr-sec-h"><span aria-hidden="true">🎯</span> 향후 1주일 핵심 지표 3선 <small>무엇을 · 왜 · 어느 방향으로 보나</small></h4>' +
+        (indHtml ? '<ol class="bkr-ind-list">' + indHtml + '</ol>' : secEmpty) +
+      '</div>' +
+
+      '<details class="bkr-all">' +
+        '<summary>📄 수집된 원문 리포트 ' + reps.length + '건 보기 <span class="hint">증권사 · 제목 · 날짜 · PDF 보기</span></summary>' +
+        '<ul class="bkr-rep-list">' + repHtml + '</ul>' +
+      '</details>' +
+      '<p class="dec-note">' + escHtml(b.note || '') +
+        ' 출처: 네이버 금융 리서치(경제분석·투자전략·시황) · 기준 ' + escHtml(b.asof || '') + '</p>' +
+      '</section>';
   }
 
   /* ---------------------------------------------------------------- 🚀 VCP 돌파

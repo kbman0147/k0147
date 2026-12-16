@@ -9390,6 +9390,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         market_news_block = prev.get("market_news") or {}
         warn("오늘의 주요 뉴스를 만들지 못했습니다(직전 값 유지)")
 
+    # 📑 증권사 리포트 종합 — 네이버 금융 리서치(경제분석·투자전략) 최근 7일 리포트를 모아
+    #   공통 의견·엇갈리는 전망·향후 1주일 핵심 지표로 정리한다. 실패하면 직전 값을 그대로 싣는다.
+    brokerage_reports_block = None
+    try:
+        import fetch_broker_reports as _bkr          # scripts/ 디렉터리(이 파일과 같은 위치)
+        brokerage_reports_block = _bkr.attach(data_dir, prev, today=today, warn=warn)
+        if brokerage_reports_block:
+            print(f"[fetch] 📑 증권사 리포트 {brokerage_reports_block.get('total_collected')}건"
+                  f" · 증권사 {len(brokerage_reports_block.get('brokers') or [])}곳"
+                  f" · 공통 {len(brokerage_reports_block.get('consensus') or [])}"
+                  f" / 이견 {len(brokerage_reports_block.get('disagreements') or [])}"
+                  f" / 지표 {len(brokerage_reports_block.get('indicators') or [])}"
+                  f" ({brokerage_reports_block.get('analysis_source')})")
+    except Exception as _e:                    # noqa: BLE001 — 부가 데이터라 전체 수집을 막지 않는다
+        warn(f"증권사 리포트 종합 생성 실패 — {_e}")
+    if not brokerage_reports_block:
+        brokerage_reports_block = prev.get("brokerage_reports") or {}
+        if brokerage_reports_block:
+            warn("증권사 리포트 종합을 새로 만들지 못했습니다(직전 값 유지)")
+
     # ⚡ 추세 전환 감지 — 해외 선물·VIX·환율, 수급 변곡, 시장 체력(ADR), 차트 전환 레이더,
     #   뉴스·이슈 감성을 한 블록으로. 실패해도 직전 값을 그대로 실어 화면이 비지 않게 한다(수집 전체를 막지 않는다).
     try:
@@ -9738,6 +9758,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not any((x or {}).get("name") == _src for x in data["meta"]["sources"]):
             data["meta"]["sources"].append(
                 {"name": _src, "use": "오늘의 주요 뉴스 자동 수집 헤드라인(제목·링크) · ⑤ 뉴스·이슈 감성"})
+
+    # 📑 증권사 리포트 종합 — 위에서 모은 최근 7일 리포트 분석을 그대로 싣는다.
+    if brokerage_reports_block:
+        data["brokerage_reports"] = brokerage_reports_block
+        data["meta"]["counts"]["brokerage_reports"] = (
+            brokerage_reports_block.get("total_collected") or len(brokerage_reports_block.get("reports") or []))
+        data["meta"]["counts"]["brokerage_reports_brokers"] = len(brokerage_reports_block.get("brokers") or [])
+        _brs = "NAVER 금융 리서치 공개 API"
+        if not any((x or {}).get("name") == _brs for x in data["meta"]["sources"]):
+            data["meta"]["sources"].append(
+                {"name": _brs, "use": "📑 증권사 리포트 종합 — 최근 7일 경제분석·투자전략 리포트(제목·요약·PDF 링크)"})
 
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:

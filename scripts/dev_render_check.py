@@ -5364,7 +5364,10 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                            steps: body.querySelectorAll('.dec-step').length,
                            checks: body.querySelectorAll('[data-dec-check]').length,
                            kpis: body.querySelectorAll('.dec-kpi').length,
-                           picks: body.querySelectorAll('.dec-pick').length };
+                           picks: body.querySelectorAll('.dec-pick').length,
+                           bkr: body.querySelectorAll('#dec-broker').length,
+                           bkrInd: body.querySelectorAll('.bkr-ind').length,
+                           bkrRep: body.querySelectorAll('.bkr-rep').length };
                 }""")
                 _p.locator("#decisionBody [data-dec-check]").first.check()
                 _p.wait_for_timeout(150)
@@ -5384,6 +5387,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      "size" in _saved and _cnt.strip().endswith("1/5")),
                     (f"{_wd}px 🧭 후보 클릭 → 리포트 {_rep['hash']} (본문 {_rep['body']}자)",
                      _rep["shown"] and "report" in _rep["hash"] and _rep["body"] > 500),
+                    (f"{_wd}px 📑 증권사 리포트 카드 1 · 지표 3선 {_pd['bkrInd']} · 원문 목록 {_pd['bkrRep']}행",
+                     _pd["bkr"] == 1 and _pd["bkrInd"] == 3 and _pd["bkrRep"] >= 1),
                 ]
                 _p.click("#themeBtn")
                 _p.wait_for_timeout(250)
@@ -5507,6 +5512,7 @@ fetch = function(){ return {
 
     _dec_sc, _dec_key = _dec_plan0()
     _dec_bond = {b.get("key"): b for b in (_bd0.get("items") or [])}
+    _bkr_d = _d0.get("brokerage_reports") or {}
     _dec_f = ((_sp0.get("spot") or {}).get("KOSPI") or {}).get("foreign")
     _dec_vix = None
     for _it in ((_tr0.get("leading") or {}).get("items") or []):
@@ -5616,6 +5622,18 @@ fetch = function(){ return {
         ("🧭 5단계 체크리스트 5개 + 저장 안내", _dec.count('data-dec-check="') == 5 and "localStorage" in _dec),
         ("🧭 탭 바로가기 버튼 4+5개", _dec.count('data-dec-go="') >= 8),
         ("🧭 undefined/NaN 없음", bool(_dec) and not re.search(r"\bundefined\b|\bNaN\b", _dec)),
+        # 📑 증권사 리포트 종합 (최근 7일)
+        ("📑 증권사 리포트 종합 카드(공통 의견 · 이견 A/B · 핵심 지표 3선 · 원문 목록 접힘)",
+            ('class="card bkr-card"' in _dec and 'id="dec-broker"' in _dec
+             and '증권사 리포트 종합' in _dec and '공통 의견' in _dec and '엇갈리는 전망' in _dec
+             and '향후 1주일 핵심 지표 3선' in _dec and 'class="bkr-side side-a"' in _dec
+             and 'class="bkr-side side-b"' in _dec and _dec.count('class="bkr-ind"') == 3
+             and '<details class="bkr-all">' in _dec)),
+        ("📑 수집 리포트 목록·PDF 보기 링크 = 데이터 건수",
+            bool(_bkr_d) and _bkr_d.get("total_collected") == len(_bkr_d.get("reports") or [])
+            and _dec.count('class="bkr-rep"') == len(_bkr_d.get("reports") or [])
+            and _dec.count('class="bkr-pdf"') >= len(_bkr_d.get("reports") or [])
+            and all((not r.get("pdf")) or (r.get("pdf") in _dec) for r in (_bkr_d.get("reports") or []))),
     ]
     comp = (res.get("company") or {})
     by_name = comp.get("byName") or ""

@@ -8585,15 +8585,17 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
             "on": g_on, "trend_level": trend_level, "trend_label": trend_label,
             "min_cash_pct": int(PAPER_ALERT_CASH_PCT * 100),
             "invested_cap_pct": int(round((1 - PAPER_ALERT_CASH_PCT) * 100)),
-            "cash_pct": round(team["cash"] / equity * 100, 1) if equity else 0.0,
+            # 현금 비중은 파킹(CD금리 ETF)까지 포함한 '즉시 쓸 수 있는 돈' 기준으로 보여 준다.
+            "cash_pct": (round((float(team["cash"]) + _paper_park_value(team, price)) / equity * 100, 1)
+                         if equity else 0.0),
             "rule": ("추세전환 경고(2단계 이상)일 때 총 평가액의 "
                      f"{int(PAPER_ALERT_CASH_PCT * 100)}% 이상을 현금으로 유지합니다"
                      "(최대 투자 비중 "
                      f"{int(round((1 - PAPER_ALERT_CASH_PCT) * 100))}%). 이미 보유한 종목은 강제 청산하지 않고, "
                      "현금 하한을 깨는 신규 매수만 보류합니다(J팀 자산배분은 배분표 유지를 위해 제외)."),
             "line": (("🛡 경고 국면 현금 가드 가동 — 총 평가액의 " +
-                      f"{int(PAPER_ALERT_CASH_PCT * 100)}% 이상 현금 유지(현재 " +
-                      f"{round(team['cash'] / equity * 100, 1) if equity else 0:.1f}%) · 신규 매수는 " +
+                      f"{int(PAPER_ALERT_CASH_PCT * 100)}% 이상 현금(파킹 포함) 유지(현재 " +
+                      f"{(round((float(team['cash']) + _paper_park_value(team, price)) / equity * 100, 1)) if equity else 0:.1f}%) · 신규 매수는 " +
                       f"투자 {int(round((1 - PAPER_ALERT_CASH_PCT) * 100))}%까지만")
                      if g_on else
                      "🛡 경고 국면 현금 가드 대기 — 추세전환 경고(2단계)가 아니어서 신규 매수 제한 없음"),

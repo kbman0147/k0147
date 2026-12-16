@@ -7310,7 +7310,8 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
 #   · 상태는 market_data.json["paper_trading"] 에 남기고 다음 수집 때 이어받는다.
 #   · 각 시장(한국·미국)의 새 종가가 들어오면 그 시장 종목만 익절·손절 판정 후 신규 매수.
 #   · 같은 종가로 두 번 체결되지 않도록 시장별 마지막 체결 봉 날짜를 기록한다.
-#   · 수집이 장중 1시간마다 돌므로, 아직 확정되지 않은 장중 봉으로는 매매하지 않는다(_bar_is_final).
+#   · 수집이 장중에도 돌기 때문에 **매도(익절·손절·트레일링)는 장중 실시간 현재가로 즉시** 체결하고,
+#     **신규 매수(진입)는 그 시장의 장 마감 확정 봉이 나온 뒤에만** 한다(_bar_is_final).
 #   · 팀마다 13대 차트 기법의 가중치를 다르게 주고, 그 가중치로 계산한 팀 점수로 종목을 고른다.
 #     (각 팀 chart_weights 합계 100%. 표준 가중치는 A·B팀이 쓴다.)
 # --------------------------------------------------------------------------------------
@@ -7624,8 +7625,8 @@ def _empty_team(key: str) -> Dict[str, Any]:
     return {"key": key, "cash": PAPER_INITIAL, "positions": [], "trades": [], "daily": [],
             "realized": 0.0, "wins": 0, "losses": 0, "gross_win": 0.0, "gross_loss": 0.0,
             "last_bar": {}, "day1_done": False,
-            # 대기자금 CD금리 ETF 파킹 · 배당 인컴 누적(L팀)
-            "park": None, "park_log": [], "park_realized": 0.0,
+            # 장중 실시간 매도 기록 · 대기자금 CD금리 ETF 파킹 · 배당 인컴 누적(L팀)
+            "intraday": [], "park": None, "park_log": [], "park_realized": 0.0,
             "dividend_income": 0.0, "div_through": ""}
 
 
@@ -8296,6 +8297,53 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                     if not any(x.get("code") == t.get("code") for x in stopped):
                         stopped.append({"code": t.get("code"), "name": t.get("name"),
                                         "date": t.get("date"), "ret_pct": t.get("ret_pct")})
+        # --- 0) 🕒 장중 실시간 매도(하이브리드) — 당일 봉이 아직 확정 전(장중)이면 최신 현재가로 익절·손절·트레일링만 본다.
+        #    · 매도(익절·손절·트레일링): 장중 실시간 즉시 체결 / 신규 매수(진입): 장 마감 확정 봉에서만(아래 1).
+        #    · 같은 봉 날짜에 산 종목은 장중에 팔지 않고, J팀(자산배분)은 익절·손절 자체가 없다.
+        #    · 체결 날짜는 그 시장의 '진행 중인 봉 날짜'라서, 그날 확정 봉이 들어오면 같은 날 재진입 금지에 걸린다.
+        if not cfg.get("hold"):
+            for market in ("KR", "US"):
+                days = market_days.get(market) or []
+                if not days:
+                    continue
+                live_bd = days[0]                       # 가장 최근 봉(장중이면 오늘 · 마감 뒤면 확정 봉)
+                if live_bd < PAPER_START or live_bd > PAPER_END:
+                    continue
+                if _bar_is_final(market, live_bd, now_kst):
+                    continue                            # 확정 봉은 아래 확정 봉 판정에서 한 번만 처리한다
+                trail = float(cfg.get("trail") or 0)
+                trail_arm = float(cfg.get("trail_arm") or 0)
+                for pos in list(team["positions"]):
+                    if (pos.get("market") or "KR") != market:
+                        continue
+                    if str(pos.get("entry_date") or "") >= live_bd:
+                        continue                        # 그 봉 종가에 산 종목 — 장중에 팔지 않는다
+                    p = price.get(pos.get("code"))
+                    if not p or not pos.get("avg_price"):
+                        continue
+                    ret = (p / pos["avg_price"] - 1) * 100
+                    reason = None
+                    if ret >= cfg["tp"] - 1e-9:
+                        reason = f"익절 +{cfg['tp']:.0f}% 달성 ({ret:+.1f}%) · 장중 실시간"
+                    elif ret <= -cfg["sl"] + 1e-9:
+                        reason = f"손절 -{cfg['sl']:.0f}% 이탈 ({ret:+.1f}%) · 장중 실시간"
+                    elif trail > 0:
+                        # 트레일링은 장중에도 고점을 갱신한다(실제 트레일링 주문과 같은 동작).
+                        peak = max(float(pos.get("peak_price") or pos["avg_price"]), p)
+                        pos["peak_price"] = peak
+                        peak_ret = (peak / pos["avg_price"] - 1) * 100
+                        give_back = (p / peak - 1) * 100
+                        if ret > 0 and peak_ret >= trail_arm - 1e-9 and give_back <= -trail + 1e-9:
+                            reason = f"트레일링 익절 고점 대비 {give_back:+.1f}% ({ret:+.1f}%) · 장중 실시간"
+                    if not reason:
+                        continue
+                    _paper_sell(team, pos, p, fx_rate, live_bd, reason)
+                    facts.append(f"{cfg['name']} {pos['name']} 장중 매도 {ret:+.1f}%")
+                    team.setdefault("intraday", []).append(
+                        {"date": live_bd, "code": pos.get("code"), "name": pos.get("name"),
+                         "market": market, "price": round(float(p), 2), "ret_pct": round(ret, 2),
+                         "reason": reason})
+                    team["intraday"] = team["intraday"][-12:]
         # --- 1) 새 확정 종가가 들어온 시장만 판정(같은 종가로 두 번 체결 방지)
         for market in ("KR", "US"):
             last = str(team["last_bar"].get(market) or "")
@@ -8648,7 +8696,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
     pt.update({
         "period": {"start": PAPER_START, "end": PAPER_END,
                    "label": "2026.12.01 ~ 12.31 · 1개월 파일럿 (A~L 12팀)",
-                   "note": "평일 08:30·16:00 수집 때 그 시장의 새 종가로 자동 매수·익절·손절"},
+                   "note": ("평일 30분 수집 — 매도는 장중 실시간 즉시, 신규 매수는 그 시장의 새 확정 종가")},
         "initial_capital": PAPER_INITIAL,
         "fx": {"usdkrw": fx_rate, "asof": today},
         "benchmark": bench,
@@ -8666,8 +8714,11 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         "updated_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "bar_dates": bar_date,
         "today_fills": facts,
-        "note": ("실제 주문이 아닌 가상 모의투자입니다. 체결은 수집 시점의 확정 종가로만 하고, "
-                 "미국 종목은 수집한 원/달러 환율로 원화 환산합니다."),
+        "fill_mode": {"sells": "intraday", "buys": "close",
+                      "label": ("매도(익절·손절·트레일링): 장중 실시간 즉시 체결 · "
+                                "신규 매수: 장 마감 확정 종가 진입")},
+        "note": ("매도(익절·손절·트레일링): 장중 실시간 즉시 체결 · 신규 매수: 장 마감 확정 종가 진입. "
+                 "실제 주문이 아닌 가상 모의투자이며, 미국 종목은 수집한 원/달러 환율로 원화 환산합니다."),
     })
     return pt
 

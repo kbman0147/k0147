@@ -42,6 +42,8 @@
     pfEdit: '',              // 수정 중인 종목코드
     pfTargets: loadPfTargets(),   // 리밸런싱 목표 비중(종목코드→%)
     pfCopyMsg: '',           // 목록 복사 안내문
+    alertFilter: 'all',      // 🔔 오늘의 타이밍 알림 필터(all/sell/buy/flip)
+    alertMore: false,        // 🔔 타이밍 알림 나머지 더보기 펼침
     pfTransfer: { mode: '', msg: '' },   // 기기 간 복사·불러오기 상태
     pfForm: { avg: '', qty: '', targetPct: '15', stopPct: '7' },
     etf: null,               // ETF 전체 목록(market_data.json.etf_list 가 없을 때 지연 로드)
@@ -15273,32 +15275,47 @@
     var ret = m.ret, cur = m.price;
     var lv = (s && s.advice) ? ((s.advice || {}).levels || {}) : {};
     var curTxt = m.currency;
+    var px = function (v) { return fmtPrice(v, curTxt) + (curTxt === 'USD' ? '' : '원'); };
 
     if (ret !== null && ret >= targetPct) {
       out.push({ kind: 'target', tone: 'sell', label: '목표 수익률 도달',
-                 detail: '평단 대비 ' + pct(ret, 2) + ' (내 목표 +' + fmt(targetPct, 0) + '%)' });
+                 detail: '평단 대비 ' + pct(ret, 2) + ' (내 목표 +' + fmt(targetPct, 0) + '%)',
+                 brief: '평단 대비 ' + pct(ret, 2) + ' · 목표 +' + fmt(targetPct, 0) + '% 도달',
+                 prox: -(ret - targetPct) });
     } else if (lv.target1 && cur !== null && cur >= lv.target1.price) {
       out.push({ kind: 'target', tone: 'sell', label: '차트 1차 목표 도달',
-                 detail: '1차 목표 ' + fmtPrice(lv.target1.price, curTxt) + ' 이상' });
+                 detail: '1차 목표 ' + fmtPrice(lv.target1.price, curTxt) + ' 이상',
+                 brief: '1차 목표 ' + px(lv.target1.price) + ' 돌파',
+                 prox: -(cur / lv.target1.price - 1) * 100 });
     }
     if (ret !== null && ret <= -stopPct) {
       out.push({ kind: 'stop-hit', tone: 'strong-sell', label: '손절 기준 도달',
-                 detail: '평단 대비 ' + pct(ret, 2) + ' (내 손절 -' + fmt(stopPct, 0) + '%)' });
+                 detail: '평단 대비 ' + pct(ret, 2) + ' (내 손절 -' + fmt(stopPct, 0) + '%)',
+                 brief: '평단 대비 ' + pct(ret, 2) + ' · 손절 -' + fmt(stopPct, 0) + '% 이탈',
+                 prox: stopPct + ret });
     } else if (lv.stop && cur !== null && cur <= lv.stop.price) {
       out.push({ kind: 'stop-hit', tone: 'strong-sell', label: '차트 손절선 이탈',
-                 detail: '손절선 ' + fmtPrice(lv.stop.price, curTxt) + ' 아래' });
+                 detail: '손절선 ' + fmtPrice(lv.stop.price, curTxt) + ' 아래',
+                 brief: '손절선 ' + px(lv.stop.price) + ' 이탈',
+                 prox: (cur / lv.stop.price - 1) * 100 });
     } else if (lv.stop && cur !== null && cur <= lv.stop.price * 1.03) {
       out.push({ kind: 'stop-near', tone: 'warn', label: '손절선 임박',
-                 detail: '손절선보다 ' + pct((cur / lv.stop.price - 1) * 100, 1) + ' 위' });
+                 detail: '손절선보다 ' + pct((cur / lv.stop.price - 1) * 100, 1) + ' 위',
+                 brief: '손절선 ' + px(lv.stop.price) + '까지 ' + pct((lv.stop.price / cur - 1) * 100, 1),
+                 prox: (cur / lv.stop.price - 1) * 100 });
     } else if (ret !== null && ret <= -(stopPct - 3) && ret > -stopPct) {
       out.push({ kind: 'stop-near', tone: 'warn', label: '손절 기준 임박',
-                 detail: '내 손절 -' + fmt(stopPct, 0) + '%까지 ' + fmt(stopPct + ret, 1) + '%p' });
+                 detail: '내 손절 -' + fmt(stopPct, 0) + '%까지 ' + fmt(stopPct + ret, 1) + '%p',
+                 brief: '손절 -' + fmt(stopPct, 0) + '%까지 ' + fmt(stopPct + ret, 1) + '%p',
+                 prox: stopPct + ret });
     }
     if (lv.entry1 && cur !== null) {
       var gap = (cur / lv.entry1.price - 1) * 100;
       if (Math.abs(gap) <= 3) {
         out.push({ kind: 'entry', tone: 'buy', label: '1차 매수 자리 근접',
-                   detail: '1차 매수 ' + fmtPrice(lv.entry1.price, curTxt) + ' (현재 ' + pct(gap, 1) + ')' });
+                   detail: '1차 매수 ' + fmtPrice(lv.entry1.price, curTxt) + ' (현재 ' + pct(gap, 1) + ')',
+                   brief: '1차 매수 ' + px(lv.entry1.price) + ' · 현재 ' + pct(gap, 1),
+                   prox: Math.abs(gap) });
       }
     }
     var flip = signalFlip(s);
@@ -15306,24 +15323,46 @@
       out.push({ kind: flip.dir === 'down' ? 'signal-sell' : 'signal-buy',
                  tone: flip.dir === 'down' ? 'sell' : 'buy',
                  label: flip.text, detail: flip.name + ' · ' + newsDateKo(flip.date) +
-                   (flip.ago > 0 ? ' (' + flip.ago + '거래일 전)' : ' (오늘)') });
+                   (flip.ago > 0 ? ' (' + flip.ago + '거래일 전)' : ' (오늘)'),
+                 brief: flip.name + ' ' + (flip.dir === 'down' ? '매도 전환' : '매수 전환') +
+                   ' · ' + (flip.ago > 0 ? 'D-' + flip.ago : '오늘'),
+                 prox: flip.ago });
     }
     return out;
   }
 
-  var ALERT_ORDER = { 'stop-hit': 0, 'stop-near': 1, target: 2, 'signal-sell': 3, 'signal-buy': 4, entry: 5 };
-  var ALERT_CHIP = { 'stop-hit': '손절선 이탈', 'stop-near': '손절 임박', target: '목표 도달',
-                     'signal-sell': '매도 신호', 'signal-buy': '매수 신호', entry: '매수 자리' };
+  // 급한 순서: 매도·손절 → 매수 자리 → 신호 전환 (같은 등급 안에서도 종류 → 보유 우선 → 비중 → 근접도)
+  var ALERT_ORDER = { 'stop-hit': 0, 'stop-near': 1, target: 2, entry: 3, 'signal-sell': 4, 'signal-buy': 5 };
+  var ALERT_CAT_OF = { 'stop-hit': 'sell', 'stop-near': 'sell', target: 'sell',
+                       entry: 'buy', 'signal-sell': 'flip', 'signal-buy': 'flip' };
+  var ALERT_CAT_ORDER = { sell: 0, buy: 1, flip: 2 };
+  var ALERT_CATS = [
+    { key: 'all', label: '전체', icon: '' },
+    { key: 'sell', label: '매도·손절', icon: '🔴' },
+    { key: 'buy', label: '매수 자리', icon: '🟢' },
+    { key: 'flip', label: '신호 전환', icon: '🟡' }
+  ];
+  var ALERT_BADGE = { 'stop-hit': '손절 이탈', 'stop-near': '손절 임박', target: '목표 도달',
+                      entry: '매수 자리', 'signal-sell': '매도 신호', 'signal-buy': '매수 신호' };
+  var ALERT_LIMIT = 5;   // 기본 노출 상위 N건 · 나머지는 더보기
 
   function pfAlertsHtml(rows) {
     var items = [];
     var held = {};
     rows.forEach(function (r) {
       held[String(r.h.code)] = 1;
-      holdingAlerts(r).forEach(function (a) {
-        items.push({ name: r.h.name, code: r.h.code, kind: a.kind, tone: a.tone,
-                     label: a.label, detail: a.detail, weight: r.weight });
+      var list = holdingAlerts(r);
+      if (!list.length) return;
+      list.sort(function (a, b) { return ALERT_ORDER[a.kind] - ALERT_ORDER[b.kind]; });
+      var primary = list[0];
+      var subTags = [];
+      list.slice(1).forEach(function (a) {
+        var tg = ALERT_BADGE[a.kind].replace(/ /g, '');
+        if (subTags.indexOf(tg) < 0) subTags.push(tg);
       });
+      items.push({ name: r.h.name, code: r.h.code, fav: false, held: true, weight: r.weight,
+                   kind: primary.kind, tone: primary.tone, label: primary.label,
+                   brief: primary.brief, prox: primary.prox, subTags: subTags });
     });
     STATE.favs.forEach(function (code) {
       if (held[String(code)]) return;
@@ -15331,44 +15370,85 @@
       if (!s) return;
       var flip = signalFlip(s);
       if (!flip) return;
-      items.push({ name: s.name, code: s.code, fav: true,
+      items.push({ name: s.name, code: s.code, fav: true, held: false, weight: null,
                    kind: flip.dir === 'down' ? 'signal-sell' : 'signal-buy',
                    tone: flip.dir === 'down' ? 'sell' : 'buy', label: flip.text,
-                   detail: '관심종목 · ' + flip.name + ' · ' + newsDateKo(flip.date) });
+                   brief: flip.name + ' ' + (flip.dir === 'down' ? '매도 전환' : '매수 전환') +
+                     ' · ' + (flip.ago > 0 ? 'D-' + flip.ago : '오늘'),
+                   prox: flip.ago, subTags: [] });
     });
-    items.sort(function (a, b) { return ALERT_ORDER[a.kind] - ALERT_ORDER[b.kind]; });
+    items.forEach(function (it) { it.cat = ALERT_CAT_OF[it.kind]; });
+    items.sort(function (a, b) {
+      if (ALERT_CAT_ORDER[a.cat] !== ALERT_CAT_ORDER[b.cat]) return ALERT_CAT_ORDER[a.cat] - ALERT_CAT_ORDER[b.cat];
+      if (ALERT_ORDER[a.kind] !== ALERT_ORDER[b.kind]) return ALERT_ORDER[a.kind] - ALERT_ORDER[b.kind];
+      if (a.held !== b.held) return a.held ? -1 : 1;
+      var wa = (a.weight === null || a.weight === undefined) ? -1 : a.weight;
+      var wb = (b.weight === null || b.weight === undefined) ? -1 : b.weight;
+      if (Math.abs(wa - wb) > 0.05) return wb - wa;
+      var pa = (a.prox === null || a.prox === undefined) ? 999 : a.prox;
+      var pb = (b.prox === null || b.prox === undefined) ? 999 : b.prox;
+      if (pa !== pb) return pa - pb;
+      return String(a.name).localeCompare(String(b.name));
+    });
 
-    var counts = {};
-    items.forEach(function (it) { counts[it.kind] = (counts[it.kind] || 0) + 1; });
-    var chipKinds = Object.keys(ALERT_CHIP).filter(function (k) { return counts[k]; });
-    var countHtml = chipKinds.length
-      ? chipKinds.map(function (k) {
-          return '<span class="alert-chip tone-' + k + '">' + ALERT_CHIP[k] + ' <b>' + counts[k] + '</b></span>';
+    var counts = { all: items.length, sell: 0, buy: 0, flip: 0 };
+    items.forEach(function (it) { counts[it.cat] = (counts[it.cat] || 0) + 1; });
+    var filter = STATE.alertFilter || 'all';
+    if (filter !== 'all' && !ALERT_CAT_ORDER.hasOwnProperty(filter)) filter = 'all';
+    var filtered = filter === 'all' ? items : items.filter(function (it) { return it.cat === filter; });
+
+    var chipsHtml = items.length
+      ? ALERT_CATS.map(function (c) {
+          var n = counts[c.key] || 0;
+          var on = filter === c.key;
+          return '<button type="button" class="alert-chip tone-' + c.key + (on ? ' on' : '') + (n ? '' : ' zero') +
+            '" data-alert-filter="' + c.key + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+            (c.icon ? c.icon + ' ' : '') + c.label + ' <b>' + n + '</b></button>';
         }).join('')
       : '<span class="alert-chip none">오늘은 알림 없음</span>';
 
-    var listHtml = items.length
-      ? '<ul class="alert-list">' + items.map(function (it) {
-          return '<li class="alert-item tone-' + it.kind + '">' +
-            '<span class="badge sig-' + (it.tone === 'buy' ? 4 : (it.tone === 'sell' || it.tone === 'strong-sell' ? 2 : 3)) + '">' +
-              it.label + '</span>' +
-            '<b>' + it.name + (it.fav ? ' <small class="fav-tag">★관심</small>' : '') + '</b>' +
-            '<span class="alert-detail">' + it.detail + '</span>' +
-            (it.weight ? '<span class="alert-w">비중 ' + fmt(it.weight, 1) + '%</span>' : '') +
-            '<button class="chip" data-pfchart="' + it.code + '">차트</button></li>';
-        }).join('') + '</ul>'
-      : '<div class="hint">오늘 알릴 종목이 없습니다 (목표가·손절선·차트 신호·1차 매수 자리 ±3%).</div>';
+    var listHtml = '';
+    if (!items.length) {
+      listHtml = '<div class="hint">오늘 알릴 종목이 없습니다 (목표가·손절선·차트 신호·1차 매수 자리 ±3%).</div>';
+    } else if (!filtered.length) {
+      listHtml = '<div class="hint alert-empty">이 분류에 해당하는 알림이 없습니다.</div>';
+    } else {
+      var open = !!STATE.alertMore;
+      var shown = (open || filtered.length <= ALERT_LIMIT) ? filtered : filtered.slice(0, ALERT_LIMIT);
+      listHtml = '<ul class="alert-list">' + shown.map(function (it) {
+        var meta = it.fav
+          ? '<span class="fav-tag">★관심</span>'
+          : (it.weight ? '<span class="alert-meta-i">비중 ' + fmt(it.weight, 1) + '%</span>' : '');
+        var sub = it.subTags.length
+          ? '<span class="alert-tag">+' + it.subTags.join('·') + '</span>'
+          : '';
+        return '<li class="alert-item tone-' + it.kind + ' cat-' + it.cat + '">' +
+          '<div class="alert-l1">' +
+            '<span class="badge al-badge">' + ALERT_BADGE[it.kind] + '</span>' +
+            '<b class="alert-name">' + it.name + '</b>' +
+            '<span class="alert-meta">' + meta + '</span>' +
+            '<button type="button" class="chip alert-chart" data-pfchart="' + it.code + '">차트</button>' +
+          '</div>' +
+          '<div class="alert-brief"><span class="ab-main">' + it.brief + '</span>' + sub + '</div>' +
+        '</li>';
+      }).join('') + '</ul>';
+      if (filtered.length > ALERT_LIMIT) {
+        listHtml += '<button type="button" class="chip alert-more-btn" data-alert-more="1" aria-expanded="' +
+          (open ? 'true' : 'false') + '">' +
+          (open ? '접기 ▴' : '나머지 ' + (filtered.length - ALERT_LIMIT) + '건 더보기 ▾') + '</button>';
+      }
+    }
 
     return '<div class="card alert-banner">' +
       '<div class="alert-head"><div class="block-title" style="margin:0">🔔 오늘의 타이밍 알림 ' +
         '<span class="hint" style="font-weight:400">보유 + ★관심 · 수집 시세</span></div>' +
         '<button class="chip" id="pfCopyBtn" data-pfcopy="1">내 보유·관심종목 목록 복사</button></div>' +
-      '<div class="alert-chips">' + countHtml + '</div>' +
+      '<div class="alert-chips" role="group" aria-label="알림 분류 필터">' + chipsHtml + '</div>' +
       listHtml +
       (STATE.pfCopyMsg ? '<div class="hint pf-msg" id="pfCopyMsg">' + STATE.pfCopyMsg + '</div>' : '') +
       '<textarea id="pfCopySrc" class="pf-copy-src" readonly aria-hidden="true" tabindex="-1">' +
         pfCopyText(rows) + '</textarea>' +
-      '<div class="hint">알림 기준: 목표·손절선·1차 매수 자리(±3%)·최근 7거래일 신호 전환</div>' +
+      '<div class="hint">알림 기준: 목표·손절선·1차 매수 자리(±3%)·최근 7거래일 신호 전환 · 종목당 급한 알림 1건</div>' +
     '</div>';
   }
 
@@ -17812,6 +17892,20 @@
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
         openReportFor(b.getAttribute('data-pfreport'));
+      });
+    });
+    /* 🔔 오늘의 타이밍 알림 — 분류 필터 · 나머지 더보기 */
+    $$('[data-alert-filter]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.alertFilter = b.getAttribute('data-alert-filter') || 'all';
+        STATE.alertMore = false;
+        renderPortfolio();
+      });
+    });
+    $$('[data-alert-more]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.alertMore = !STATE.alertMore;
+        renderPortfolio();
       });
     });
     $$('[data-pfchart]', box).forEach(function (b) {

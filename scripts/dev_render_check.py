@@ -146,6 +146,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-pfequal]') attr = 'data-pfequal';
   else if (sel === '[data-pfreset]') attr = 'data-pfreset';
   else if (sel === '[data-pfcopy]') attr = 'data-pfcopy';
+  else if (sel === '[data-alert-filter]') attr = 'data-alert-filter';
+  else if (sel === '[data-alert-more]') attr = 'data-alert-more';
   else if (sel === '[data-dartopen]') attr = 'data-dartopen';
   else if (sel === '[data-pfexport]') attr = 'data-pfexport';
   else if (sel === '[data-bond-etf]') attr = 'data-bond-etf';
@@ -2212,6 +2214,21 @@ try {
   out.health.banner = hh.indexOf('오늘의 타이밍 알림') >= 0;
   out.health.chips = (hh.match(/alert-chip/g) || []).length;
   out.health.items = (hh.match(/alert-item tone-/g) || []).length;
+  // 2026-12-16 개편: 클릭 필터 칩(전체·매도·손절·매수 자리·신호 전환)·종목당 1행·상위 5건+더보기
+  out.health.filterKeys = (hh.match(/data-alert-filter="[a-z]+"/g) || []).map(function (x) { return x.split('"')[1]; });
+  out.health.filterLabels = (hh.match(/<button[^>]*class="alert-chip[^"]*"[^>]*>[\s\S]*?<\/button>/g) || [])
+    .map(function (x) { return x.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); });
+  out.health.alertCodes = (hh.split('class="alert-list"')[1] || '').split('</ul>')[0]
+    .split('data-pfchart="').slice(1).map(function (x) { return x.split('"')[0]; });
+  out.health.alertRows = (hh.split('class="alert-list"')[1] || '').split('</ul>')[0]
+    .split('<li class="alert-item ').slice(1).map(function (x) {
+      return { cls: x.split('"')[0],
+               badge: (x.match(/class="badge al-badge">([^<]*)</) || [])[1] || '',
+               name: (x.match(/class="alert-name">([^<]*)</) || [])[1] || '',
+               brief: (x.match(/class="ab-main">([^<]*)</) || [])[1] || '',
+               tag: (x.match(/class="alert-tag">([^<]*)</) || [])[1] || '' };
+    });
+  out.health.chipOn = (hh.match(/alert-chip tone-[a-z]+ on[ "]/g) || []).length;
   out.health.section = hh.indexOf('포트폴리오 비중·리스크 건강검진') >= 0;
   out.health.diag = /pf-diag (ok|warn)/.test(hh);
   out.health.mixRows = (hh.match(/class="mix-row"/g) || []).length;
@@ -2251,6 +2268,66 @@ try {
   var copySrc = (hh4.match(/id="pfCopySrc"[^>]*>([\s\S]*?)<\/textarea>/) || [])[1] || '';
   out.health.copy = { len: copySrc.length, hasHolding: copySrc.indexOf('평단') >= 0,
                       hasTarget: copySrc.indexOf('목표 +') >= 0, msg: hh4.indexOf('복사') >= 0 };
+  // ---- 🔔 타이밍 알림 개편(2026-12-16): 클릭 필터 · 종목당 1행 · 상위 5건 + 더보기 ----
+  var alertSeg = function (h) { return (h.split('class="alert-list"')[1] || '').split('</ul>')[0]; };
+  var alertRowsOf = function (h) {
+    return alertSeg(h).split('<li class="alert-item ').slice(1).map(function (x) {
+      return { cat: (x.match(/cat-([a-z]+)/) || [])[1] || '',
+               badge: (x.match(/class="badge al-badge">([^<]*)</) || [])[1] || '',
+               name: (x.match(/class="alert-name">([^<]*)</) || [])[1] || '',
+               brief: (x.match(/class="ab-main">([^<]*)</) || [])[1] || '',
+               tag: (x.match(/class="alert-tag">([^<]*)</) || [])[1] || '',
+               code: (x.match(/data-pfchart="([^"]+)"/) || [])[1] || '' };
+    });
+  };
+  var alertMoreTxt = function (h) { return (h.match(/data-alert-more="1"[^>]*>([^<]*)</) || [])[1] || ''; };
+  var fClick = function (key) {
+    var cur = (__els['#portfolioBody'] || {})._html || '';
+    var btn = (parseEls('[data-alert-filter]', cur) || []).filter(function (b) {
+      return b.getAttribute('data-alert-filter') === key;
+    })[0];
+    if (btn && btn._h && btn._h.click) btn._h.click();
+    var h = (__els['#portfolioBody'] || {})._html || '';
+    return { on: new RegExp('alert-chip tone-' + key + ' on[ "]').test(h),
+             rows: alertRowsOf(h), more: h.indexOf('data-alert-more="1"') >= 0,
+             moreTxt: alertMoreTxt(h) };
+  };
+  var fS = fClick('sell'), fB = fClick('buy'), fF = fClick('flip'), fA = fClick('all');
+  out.health.filters = { sell: fS, buy: fB, flip: fF, all: fA };
+  // 신호 전환 종목을 ★관심으로 담아 6건 이상 → 더보기 토글 확인
+  var scTabF = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (scTabF && scTabF._h && scTabF._h.click) scTabF._h.click();
+  ['000660', '373220', '402340', '009150', '207940', '005380', '032830'].forEach(function (cd) {
+    var sb = (parseEls('[data-fav]', __els['#screenBody']._html || '') || []).filter(function (b) {
+      return b.getAttribute('data-fav') === cd;
+    })[0];
+    if (sb && sb._h && sb._h.click) sb._h.click();
+  });
+  var pfTabF = __tabEls.filter(function (t) { return t.getAttribute('data-tab') === 'portfolio'; })[0];
+  if (pfTabF && pfTabF._h && pfTabF._h.click) pfTabF._h.click();
+  var hm0 = (__els['#portfolioBody'] || {})._html || '';
+  var hm0Rows = alertRowsOf(hm0);
+  out.health.more = { collapsed: { rows: hm0Rows.length, more: hm0.indexOf('data-alert-more="1"') >= 0, txt: alertMoreTxt(hm0) } };
+  var mb1 = (parseEls('[data-alert-more]', hm0) || [])[0];
+  if (mb1 && mb1._h && mb1._h.click) mb1._h.click();
+  var hm1 = (__els['#portfolioBody'] || {})._html || '';
+  out.health.more.open = { rows: alertRowsOf(hm1).length, txt: alertMoreTxt(hm1) };
+  var mb2 = (parseEls('[data-alert-more]', hm1) || [])[0];
+  if (mb2 && mb2._h && mb2._h.click) mb2._h.click();
+  var hm2 = (__els['#portfolioBody'] || {})._html || '';
+  out.health.more.closed = { rows: alertRowsOf(hm2).length, txt: alertMoreTxt(hm2) };
+  var fF2 = fClick('flip');
+  out.health.more.flipCollapsed = { rows: fF2.rows.length, on: fF2.on, more: fF2.more, txt: fF2.moreTxt,
+                                    cats: fF2.rows.map(function (r) { return r.cat; }) };
+  var mb3 = (parseEls('[data-alert-more]', (__els['#portfolioBody'] || {})._html || '') || [])[0];
+  if (mb3 && mb3._h && mb3._h.click) mb3._h.click();
+  var hm4 = (__els['#portfolioBody'] || {})._html || '';
+  var fF3 = { rows: alertRowsOf(hm4).length, txt: alertMoreTxt(hm4) };
+  // 필터를 바꾸면 접힘으로 초기화
+  var fA2 = fClick('all');
+  out.health.more.flipOpen = fF3;
+  out.health.more.resetOnFilter = { rows: fA2.rows.length, txt: fA2.moreTxt };
+  out.health.alertRowsBad = /\bundefined\b|\bNaN\b/.test(hm0);
 } catch (e) { out.errors.push('health: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 기기 간 복사·불러오기(왕복) ----
@@ -5859,6 +5936,38 @@ fetch = function(){ return {
         ("차트 해석 undefined/NaN 없음", not cs_js.get("bad")),
         ("기업분석 뉴스·일정 카드", bool(nvda_js.get("news")) and bool(nvda_js.get("events"))),
         ("타이밍 알림 배너·칩", bool(hl.get("banner")) and (hl.get("chips") or 0) >= 1),
+        ("타이밍 알림 필터 칩 4개(전체·🔴 매도·손절·🟢 매수 자리·🟡 신호 전환)",
+         (hl.get("filterKeys") or []) == ["all", "sell", "buy", "flip"]
+         and len(hl.get("filterLabels") or []) == 4
+         and any("🔴 매도·손절" in x for x in hl.get("filterLabels") or [])
+         and any("🟢 매수 자리" in x for x in hl.get("filterLabels") or [])
+         and any("🟡 신호 전환" in x for x in hl.get("filterLabels") or [])),
+        ("타이밍 알림 종목당 1행(중복 코드 없음) · 배지·이름·핵심 수치 2줄",
+         bool(hl.get("alertRows"))
+         and len(set(hl.get("alertCodes") or [])) == len(hl.get("alertCodes") or [])
+         and all(r.get("badge") and r.get("name") and r.get("brief") for r in hl.get("alertRows") or [])
+         and hl.get("chipOn") == 1),
+        ("타이밍 알림 필터 클릭 → 해당 분류만 · 활성 칩 1개",
+         (hl.get("filters") or {}).get("sell", {}).get("on")
+         and (hl.get("filters") or {}).get("buy", {}).get("on")
+         and (hl.get("filters") or {}).get("flip", {}).get("on")
+         and (hl.get("filters") or {}).get("all", {}).get("on")
+         and all(r.get("cat") == "sell" for r in ((hl.get("filters") or {}).get("sell") or {}).get("rows") or [])
+         and all(r.get("cat") == "buy" for r in ((hl.get("filters") or {}).get("buy") or {}).get("rows") or [])
+         and all(r.get("cat") == "flip" for r in ((hl.get("filters") or {}).get("flip") or {}).get("rows") or [])),
+        ("타이밍 알림 상위 5건 + 더보기/접기 토글 · 필터에서도 동작",
+         (lambda m: (m.get("collapsed") or {}).get("rows") == 5 and (m.get("collapsed") or {}).get("more")
+                     and "더보기" in str((m.get("collapsed") or {}).get("txt", ""))
+                     and (m.get("open") or {}).get("rows", 0) > 5
+                     and "접기" in str((m.get("open") or {}).get("txt", ""))
+                     and (m.get("closed") or {}).get("rows") == 5
+                     and (m.get("flipCollapsed") or {}).get("on")
+                     and (m.get("flipCollapsed") or {}).get("rows") == 5
+                     and (m.get("flipCollapsed") or {}).get("more")
+                     and (m.get("flipOpen") or {}).get("rows", 0) > 5
+                     and (m.get("resetOnFilter") or {}).get("rows") == 5
+                     and "더보기" in str((m.get("resetOnFilter") or {}).get("txt", "")))(hl.get("more") or {})),
+        ("타이밍 알림 값에 undefined/NaN 없음", not bool(hl.get("alertRowsBad"))),
         ("비중·리스크 건강검진 진단", bool(hl.get("section")) and bool(hl.get("diag"))),
         ("통화·업종 비중 막대", bool(hl.get("currency")) and bool(hl.get("sector"))
             and (hl.get("mixRows") or 0) >= 4),

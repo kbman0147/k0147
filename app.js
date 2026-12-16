@@ -40,6 +40,7 @@
     pfQuery: '',             // 보유종목 검색어
     pfMsg: '',               // 보유종목 안내문
     pfEdit: '',              // 수정 중인 종목코드
+    pfOpen: null,            // 모바일 보유종목 줄 — 상세보기를 펼친 종목코드(한 번에 하나)
     pfTargets: loadPfTargets(),   // 리밸런싱 목표 비중(종목코드→%)
     pfCopyMsg: '',           // 목록 복사 안내문
     alertFilter: 'all',      // 🔔 오늘의 타이밍 알림 필터(all/sell/buy/flip)
@@ -67,6 +68,7 @@
     vcpShow: 12,             // VCP 돌파 — 카드로 보여 줄 종목 수(더 보기로 늘린다)
     vcpCache: null,          // VCP 계산 캐시(데이터가 바뀌면 다시 계산)
     decPickCache: null,      // 🧭 오늘의 투자판단 — 4단계 후보 계산 캐시(데이터가 바뀌면 다시 계산)
+    decCloseCache: null,     // 🕒 오늘 종가 매수 후보(D·E·K·L팀) 계산 캐시
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
@@ -9524,6 +9526,13 @@
     $$('[data-dec-report]', box).forEach(function (b) {
       b.addEventListener('click', function () { openReportFor(b.getAttribute('data-dec-report')); });
     });
+    /* 🕒 오늘 종가 매수 후보 — 종목명을 누르면 그 종목 차트로 */
+    $$('[data-dec-chart]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var code = b.getAttribute('data-dec-chart');
+        if (!goChartByCode(code)) showToast('이 종목은 차트 시세가 수집되지 않았습니다');
+      });
+    });
     $$('[data-dec-check]', box).forEach(function (cb) {
       cb.addEventListener('change', function () {
         var st = decChecksLoad();
@@ -9550,6 +9559,126 @@
     decChecksPaint(box, decChecksLoad());
   }
 
+  /* ---------------------------------------------------------------- 🕒 오늘 종가 매수 후보
+     모의투자 D·E·K·L팀의 발굴 기준(앱이 계산하는 ptCandOf)으로 '오늘 종가에 진입할 만한' 종목을
+     5개 고른다. 이미 보유한 종목과 매도 신호 종목은 뺀다
+     — 오늘 종가 진입은 신규 매수라서 모의투자처럼 확정 종가로만 체결된다는 전제를 따른다.
+     · 팀마다 점수 단위가 다르다(차트 점수 0~100 · 배당/밸류 점수 0~100). 그래서 한 팀이 다섯 자리를
+       다 차지하지 않도록 **팀을 번갈아 한 종목씩**(D→E→K→L→다시 D…) 뽑고, 팀 안에서는 점수 순으로 본다.
+     · 팀의 신규 진입 기준 점수(백엔드 min_score · 매크로 보정 포함)에 못 미치는 후보는 빼다. */
+  var DEC_CLOSE_TEAMS = ['D', 'E', 'K', 'L'];
+  var DEC_CLOSE_LABEL = { D: '수급·추세', E: '과매도 반등', K: '밸류·배당', L: '배당 인컴' };
+
+  function decCloseTeamNeed(t) {
+    var m = (t || {}).macro || {};
+    if (typeof m.min_score === 'number') return m.min_score;
+    return (t && typeof t.min_score === 'number') ? t.min_score : 0;
+  }
+
+  function decClosePicks(n) {
+    var d = STATE.data || {};
+    var stocks = d.stocks || [];
+    if (STATE.decCloseCache && STATE.decCloseCache.src === stocks) return STATE.decCloseCache.out;
+    var want = n || 5;
+    var teams = ptTeams();
+    var held = {};
+    Object.keys(teams).forEach(function (k) {
+      (((teams[k] || {}).positions) || []).forEach(function (p) {
+        if (p && p.code) held[String(p.code)] = 1;
+      });
+    });
+    (STATE.portfolio || []).forEach(function (h) { if (h && h.code) held[String(h.code)] = 1; });
+    var byTeam = {};
+    DEC_CLOSE_TEAMS.forEach(function (k) { byTeam[k] = []; });
+    stocks.forEach(function (s) {
+      if (!s || !s.code || !s.close) return;
+      if (held[String(s.code)]) return;
+      if (screenKind(s) === 'sell') return;              // 매도 신호 종목은 오늘 종가 매수 후보가 아니다
+      DEC_CLOSE_TEAMS.forEach(function (k) {
+        var t = teams[k];
+        if (!t) return;
+        var c = null;
+        try { c = ptCandOf(k, s); } catch (e) { c = null; }
+        if (!c || typeof c.score !== 'number') return;
+        if (c.score < decCloseTeamNeed(t) - 1e-9) return;   // 그 팀의 신규 진입 기준 점수
+        byTeam[k].push({ s: s, key: k, score: c.score, basis: c.basis || '' });
+      });
+    });
+    DEC_CLOSE_TEAMS.forEach(function (k) {
+      byTeam[k].sort(function (a, b) {
+        if (Math.abs(b.score - a.score) > 0.05) return b.score - a.score;
+        return String(a.s.name).localeCompare(String(b.s.name));
+      });
+    });
+    // 팀을 번갈아 한 종목씩 — 같은 종목이 두 팀에 걸리면 먼저 뽑힌 쪽만 남긴다.
+    var used = {}, picks = [], ptr = {};
+    DEC_CLOSE_TEAMS.forEach(function (k) { ptr[k] = 0; });
+    while (picks.length < want) {
+      var progressed = false;
+      for (var i = 0; i < DEC_CLOSE_TEAMS.length && picks.length < want; i++) {
+        var k = DEC_CLOSE_TEAMS[i], list = byTeam[k], took = null;
+        while (ptr[k] < list.length) {
+          var c0 = list[ptr[k]++];
+          if (used[String(c0.s.code)]) continue;
+          took = c0;
+          break;
+        }
+        if (!took) continue;
+        used[String(took.s.code)] = 1;
+        picks.push(took);
+        progressed = true;
+      }
+      if (!progressed) break;
+    }
+    STATE.decCloseCache = { src: stocks, out: picks };
+    return picks;
+  }
+
+  function decClosePicksHtml(c) {
+    var picks = decClosePicks(5);
+    var lv = (c && c.g && typeof c.g.level === 'number') ? c.g.level : null;
+    var warn = (lv !== null && lv >= 2);
+    var head = '<div class="dcp-head">' +
+      '<div class="dcp-t"><b>🕒 오늘 종가 매수 후보</b>' +
+        '<span>동시호가 직전 체크 · D·E·K·L팀 1순위부터 · TOP 5</span></div>' +
+      '<span class="dcp-mode">매수는 장 마감 확정 종가 진입</span></div>';
+    var banner = warn
+      ? '<div class="dcp-warn">⚠️ 경고 국면 — 현금 40% 비중 유지하며 선별 진입</div>'
+      : '<div class="dcp-warn calm">신규 매수는 분할로 — 한 번에 다 사지 않습니다</div>';
+    if (!picks.length) {
+      return '<div class="card dcp">' + head + banner +
+        '<p class="dec-empty">오늘은 D·E·K·L팀 기준에 맞는 신규 후보가 없습니다 — 이미 보유했거나 매도 신호인 종목은 빠집니다. ' +
+        '종목 발굴 탭에서 조건을 넓혀 보세요.</p></div>';
+    }
+    var rows = picks.map(function (p, i) {
+      var s = p.s;
+      var cur = s.market === 'US' ? 'USD' : 'KRW';
+      var teamTxt = p.key + '팀' + (DEC_CLOSE_LABEL[p.key] ? ' · ' + DEC_CLOSE_LABEL[p.key] : '');
+      // 근거 한 줄 — 팀 이름·점수(이미 점수 칸에 있음)는 빼고 핵심 이유만 남긴다.
+      var whyParts = String(p.basis || '').replace(/^[A-L]팀\s+/, '').split(' · ');
+      if (whyParts.length > 1 && /점수\s*[0-9.]+\s*$/.test(whyParts[0])) whyParts.shift();
+      var why = whyParts.join(' · ') || String(p.basis || '');
+      return '<li class="dcp-row">' +
+        '<span class="dcp-rank" aria-hidden="true">' + (i + 1) + '</span>' +
+        '<button type="button" class="dcp-name" data-dec-chart="' + escHtml(s.code) + '" title="' +
+          escHtml(s.name) + ' 차트로 보기">' + escHtml(s.name) +
+          '<small>' + escHtml(s.code) + '</small></button>' +
+        '<span class="dcp-num"><b>' + fmtPrice(s.close, cur) + '</b>' +
+          '<em class="' + cls(s.change_pct) + '">' + pct(s.change_pct, 2) + '</em></span>' +
+        '<span class="dcp-meta"><span class="dcp-team">' + escHtml(teamTxt) + '</span>' +
+          '<span class="dcp-why" title="' + escHtml(why) + '">' + escHtml(why) + '</span></span>' +
+        '<span class="dcp-score">' + fmt(p.score, 1) + '점</span>' +
+        '</li>';
+    }).join('');
+    return '<div class="card dcp">' + head + banner +
+      '<ol class="dcp-list">' + rows + '</ol>' +
+      '<p class="dec-note">한 팀이 다섯 자리를 차지하지 않도록 D → E → K → L 팀에서 한 종목씩 번갈아 뽑았습니다. ' +
+      '이미 보유한 종목과 매도 신호 종목은 빠졌습니다. ' +
+      '(D 수급·추세 · E 과매도 반등 · K 저베타·밸류·배당 · L 배당 인컴) ' +
+      '오늘 종가는 15:30 동시호가로 정해지므로 15:20~15:30에 현재가·거래량을 다시 보고 진입 여부를 정하세요. ' +
+      '수집 데이터를 규칙대로 계산한 참고 목록이며 매수 지시가 아닙니다.</p></div>';
+  }
+
   function renderDecision() {
     var box = $('#decisionBody');
     if (!box) return;
@@ -9558,7 +9687,7 @@
       return;
     }
     var c = decCtx();
-    box.innerHTML = decHeroHtml(c) + '<div class="dec-steps">' +
+    box.innerHTML = decHeroHtml(c) + decClosePicksHtml(c) + '<div class="dec-steps">' +
       decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>' +
       brokerReportsHtml(STATE.data);
     bindDecision(box);
@@ -14840,21 +14969,75 @@
     }
     var total = 0;
     rows.forEach(function (r) { if (r.m.valueKrw) total += r.m.valueKrw; });
+    var mrows = [];
     var body = rows.map(function (r) {
       var h = r.h, m = r.m, cur = m.currency;
       var a = m.asset || {};
       var weight = (total && m.valueKrw) ? m.valueKrw / total * 100 : null;
       var t = holdingTiming(h);
       var tone = t.tone;
+      var sigN = (tone === 'buy' ? 4 : (tone === 'sell' || tone === 'strong-sell' ? 2 : 3));
       var isEtfRow = a.assetType === 'ETF';
       var notes = [];
       if (t.etfOnly) notes.push('상세 차트 미수록 ETF');
       if (isEtfRow && m.dayChangePct !== null && m.dayChangePct !== undefined) {
         notes.push('오늘 <em class="' + cls(m.dayChangePct) + '">' + pct(m.dayChangePct, 2) + '</em>');
       }
-      var timingCell = '<span class="badge sig-' + (tone === 'buy' ? 4 : (tone === 'sell' || tone === 'strong-sell' ? 2 : 3)) + '">' +
+      var timingCell = '<span class="badge sig-' + sigN + '">' +
           t.action + '</span>' +
         (notes.length ? '<small class="pf-etf-note">' + notes.join(' · ') + '</small>' : '');
+      /* 모바일 컴팩트 줄(≤768px) — 한 종목을 두 줄로 요약하고 [상세보기]로 관리 버튼까지 펼친다.
+         PC 표(.pf-hold-wrap 안의 .pf-table)는 그대로 두고, 좁은 화면에서만 표 대신 이 목록을 보여 준다. */
+      var mOpen = STATE.pfOpen === String(h.code);
+      var mId = 'pfD-' + String(h.code).replace(/[^A-Za-z0-9_-]/g, '_');
+      var mShort = String(t.action || '').split(' · ')[0] || '—';
+      var mQty = fmt(h.qty, h.qty % 1 ? 2 : 0) + '주';
+      var mNow = m.price === null ? '—' : fmtPrice(m.price, cur);
+      var mFacts = mQty + ' · ' + mNow + (weight === null ? '' : ' · 비중 ' + fmt(weight, 1) + '%');
+      var mChips = rtTag('stock:' + h.code) +
+        (m.stock && m.stock.asset_type === 'ETF' ? etfBadge('ETF — 4축 정밀 차트 수록')
+          : (!m.stock && a.etf ? etfBadge('ETF — ETF 목록 시세로 평가') : '')) +
+        (h.sample ? '<span class="sample-badge">예시</span>' : '');
+      var mDay = (m.dayChangePct === null || m.dayChangePct === undefined) ? '—' : pct(m.dayChangePct, 2);
+      var mPlan = (t.targetPct === null || t.targetPct === undefined) ? ''
+        : '목표 +' + fmt(t.targetPct, 0) + '% / 손절 -' + fmt(t.stopPct, 0) + '%';
+      var mNote = [mPlan, t.etfOnly ? '상세 차트 미수록 ETF' : ''].filter(Boolean).join(' · ');
+      var mWhy = (t.reasons || []).slice(0, 3).map(function (x) { return '<li>' + x + '</li>'; }).join('');
+      mrows.push('<div class="pf-mrow' + (mOpen ? ' open' : '') + '" data-pfrow="' + h.code + '">' +
+        '<div class="pf-mhead">' +
+          '<button type="button" class="pf-mname" data-pfto="' + h.code + '" title="' + escHtml(h.name) + ' 차트로 보기">' +
+            '<span class="pf-mn1">' + h.name + '</span></button>' +
+          (mChips ? '<span class="pf-mchips">' + mChips + '</span>' : '') +
+          '<span class="pf-mpnl ' + cls(m.pnl) + '" title="평가손익">' +
+            (m.pnl === null ? '—' : (m.pnl >= 0 ? '+' : '') + fmtPrice(m.pnl, cur)) + '</span>' +
+          '<span class="pf-mret ' + cls(m.ret) + '" title="수익률">' + (m.ret === null ? '—' : pct(m.ret, 2)) + '</span>' +
+        '</div>' +
+        '<div class="pf-mmeta">' +
+          '<span class="pf-mfacts" title="' + escHtml(mFacts) + '">' + mFacts + '</span>' +
+          '<span class="badge pf-msig sig-' + sigN + '" title="' + escHtml(t.action || '') + '">' + mShort + '</span>' +
+          '<button type="button" class="pf-mtoggle" data-pftoggle="' + h.code + '" aria-expanded="' +
+            (mOpen ? 'true' : 'false') + '" aria-controls="' + mId + '">' +
+            (mOpen ? '접기 ▴' : '상세보기 ▾') + '</button>' +
+        '</div>' +
+        '<div class="pf-mdetail" id="' + mId + '"' + (mOpen ? '' : ' hidden') + '>' +
+          '<p class="pf-mdsub">' + h.code + ' · ' + assetLabel(a) + (h.sample ? ' · 예시 종목' : '') + '</p>' +
+          '<div class="pf-md-grid">' +
+            '<div><span>평균가</span><b>' + fmtPrice(h.avg, cur) + '</b></div>' +
+            '<div><span>수량</span><b>' + mQty + '</b></div>' +
+            '<div><span>평가금액</span><b>' + (m.value === null ? '—' : fmtPrice(m.value, cur) + (cur === 'KRW' ? '원' : '')) + '</b></div>' +
+            '<div><span>오늘</span><b class="' + cls(m.dayChangePct) + '">' + mDay + '</b></div>' +
+          '</div>' +
+          '<p class="pf-mdtime"><span class="badge sig-' + sigN + '">' + t.action + '</span>' +
+            (mNote ? '<span class="pf-mdnote">' + mNote + '</span>' : '') + '</p>' +
+          (mWhy ? '<ul class="pf-mdwhy">' + mWhy + '</ul>' : '') +
+          '<div class="pf-mdact">' +
+            (a.hasChart ? '<button class="chip" data-pfchart="' + h.code + '">차트</button>' : '') +
+            '<button class="chip pf-report" data-pfreport="' + h.code + '" title="' + escHtml(h.name) + ' 종합 투자 리포트 열기">📋 리포트</button>' +
+            '<button class="chip" data-pfedit="' + h.code + '">수정</button>' +
+            '<button class="chip ghost" data-pfdel="' + h.code + '">삭제</button>' +
+          '</div>' +
+        '</div>' +
+        '</div>');
       return '<tr>' +
         '<td class="name-cell" data-pfto="' + h.code + '">' + h.name + ' ' +
           (m.stock && m.stock.asset_type === 'ETF' ? etfBadge('ETF — 4축 정밀 차트 수록') :
@@ -14875,9 +15058,11 @@
           '<button class="chip" data-pfedit="' + h.code + '">수정</button>' +
           '<button class="chip ghost" data-pfdel="' + h.code + '">삭제</button></td></tr>';
     }).join('');
-    return '<div class="table-wrap"><table class="pf-table"><thead><tr>' +
+    return '<div class="table-wrap pf-hold-wrap"><table class="pf-table"><thead><tr>' +
       '<th>종목</th><th>평균가</th><th>현재가</th><th>수량</th><th>평가금액</th><th>평가손익</th><th>수익률</th><th>비중</th><th>타이밍</th><th>관리</th>' +
-      '</tr></thead><tbody>' + body + '</tbody></table></div>';
+      '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+      '<div class="pf-mlist" role="list" aria-label="보유종목 목록 — 종목 줄을 눌러 상세보기">' +
+      (mrows.length ? mrows.join('') : '') + '</div>';
   }
 
   function holdingsTimingHtml(rows) {
@@ -16414,7 +16599,9 @@
       paperTeamHtml(sel, teams[sel], pt) +
       paperFactorHtml(pt) +
       foldNote('모의투자 계산 기준',
-        '실제 주문이 아닌 가상 매매입니다. 평일 08:30·16:00 수집 때 그 시장의 새 확정 종가로만 체결하고(같은 종가로 두 번 체결하지 않음), ' +
+        '실제 주문이 아닌 가상 매매입니다. <b>매도(익절·손절·트레일링)는 장중 실시간 즉시 체결</b>하고, ' +
+        '<b>신규 매수는 그 시장의 장 마감 확정 종가로만 진입</b>합니다(같은 종가로 두 번 체결하지 않음). ' +
+        '당일 산 종목은 장중에 팔지 않고, 같은 날 매도한 종목은 그날 다시 사지 않습니다. ' +
         '미국 종목은 수집한 달러/원으로 원화 환산합니다. 수수료·세금·슬리피지는 반영하지 않습니다.');
     paperFindBind(false);
     // 표 카드 모드(≤768px)를 이 자리에서 한 번에 적용한다 —
@@ -17892,6 +18079,30 @@
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
         openReportFor(b.getAttribute('data-pfreport'));
+      });
+    });
+    /* 모바일 컴팩트 줄 — 상세보기 펼침(한 번에 한 종목만 열어 둔다) */
+    $$('[data-pftoggle]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        var code = b.getAttribute('data-pftoggle');
+        var row = b.closest ? b.closest('.pf-mrow') : null;
+        var det = row && row.querySelector ? row.querySelector('.pf-mdetail') : null;
+        if (!row || !det) return;
+        var willOpen = det.hidden;
+        $$('.pf-mrow.open', box).forEach(function (r0) {
+          if (r0 === row) return;
+          r0.classList.remove('open');
+          var d0 = r0.querySelector('.pf-mdetail');
+          if (d0) d0.hidden = true;
+          var t0 = r0.querySelector('[data-pftoggle]');
+          if (t0) { t0.setAttribute('aria-expanded', 'false'); t0.textContent = '상세보기 ▾'; }
+        });
+        det.hidden = !willOpen;
+        row.classList.toggle('open', willOpen);
+        b.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        b.textContent = willOpen ? '접기 ▴' : '상세보기 ▾';
+        STATE.pfOpen = willOpen ? String(code) : null;
       });
     });
     /* 🔔 오늘의 타이밍 알림 — 분류 필터 · 나머지 더보기 */

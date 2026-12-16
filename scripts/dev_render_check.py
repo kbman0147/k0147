@@ -4936,15 +4936,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             # 8) 보유종목 — 예시 넣기 · 목록 복사 · 비우기
             click_view("portfolio")
             click_sel("[data-pfsample]")
-            pf_rows = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+            pf_rows = jss("() => new Set(Array.from(document.querySelectorAll('#portfolioBody [data-pfdel]')).map(function (b) { return b.getAttribute('data-pfdel'); })).size")
             out.append(("버튼: 보유종목 예시 넣기(" + str(pf_rows) + "종목)", pf_rows >= 2))
             click_sel("[data-pfcopy]")
             out.append(("버튼: 보유·관심종목 목록 복사",
                         bool(jss("() => { const t = document.querySelector('#pfCopySrc');"
                                  " return !!t && String(t.value || t.textContent || '').length > 20; }"))))
-            dels = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+            dels = jss("() => new Set(Array.from(document.querySelectorAll('#portfolioBody [data-pfdel]')).map(function (b) { return b.getAttribute('data-pfdel'); })).size")
             if click_sel("#portfolioBody [data-pfdel]"):
-                after_del = jss("() => document.querySelectorAll('#portfolioBody [data-pfdel]').length")
+                after_del = jss("() => new Set(Array.from(document.querySelectorAll('#portfolioBody [data-pfdel]')).map(function (b) { return b.getAttribute('data-pfdel'); })).size")
                 out.append(("버튼: 보유종목 삭제(" + str(dels) + "→" + str(after_del) + ")", after_del == dels - 1))
             else:
                 out.append(("버튼: 보유종목 삭제", False))
@@ -5301,14 +5301,15 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             _pf = _pg6.evaluate(r"""() => ({ hold: document.querySelectorAll('#portfolioBody table.pf-table tbody [data-pfedit]').length,
               rows: document.querySelectorAll('#portfolioBody table.pf-table tbody tr').length,
               btns: document.querySelectorAll('#portfolioBody [data-pfreport]').length,
+              btnCodes: new Set(Array.from(document.querySelectorAll('#portfolioBody [data-pfreport]')).map(function (b) { return b.getAttribute('data-pfreport'); })).size,
               label: ((document.querySelector('#portfolioBody [data-pfreport]')||{}).textContent||'').trim() })""")
             _pg6.locator('#portfolioBody [data-pfreport="000660"]').first.click()
             _pg6.wait_for_timeout(800)
             _pf2 = _pg6.evaluate(r"""() => ({ panel: !document.querySelector('#panel-report').hidden,
               name: ((document.querySelector('#reportBody .rp-title b')||{}).textContent||''),
               hold: document.querySelectorAll('#reportBody .rp-hold-cell').length })""")
-            out.append((f"보유종목 행마다 [📋 리포트] 버튼 {_pf['btns']}개(보유 행 {_pf['hold']}·표 행 {_pf['rows']}) · 라벨 '{_pf['label']}'",
-                        _pf["btns"] == 2 and _pf["hold"] == 2 and "리포트" in _pf["label"]))
+            out.append((f"보유종목 행마다 [📋 리포트] 버튼 {_pf['btnCodes']}종목분(버튼 {_pf['btns']}개·표+모바일 줄 {_pf['hold']}·표 행 {_pf['rows']}) · 라벨 '{_pf['label']}'",
+                        _pf["btnCodes"] == 2 and _pf["hold"] == 2 and "리포트" in _pf["label"]))
             out.append((f"보유종목 [📋 리포트] 클릭 → 리포트 탭 '{_pf2['name']}' · 내 보유 카드 {_pf2['hold']}칸",
                         _pf2["panel"] and _pf2["name"] == "SK하이닉스" and _pf2["hold"] == 4))
 
@@ -6846,6 +6847,19 @@ fetch = function(){ return {
         ("버튼·배지 1줄 정렬 CSS", ".badge, .chip, .mini-btn, .tri, .tab" in _css and "white-space: nowrap" in _css),
         ("표 머리글 → data-label 이동 코드", "data-label" in _app and "m-cards" in _app),
         ("표 넘침 감시(MutationObserver)", "MutationObserver" in _app and "decorateTables" in _app),
+        # ---- 2026-12-16 보유종목 모바일 컴팩트 줄 + 오늘 종가 매수 후보 ----
+        ("보유종목 모바일 줄 목록(.pf-mlist) · PC 표는 ≤768px 숨김",
+         ".pf-hold-wrap { display: none !important; }" in _css and ".pf-mlist { display: block; }" in _css
+         and 'class="pf-mlist"' in _app),
+        ("보유종목 상세보기 토글(한 번에 한 종목) · 상태 유지",
+         "data-pftoggle" in _app and "STATE.pfOpen" in _app and "pf-mdetail" in _app),
+        ("보유종목 상세 펼침 칸 - 평균가·수량·평가금액·오늘 등락률·관리 버튼",
+         "<span>평균가</span>" in _app and "<span>평가금액</span>" in _app
+         and 'class="pf-mdact"' in _app),
+        ("오늘 종가 매수 후보 카드(D·E·K·L팀 · TOP 5)",
+         "오늘 종가 매수 후보" in _app and "DEC_CLOSE_TEAMS" in _app and 'class="card dcp"' in _app),
+        ("모의투자 하이브리드 체결 문구(매도 장중 · 매수 확정 종가)",
+         "장중 실시간 즉시 체결" in _app and "동시호가 직전" in _app),
     ]
     # ---- 수급 탭: 주체별 현물·선물 조합 해석 ----
     a = res.get("soa") or {}

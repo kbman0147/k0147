@@ -6639,3 +6639,127 @@ html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
   .scr-mprice { font-size: 12px; }
   .scr-md-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 6px; }
 }
+
+/* ================================================================
+   2026-12-16 · 보유종목 모바일 컴팩트 줄 목록 + 상세보기 펼침
+   · ≤768px: 10열 표(카드형) 대신 한 종목을 두 줄로 요약해 한 화면에 6~10종목이 보인다.
+   · 첫 줄: 종목명 + 실시간·ETF 칩 + 평가손익/수익률(빨강·파랑)
+   · 둘째 줄: 수량·현재가·비중 + 타이밍 요약 + 상세보기
+   · 상세보기: 평균가·수량·평가금액·오늘 등락률·타이밍 상세 + 차트/리포트/수정/삭제
+   · PC(>768px)에서는 기존 표(.pf-table)만 보이고 이 목록은 숨긴다.
+   ================================================================ */
+.pf-mlist { display: none; }
+.pf-mrow { border: 1px solid var(--line); border-radius: 10px; background: var(--card); margin: 0 0 6px; overflow: hidden; }
+.pf-mrow.open { border-color: var(--accent); }
+.pf-mhead { display: flex; align-items: center; gap: 5px; padding: 6px 8px 1px; min-width: 0; }
+.pf-mname {
+  flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text);
+  font-family: inherit; font-size: 13px; font-weight: 700; text-align: left; cursor: pointer;
+  display: flex; align-items: baseline; gap: 3px; min-height: 18px;
+}
+.pf-mname:hover .pf-mn1 { color: var(--accent); }
+.pf-mn1 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+.pf-mchips { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; }
+.pf-mchips .etf-badge, .pf-mchips .sample-badge, .pf-mchips .rt-tag { font-size: 9px; padding: 0 4px; line-height: 1.5; }
+.pf-mpnl { flex: 0 0 auto; font-size: 12.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pf-mret {
+  flex: 0 0 auto; min-width: 48px; text-align: right; font-size: 11.5px; font-weight: 700;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pf-mmeta {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+  gap: 5px; padding: 1px 8px 6px; min-width: 0;
+}
+.pf-mfacts {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 10.5px; font-weight: 600; color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.pf-msig {
+  max-width: 132px; padding: 0 6px; font-size: 9.5px; font-weight: 700; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.pf-mtoggle {
+  flex: 0 0 auto; border: 1px solid var(--line); background: var(--bg-soft);
+  color: var(--text-dim); font-family: inherit; font-size: 10.5px; font-weight: 700;
+  padding: 2px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+}
+.pf-mtoggle:hover, .pf-mrow.open .pf-mtoggle { border-color: var(--accent); color: var(--accent); }
+.pf-mdetail { border-top: 1px dashed var(--line-soft); background: var(--bg-soft); padding: 8px 10px 9px; }
+.pf-mdetail[hidden] { display: none !important; }
+.pf-mdsub { margin: 0 0 6px; font-size: 10px; font-weight: 600; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-md-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 8px; }
+.pf-md-grid > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pf-md-grid span { font-size: 10px; font-weight: 600; color: var(--text-faint); white-space: nowrap; }
+.pf-md-grid b { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-mdtime { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 8px 0 0; }
+.pf-mdtime .badge { font-size: 10px; padding: 1px 6px; }
+.pf-mdnote { font-size: 10.5px; font-weight: 600; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.pf-mdwhy { margin: 6px 0 0; padding-left: 14px; font-size: 10.5px; line-height: 1.5; color: var(--text-dim); word-break: keep-all; }
+.pf-mdwhy li { margin: 0 0 2px; }
+.pf-mdact { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.pf-mdact .chip { padding: 3px 9px; font-size: 11px; }
+@media (max-width: 768px) {
+  .pf-hold-wrap { display: none !important; }
+  .pf-mlist { display: block; }
+}
+@media (max-width: 400px) {
+  .pf-mname { font-size: 12.5px; }
+  .pf-mpnl { font-size: 12px; }
+  .pf-mret { min-width: 44px; font-size: 11px; }
+  .pf-md-grid { gap: 5px 6px; }
+  .pf-msig { max-width: 104px; }
+}
+
+/* ================================================================
+   2026-12-16 · 🕒 오늘 종가 매수 후보 (동시호가 직전 체크)
+   · 오늘의 판단 탭 — 핵심 판단 카드 바로 아래, D·E·K·L팀 기준 상위 5종목
+   · 한 종목을 두 줄로: ① 순위 · 종목명(→차트) · 현재가/등락률 ② 팀 · 근거 · 팀 점수
+   ================================================================ */
+.dcp { padding: 13px 15px 11px; margin: 0 0 10px; }
+.dcp-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.dcp-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dcp-t b { font-size: 14px; font-weight: 800; letter-spacing: -.01em; }
+.dcp-t span { font-size: 10.5px; color: var(--text-faint); font-weight: 600; }
+.dcp-mode {
+  margin-left: auto; flex: 0 0 auto; font-size: 10px; font-weight: 700; color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; white-space: nowrap;
+}
+.dcp-warn {
+  font-size: 11px; font-weight: 700; line-height: 1.5; color: var(--warn);
+  border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-radius: 8px; padding: 5px 9px; margin: 0 0 8px; word-break: keep-all;
+}
+.dcp-warn.calm { color: var(--text-dim); border-color: var(--line); background: var(--bg-soft); }
+.dcp-list { list-style: none; margin: 0; padding: 0; }
+.dcp-row {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto;
+  column-gap: 8px; align-items: center; padding: 6px 2px;
+  border-bottom: 1px dashed var(--line-soft);
+}
+.dcp-row:last-child { border-bottom: 0; }
+.dcp-rank { grid-column: 1; grid-row: 1; font-size: 11px; font-weight: 800; color: var(--text-faint); text-align: center; font-variant-numeric: tabular-nums; }
+.dcp-name {
+  grid-column: 2; grid-row: 1; min-width: 0; padding: 0; border: 0; background: none;
+  font-family: inherit; font-size: 13px; font-weight: 700; color: var(--text); text-align: left;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dcp-name small { margin-left: 5px; font-size: 9.5px; font-weight: 500; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.dcp-name:hover { color: var(--accent); }
+.dcp-num { grid-column: 3; grid-row: 1; display: flex; align-items: baseline; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+.dcp-num b { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dcp-num em { font-style: normal; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dcp-meta { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dcp-team {
+  flex: 0 0 auto; font-size: 9.5px; font-weight: 800; color: var(--text-dim);
+  border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; line-height: 1.5; white-space: nowrap;
+}
+.dcp-why { flex: 1 1 auto; min-width: 0; font-size: 10px; font-weight: 500; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcp-score { grid-column: 3; grid-row: 2; text-align: right; font-size: 10px; font-weight: 700; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.dcp .dec-note { margin: 6px 0 0; }
+@media (max-width: 400px) {
+  .dcp { padding: 12px 12px 10px; }
+  .dcp-name { font-size: 12.5px; }
+  .dcp-mode { margin-left: 0; }
+}

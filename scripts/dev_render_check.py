@@ -2559,7 +2559,7 @@ try {
   // 🎯 팀 상세 → 종목발굴 그 팀 기준으로 전체 보기(양방향 연결) 버튼
   out.paper.disc = ph.indexOf('data-papertodisc="A"') >= 0 && ph.indexOf('종목발굴에서 이 팀 기준으로') >= 0;
   out.paper.bad = /undefined|NaN/.test(ph) || /undefined|NaN/.test(ph2);
-  // ---- 🔍 투자종목 통합 조회 — A~J 전 팀 보유·체결 종목 검색·필터·이동 ----
+  // ---- 🔍 투자종목 통합 조회 — A~K 전 팀 보유·체결 종목 검색·필터·이동 ----
   (function () {
     var _ptd = __DATA__.paper_trading || {};
     var _idx = {};
@@ -5505,8 +5505,8 @@ fetch = function(){ return {
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
         ("스크리너 프리셋 9종(기존 4 + 검증 전략 4 + C7)", res["html"]["#screenBody"].count("data-preset=") == 9),
         ("스크리너 조건 11종(상대강도>지수·🏆 모의투자 보유 포함)", res["html"]["#screenBody"].count('data-tag=') == 11),
-        ("🏆 팀별 발굴 선택줄(A~J 10팀 + 전체)", 'id="screenTeamSel"' in res["html"]["#screenBody"]
-            and res["html"]["#screenBody"].count('<option value=') >= 11),
+        ("🏆 팀별 발굴 선택줄(A~K 11팀 + 전체)", 'id="screenTeamSel"' in res["html"]["#screenBody"]
+            and res["html"]["#screenBody"].count('<option value=') >= 12),
         ("스크리너 시장 세그먼트·타이밍 칩", 'class="mkt-seg"' in res["html"]["#screenBody"]
             and all(f'data-asset="{i}"' in res["html"]["#screenBody"] for i in ("KR", "US", "ETF", "ALL"))
             and "타이밍 신호" in res["html"]["#screenBody"]),
@@ -5947,13 +5947,13 @@ fetch = function(){ return {
         ("부족 영역 추천·차트 바로가기",
          (strat.get("picks") or 0) >= 1 and bool(strat.get("chartBtn"))),
         ("성향 전환 반영(공격 성장형)", bool(strat.get("switched")) and strat.get("stored") == "growth"),
-        ("모의투자 탭·리더보드 10팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
-            and paper.get("leaderRows") == 10 and bool(paper.get("leaderHasRank"))),
+        ("모의투자 탭·리더보드 11팀", bool(paper.get("tabButton")) and bool(paper.get("shown"))
+            and paper.get("leaderRows") == 11 and bool(paper.get("leaderHasRank"))),
         ("모의투자 기간 배너", bool(paper.get("banner"))),
-        ("모의투자 팀 탭 10개", paper.get("teams") == 10),
-        ("10팀 자산 곡선 비교 차트·범례", (paper.get("curves") or 0) == 1
-            and (paper.get("curveLines") or 0) >= 10 and (paper.get("legCount") or 0) >= 10),
-        ("팀 색 표시(탭·리더보드 10팀)", (paper.get("paletteDots") or 0) >= 20),
+        ("모의투자 팀 탭 11개", paper.get("teams") == 11),
+        ("11팀 자산 곡선 비교 차트·범례", (paper.get("curves") or 0) == 1
+            and (paper.get("curveLines") or 0) >= 11 and (paper.get("legCount") or 0) >= 11),
+        ("팀 색 표시(탭·리더보드 11팀)", (paper.get("paletteDots") or 0) >= 22),
         ("🛡 하락장 방어 규칙 줄", (paper.get("defLine") or 0) >= 1
             and str(paper.get("defText") or "").count("방어") >= 1),
         ("모의투자 보유 포지션 3종목 이상", (paper.get("posRows") or 0) >= 3),
@@ -5962,11 +5962,11 @@ fetch = function(){ return {
         ("🎯 팀 상세 → 종목발굴 이 팀 기준 버튼", bool(paper.get("disc"))),
         ("팀별 적용 가중치 TOP3 배지", (paper.get("weightBadges") or 0) >= 3
             and paper.get("weightFocus") is True),
-        ("13대 기법 가중치 분포표(13행 × 12열)", (paper.get("wmatrixRows") or 0) == 13
-            and (paper.get("wmatrixCols") or 0) == 12),
+        ("13대 기법 가중치 분포표(13행 × 13열)", (paper.get("wmatrixRows") or 0) == 13
+            and (paper.get("wmatrixCols") or 0) == 13),
         ("리더보드 중복 성과표 제거 · 가중치 접이식(팀·전략 칸 TOP2 %d팀)" % (paper.get("lbWeights") or 0),
          not paper.get("wperfRows") and bool(paper.get("wfold"))
-            and (paper.get("lbWeights") or 0) == 10 and (paper.get("lbRowsClickable") or 0) == 10),
+            and (paper.get("lbWeights") or 0) == 11 and (paper.get("lbRowsClickable") or 0) == 11),
         ("🔍 투자종목 통합 조회 섹션·검색창·필터", bool(paper.get("findSection"))
             and (paper.get("findTeamBadge") or 0) >= 4 and (paper.get("findChart") or 0) >= 1
             and (paper.get("findBadges") or 0) >= 1),
@@ -5998,8 +5998,8 @@ fetch = function(){ return {
         ("기법별 성과 연관성 13행 분석", (paper.get("faRows") or 0) == 13
             and bool(paper.get("factor")) and bool(paper.get("faReco"))),
         ("모의투자 undefined/NaN 없음", not paper.get("bad")),
-        ("모의투자 원금 1억·10팀 저장", paper_md.get("initial_capital") == 100000000
-            and len(paper_md.get("teams") or {}) == 10),
+        ("모의투자 원금 1억·11팀 저장", paper_md.get("initial_capital") == 100000000
+            and len(paper_md.get("teams") or {}) == 11),
         ("팀별 chart_weights 합계 100 · 13기법", all(
             sum((t.get("chart_weights") or {}).values()) == 100
             and len(t.get("chart_weights") or {}) == 13

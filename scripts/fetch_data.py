@@ -7281,7 +7281,7 @@ def dart_api_disclosures(key: str, corp_code: str, days: int = 120, limit: int =
 
 
 # --------------------------------------------------------------------------------------
-# A~J 자동 모의투자 리그 10팀 (원금 1억 원 · 2026.12.01 ~ 12.31)
+# A~K 자동 모의투자 리그 11팀 (원금 1억 원 · 2026.12.01 ~ 12.31)
 #   · 상태는 market_data.json["paper_trading"] 에 남기고 다음 수집 때 이어받는다.
 #   · 각 시장(한국·미국)의 새 종가가 들어오면 그 시장 종목만 익절·손절 판정 후 신규 매수.
 #   · 같은 종가로 두 번 체결되지 않도록 시장별 마지막 체결 봉 날짜를 기록한다.
@@ -7381,12 +7381,31 @@ PAPER_TEAMS = {
                     {"code": "TLT", "w": 20, "class": "채권"},
                     {"code": "SCHD", "w": 20, "class": "배당"},
                     {"code": "488770", "w": 20, "class": "머니마켓"}]},
+    # ---- 2026-12-16 추가: K팀(11번째 팀 · 저베타·밸류·배당·공시형) -----------------
+    "K": {"name": "K팀", "emoji": "🅺️", "style": "저베타·밸류·배당·공시형",
+          "desc": ("60일 코스피 베타 0.6 이하 · PER 12배 이하 · PBR 1배 이하 · 배당 3.5% 이상인 방어적 가치주를 "
+                   "공시·뉴스 호재(주주환원·자사주·밸류업·수주 등)까지 반영해 담는 저변동 가치형(현금 15% 이상)"),
+          "max_pos": 5, "day1": 4, "tp": 12.0, "sl": 6.0, "min_score": 0.0,
+          "cash_floor": 0.15, "note": ("익절 +12% · 손절 -6% · 최대 5종목 · 현금 15% 이상 · "
+                                       "β≤0.6 · PER≤12 · PBR≤1.0 · 배당≥3.5% · 공시 호재 가점"),
+          "chart_weights": {"boll": 14, "rsi": 14, "mfi": 12, "vwap": 12, "fib": 12, "ma": 10,
+                             "obv": 8, "stoch": 8, "cci": 2, "macd": 2, "supertrend": 2,
+                             "ichimoku": 2, "adx": 2},
+          "weight_focus": "볼린저·RSI·MFI·VWAP — 저변동 방어 구간과 배당 매력",
+          "lowbeta": True},
 }
 
 # C팀이 담는 대표 ETF(있으면 차트 점수 순으로 고른다)
 PAPER_C_ETFS = ("069500", "360750", "133690", "458730", "488770", "SPY", "QQQ", "SCHD", "TLT")
 # A팀이 인버스 ETF 는 담지 않는다(모멘텀 전략)
 PAPER_A_EXCLUDE_KW = ("인버스",)
+# K팀 공시·뉴스 제목 키워드 — 호재는 가점, 악재는 감점
+PAPER_K_POS_KW = ("주주환원", "자사주", "소각", "밸류업", "배당", "수주", "공급계약", "계약",
+                  "실적 개선", "실적개선", "흑자전환", "최대 실적", "호실적", "영업이익 증가",
+                  "목표주가 상향", "특별배당", "분기배당", "현금배당", "신규 수주", "납품")
+PAPER_K_NEG_KW = ("적자", "감자", "횡령", "배임", "유상증자", "전환사채", "불성실공시", "상장폐지",
+                  "관리종목", "거래정지", "소송", "제재", "과징금", "벌금", "목표주가 하향", "실적 부진",
+                  "영업이익 감소", "매출 감소", "파산", "회생", "리콜", "화재", "압수수색", "악재", "급락")
 
 
 def _team_chart_score(s: Dict[str, Any], weights: Dict[str, int]) -> Optional[float]:
@@ -7627,6 +7646,114 @@ def _paper_value_points(per: Optional[float], pbr: Optional[float],
     return round(clamp(sum(parts) / len(parts)), 1), " · ".join(why)
 
 
+def _kospi_close_map(indices: List[Dict[str, Any]]) -> Dict[str, float]:
+    """코스피 지수 일봉 종가를 날짜(YYYY-MM-DD) → 종가로 펼친다(K팀 베타 계산용)."""
+    kospi = next((x for x in (indices or []) if x.get("key") == "KOSPI"), None)
+    if not kospi:
+        return {}
+    cd = kospi.get("candles") or {}
+    times = cd.get("time") or []
+    closes = cd.get("close") or []
+    out: Dict[str, float] = {}
+    for t, c in zip(times, closes):
+        if isinstance(c, (int, float)) and c > 0:
+            d = dt.datetime.fromtimestamp(t, dt.timezone.utc).astimezone().date().isoformat()
+            out[d] = float(c)
+    return out
+
+
+def _paper_beta60(s: Dict[str, Any], kclose: Dict[str, float],
+                  n: int = 60) -> Optional[float]:
+    """종목의 최근 n거래일 코스피 대비 베타 — 같은 날짜 일간 수익률끼리 단순 회귀.
+
+    짝지어지는 수익률이 30개 미만이면 계산하지 않는다(None).
+    """
+    if not kclose:
+        return None
+    cd = s.get("candles") or {}
+    times = cd.get("time") or []
+    closes = cd.get("close") or []
+    if len(times) < 2 or len(closes) < 2:
+        return None
+    xs: List[float] = []          # 코스피 수익률
+    ys: List[float] = []          # 종목 수익률
+    for i in range(max(1, len(times) - n), len(times)):
+        c0, c1 = closes[i - 1], closes[i]
+        if not isinstance(c0, (int, float)) or not isinstance(c1, (int, float)) or not c0:
+            continue
+        d = dt.datetime.fromtimestamp(times[i], dt.timezone.utc).astimezone().date().isoformat()
+        pd_ = dt.datetime.fromtimestamp(times[i - 1], dt.timezone.utc).astimezone().date().isoformat()
+        k0, k1 = kclose.get(pd_), kclose.get(d)
+        if not k0 or not k1:
+            continue
+        xs.append(k1 / k0 - 1.0)
+        ys.append(c1 / c0 - 1.0)
+    m = len(xs)
+    if m < 30:
+        return None
+    mx = sum(xs) / m
+    my = sum(ys) / m
+    var = sum((x - mx) ** 2 for x in xs)
+    if var <= 0:
+        return None
+    beta = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / var
+    return round(beta, 2)
+
+
+def _paper_k_points(s: Dict[str, Any]) -> Optional[tuple]:
+    """K팀(저베타·밸류·배당·공시형) 점수 — 조건을 만족할 때만 (점수, 근거)를 돌려준다.
+
+    조건: 한국 일반 주식 · 60일 코스피 베타 ≤ 0.6 · 0 < PER ≤ 12 · 0 < PBR ≤ 1.0 · 배당수익률 ≥ 3.5%.
+    점수(0~100): 저베타 30% + 저평가(PER·PBR) 45% + 고배당 25% + 공시·뉴스 호재 가점 / 악재 감점.
+    """
+    beta = s.get("beta60")
+    per, pbr, dy = s.get("per"), s.get("pbr"), s.get("div_yield")
+    if not isinstance(beta, (int, float)) or beta > 0.6:
+        return None
+    if not isinstance(per, (int, float)) or not (0 < per <= 12):
+        return None
+    if not isinstance(pbr, (int, float)) or not (0 < pbr <= 1.0):
+        return None
+    if not isinstance(dy, (int, float)) or dy < 3.5:
+        return None
+
+    # 1) 저베타(30%) — 0.3 이하면 만점, 0.6 이면 60점
+    b_s = 100.0 if beta <= 0.3 else 100.0 - (beta - 0.3) / 0.3 * 40.0
+    # 2) 저평가(45%) — PER·PBR 각각 구간 점수 후 평균(낮을수록 높음)
+    per_s = (100.0 if per <= 5 else 90.0 if per <= 7 else 78.0 if per <= 9 else
+             68.0 if per <= 10.5 else 55.0)
+    pbr_s = (100.0 if pbr <= 0.35 else 90.0 if pbr <= 0.5 else 78.0 if pbr <= 0.65 else
+             68.0 if pbr <= 0.8 else 55.0)
+    val_s = (per_s + pbr_s) / 2.0
+    # 3) 고배당(25%) — 3.5% 이상, 높을수록 가점
+    div_s = (100.0 if dy >= 7.0 else 92.0 if dy >= 6.0 else 82.0 if dy >= 5.0 else
+             72.0 if dy >= 4.5 else 62.0 if dy >= 4.0 else 52.0)
+    base = b_s * 0.30 + val_s * 0.45 + div_s * 0.25
+
+    # 4) 공시·뉴스 제목의 호재 가점 / 악재 감점
+    titles: List[str] = []
+    for n in (s.get("news") or []):
+        if isinstance(n, dict) and n.get("title"):
+            titles.append(str(n.get("title")))
+    ev = s.get("events")
+    if isinstance(ev, list):
+        for e in ev:
+            if isinstance(e, dict) and (e.get("title") or e.get("report_nm")):
+                titles.append(str(e.get("title") or e.get("report_nm")))
+    text = " ".join(titles)
+    pos = [k for k in PAPER_K_POS_KW if k in text]
+    neg = [k for k in PAPER_K_NEG_KW if k in text]
+    adj = min(12.0, 6.0 * len(pos)) - min(18.0, 6.0 * len(neg))
+    score = max(0.0, min(100.0, base + adj))
+
+    why = [f"β {beta:.2f}", f"PER {per:.1f}배", f"PBR {pbr:.2f}배", f"배당 {dy:.1f}%"]
+    if pos:
+        why.append("호재 " + "·".join(pos[:2]))
+    if neg:
+        why.append("악재 " + "·".join(neg[:2]))
+    return round(score, 1), " · ".join(why)
+
+
 def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
                       c10map: Dict[str, Dict[str, Any]],
                       primap: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -7702,6 +7829,17 @@ def _paper_candidates(key: str, stocks: List[Dict[str, Any]], held: set,
             out.append({"s": s, "score": vscore,
                         "rank_key": (vscore, (primap.get(code) or {}).get("value") or 0),
                         "basis": f"밸류 점수 {vscore:.1f} · {why}"})
+        elif key == "K":
+            # 저베타·밸류·배당·공시형 — 한국 일반 주식만(60일 코스피 베타 기준)
+            if is_etf or str(s.get("market")) != "KR":
+                continue
+            kp = _paper_k_points(s)
+            if kp is None:
+                continue
+            kscore, kwhy = kp
+            out.append({"s": s, "score": kscore,
+                        "rank_key": (kscore, s.get("div_yield") or 0),
+                        "basis": f"K팀 점수 {kscore:.1f} · {kwhy}"})
         elif key == "H":
             if is_etf or str(s.get("market")) not in ("KR", "US"):
                 continue
@@ -7858,7 +7996,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                          now_kst: Optional[dt.datetime] = None,
                          macro: Optional[Dict[str, Any]] = None,
                          reversal: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """이전 상태를 이어받아 오늘 확정 종가 기준으로 A~J 10팀의 매매·평가를 갱신한다.
+    """이전 상태를 이어받아 오늘 확정 종가 기준으로 A~K 11팀의 매매·평가를 갱신한다.
 
     same bar_date → same result(멱등)이고, 장중에 생성 중인 봉은 매매하지 않는다.
     `macro`(매크로 국면 점수)가 방어(Risk-Off)면 신규 진입 기준 점수를 +3점 올린다(위험 관리).
@@ -7884,8 +8022,14 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                    "entry_adj": macro_adj,
                    "note": ("매크로 국면이 방어(Risk-Off)일 때 진입 기준 점수가 있는 팀(A·B·D·E·F·H·I)의 "
                             "신규 진입 기준 점수를 "
-                            "+3점 올립니다(C·G·J는 현금 비중으로 이미 방어적이라 그대로). "
+                            "+3점 올립니다(C·G·J·K는 현금 비중으로 이미 방어적이라 그대로). "
                             "이미 체결된 매매에는 적용하지 않습니다.")}
+
+    # K팀 저베타 점수용 — 한국 종목의 60거래일 코스피 베타를 매번 갱신해 종목에 싣는다(화면 계산도 같은 값 사용).
+    kclose = _kospi_close_map(indices)
+    for s in stocks:
+        if (s.get("market") or "KR") == "KR":
+            s["beta60"] = _paper_beta60(s, kclose, 60)
 
     by_code = {s.get("code"): s for s in stocks}
     c10map = {s.get("code"): (s.get("chart10") or {}) for s in stocks}
@@ -8160,7 +8304,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                      "defense_rule": bool(cfg.get("defense")),
                      "defense": team.get("defense") if cfg.get("defense") else None,
                      "hold": bool(cfg.get("hold")),
-                     "strategy": next((k for k in ("c7", "value", "vcp", "supply") if cfg.get(k)),
+                     "strategy": next((k for k in ("c7", "value", "lowbeta", "vcp", "supply") if cfg.get(k)),
                                       ("asset_alloc" if cfg.get("hold") else "chart"))})
 
     ranking = sorted(PAPER_TEAMS.keys(),
@@ -8170,7 +8314,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
 
     pt.update({
         "period": {"start": PAPER_START, "end": PAPER_END,
-                   "label": "2026.12.01 ~ 12.31 · 1개월 파일럿 (A~J 10팀)",
+                   "label": "2026.12.01 ~ 12.31 · 1개월 파일럿 (A~K 11팀)",
                    "note": "평일 08:30·16:00 수집 때 그 시장의 새 종가로 자동 매수·익절·손절"},
         "initial_capital": PAPER_INITIAL,
         "fx": {"usdkrw": fx_rate, "asof": today},
@@ -8998,7 +9142,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         warn(f"매크로 국면 점수 생성 실패 :: {e}")
         macro = prev.get("macro_regime") or {}
 
-    # A~J 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
+    # A~K 자동 모의투자: 이전 상태(paper_trading)를 이어받아 이번 시세로 매매·평가를 갱신한다.
     usdkrw = next((x.get("value") for x in (fx.get("items") or [])
                    if x.get("key") == "USDKRW"), None) or 0.0
     try:

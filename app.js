@@ -87,7 +87,7 @@
     screenQuery: '',           // 종목 발굴 — 종목명·코드 빠른 검색
     screenKrx: 'ALL',          // 종목 발굴 — 코스피/코스닥 좁히기(ALL/KOSPI/KOSDAQ)
     screenShow: 50,            // 종목 발굴 — 표에 보여 줄 행 수(더 보기로 늘린다)
-    screenTeam: null,          // 종목 발굴 — 🏆 모의투자 팀별 발굴 기준(A~J, null=전체)
+    screenTeam: null,          // 종목 발굴 — 🏆 모의투자 팀별 발굴 기준(A~K, null=전체)
     pteamView: null,           // 🏆 팀별 발굴 계산 캐시(종목 데이터가 바뀌면 다시 계산)
     ptHeld: null,              // 🏆 모의투자 보유 종목 색인 캐시(종목코드 → 팀 배열)
     periodSel: 'ALL',          // 종목 발굴 — 투자 기간 세그먼트(ALL/d/m/l)
@@ -6794,7 +6794,7 @@
       test: function (s) { var u = targetUpside(s); return u !== null && u >= 15; } },
     { id: 'foreign', label: '외인+기관 순매수', hint: '외국인과 기관 합계가 순매수',
       test: function (s) { var n = supplyNet(s); return n !== null && n > 0; } },
-    { id: 'paperhold', label: '🏆 모의투자 보유', hint: '모의투자 A~J 10팀이 지금 실제로 보유 중인 종목만',
+    { id: 'paperhold', label: '🏆 모의투자 보유', hint: '모의투자 A~K 11팀이 지금 실제로 보유 중인 종목만',
       test: function (s) { return paperHeldTeams(s.code).length > 0; } }
   ];
   var SORTS = [
@@ -7368,16 +7368,16 @@
 
   /* ================================================================
      🏆 종목발굴 ↔ 모의투자 연결
-     스크리너에서 '모의투자 A~J 각 팀이 오늘 새로 살 종목'을 그 팀 기준으로 바로 본다.
+     스크리너에서 '모의투자 A~K 각 팀이 오늘 새로 살 종목'을 그 팀 기준으로 바로 본다.
      · 기준은 백엔드 scripts/fetch_data.py 의 _paper_candidates 와 같다
        (팀 chart_weights 로 가중평균한 팀 점수 · 팀별 조건 · 팀별 진입 기준 점수).
      · 진입 기준 점수는 데이터의 teams[key].macro.min_score 를 쓴다(매크로 방어 국면이면 +3점이 이미 반영된 값).
      · 보유 여부는 teams[key].positions 로만 판단한다(추정하지 않는다).
      ================================================================ */
   var PT_SHORT = { A: '공격', B: '균형', C: '안정', D: '수급추세', E: '눌림목',
-                   F: 'C7', G: '밸류', H: 'VCP', I: '외인기관', J: '자산배분' };
+                   F: 'C7', G: '밸류', H: 'VCP', I: '외인기관', J: '자산배분', K: '저베타밸류' };
   /* 백엔드 PAPER_TEAMS.min_score — 데이터에 macro.min_score 가 없을 때만 쓰는 기본값 */
-  var PT_MIN_DEFAULT = { A: 62, B: 60, C: 0, D: 62, E: 60, F: 50, G: 0, H: 50, I: 55, J: 0 };
+  var PT_MIN_DEFAULT = { A: 62, B: 60, C: 0, D: 62, E: 60, F: 50, G: 0, H: 50, I: 55, J: 0, K: 0 };
   /* 백엔드 PAPER_C_ETFS(C팀 대표 ETF) · PAPER_TEAMS["J"].alloc(J팀 고정 자산배분) */
   var PT_C_ETFS = ['069500', '360750', '133690', '458730', '488770', 'SPY', 'QQQ', 'SCHD', 'TLT'];
   var PT_J_ALLOC = [{ code: '069500', w: 20, cls: '주식' }, { code: 'SPY', w: 20, cls: '주식' },
@@ -7470,6 +7470,45 @@
     var v = parts.reduce(function (a, b) { return a + b; }, 0) / parts.length;
     if (v < 62) return null;          // 저평가·고배당 조건이 사실상 없는 종목은 제외(밸류형 정체성 유지)
     return { score: Math.round(v * 10) / 10, why: why.join(' · ') };
+  }
+
+  /* K팀 공시·뉴스 제목 키워드 — 백엔드 PAPER_K_POS_KW·PAPER_K_NEG_KW 와 같은 목록. */
+  var PT_K_POS_KW = ['주주환원', '자사주', '소각', '밸류업', '배당', '수주', '공급계약', '계약',
+    '실적 개선', '실적개선', '흑자전환', '최대 실적', '호실적', '영업이익 증가',
+    '목표주가 상향', '특별배당', '분기배당', '현금배당', '신규 수주', '납품'];
+  var PT_K_NEG_KW = ['적자', '감자', '횡령', '배임', '유상증자', '전환사채', '불성실공시', '상장폐지',
+    '관리종목', '거래정지', '소송', '제재', '과징금', '벌금', '목표주가 하향', '실적 부진',
+    '영업이익 감소', '매출 감소', '파산', '회생', '리콜', '화재', '압수수색', '악재', '급락'];
+
+  /* K팀 점수 — 한국 일반 주식 · 60일 코스피 베타 ≤ 0.6 · 0 < PER ≤ 12 · 0 < PBR ≤ 1.0 · 배당 ≥ 3.5%.
+     저베타 30% + 저평가(PER·PBR) 45% + 고배당 25% + 공시·뉴스 호재 가점 / 악재 감점 (_paper_k_points 와 같음). */
+  function ptKPoints(s) {
+    var beta = s.beta60, per = s.per, pbr = s.pbr, dy = s.div_yield;
+    if (typeof beta !== 'number' || beta > 0.6) return null;
+    if (typeof per !== 'number' || !(per > 0 && per <= 12)) return null;
+    if (typeof pbr !== 'number' || !(pbr > 0 && pbr <= 1)) return null;
+    if (typeof dy !== 'number' || dy < 3.5) return null;
+    var bS = beta <= 0.3 ? 100 : 100 - (beta - 0.3) / 0.3 * 40;
+    var perS = per <= 5 ? 100 : (per <= 7 ? 90 : (per <= 9 ? 78 : (per <= 10.5 ? 68 : 55)));
+    var pbrS = pbr <= 0.35 ? 100 : (pbr <= 0.5 ? 90 : (pbr <= 0.65 ? 78 : (pbr <= 0.8 ? 68 : 55)));
+    var valS = (perS + pbrS) / 2;
+    var divS = dy >= 7 ? 100 : (dy >= 6 ? 92 : (dy >= 5 ? 82 : (dy >= 4.5 ? 72 : (dy >= 4 ? 62 : 52))));
+    var base = bS * 0.30 + valS * 0.45 + divS * 0.25;
+    var titles = [];
+    (s.news || []).forEach(function (n) { if (n && n.title) titles.push(String(n.title)); });
+    if (Array.isArray(s.events)) s.events.forEach(function (e) {
+      if (e && (e.title || e.report_nm)) titles.push(String(e.title || e.report_nm));
+    });
+    var text = titles.join(' ');
+    var pos = PT_K_POS_KW.filter(function (k) { return text.indexOf(k) >= 0; });
+    var neg = PT_K_NEG_KW.filter(function (k) { return text.indexOf(k) >= 0; });
+    var adj = Math.min(12, 6 * pos.length) - Math.min(18, 6 * neg.length);
+    var score = Math.max(0, Math.min(100, Math.round((base + adj) * 10) / 10));
+    var why = ['β ' + beta.toFixed(2), 'PER ' + fmt(per, 1) + '배', 'PBR ' + fmt(pbr, 2) + '배',
+               '배당 ' + fmt(dy, 1) + '%'];
+    if (pos.length) why.push('호재 ' + pos.slice(0, 2).join('·'));
+    if (neg.length) why.push('악재 ' + neg.slice(0, 2).join('·'));
+    return { score: score, why: why.join(' · ') };
   }
 
   /* 한 종목이 그 팀의 발굴 기준에 맞는지 — 맞으면 {score, sortVals, basis} 를 돌려준다.
@@ -7568,6 +7607,13 @@
                basis: '외인 ' + fmt(f0, 0) + '주 · 기관 ' + fmt(i0, 0) + '주 쌍끌이' +
                       (avg ? ' · 20일 평균 거래량 대비 ' + fmt(ratio, 1) + '%' : '') };
     }
+    if (key === 'K') {                       // 저베타·밸류·배당·공시형(한국 종목)
+      if (isEtf || market !== 'KR') return null;
+      var kp = ptKPoints(s);
+      if (!kp) return null;
+      return { score: kp.score, sortVals: [kp.score, (typeof s.div_yield === 'number' ? s.div_yield : 0)],
+               basis: 'K팀 점수 ' + fmt(kp.score, 1) + ' · ' + kp.why };
+    }
     return null;
   }
 
@@ -7653,7 +7699,7 @@
         '<button type="button" class="chip ghost" data-ptteamgoto="' + cur + '" title="이 팀의 모의투자 상세로">🏆 ' + cur + '팀 상세 →</button>' +
         '<button type="button" class="chip ghost" data-teamclear="1">↺ 해제</button>';
     } else {
-      info = '<span class="scr-team-hint">모의투자 A~J 팀이 오늘 새로 살 종목을 그 팀 기준으로 모아 봅니다</span>';
+      info = '<span class="scr-team-hint">모의투자 A~K 팀이 오늘 새로 살 종목을 그 팀 기준으로 모아 봅니다</span>';
     }
     return '<div class="scr-team' + (cur ? ' on' : '') + '">' +
       '<span class="scr-team-k">🏆 팀별 발굴</span>' +
@@ -15216,12 +15262,12 @@
   }
 
   /* ================================================================
-     🤖 A~J 자동 모의투자 리그 · 10팀 — 결과만 바로 보는 화면
+     🤖 A~K 자동 모의투자 리그 · 11팀 — 결과만 바로 보는 화면
      ================================================================ */
-  /* 팀별 고정 색 — 10팀을 리더보드·탭·자산 곡선에서 같은 색으로 알아본다(라이트·다크 공통). */
+  /* 팀별 고정 색 — 11팀을 리더보드·탭·자산 곡선에서 같은 색으로 알아본다(라이트·다크 공통). */
   var TEAM_COLORS = {
     A: '#2563eb', B: '#d97706', C: '#059669', D: '#dc2626', E: '#7c3aed',
-    F: '#0891b2', G: '#db2777', H: '#65a30d', I: '#ea580c', J: '#475569'
+    F: '#0891b2', G: '#db2777', H: '#65a30d', I: '#ea580c', J: '#475569', K: '#0d9488'
   };
   function teamColor(k) { return TEAM_COLORS[k] || '#64748b'; }
 
@@ -15231,7 +15277,7 @@
   }
 
   /* ---------------------------------------------------------------- 🔍 투자종목 통합 조회
-     A~J 10팀의 보유 포지션과 자동 체결 일지를 종목코드 하나로 합쳐, 팀 탭을 하나하나 열지 않고
+     A~K 11팀의 보유 포지션과 자동 체결 일지를 종목코드 하나로 합쳐, 팀 탭을 하나하나 열지 않고
      종목명·코드로 바로 찾는다. 청산된 종목도 '체결 포함'에 남겨 그 팀이 무엇을 사고팔았는지 보인다.
      · 검색어 입력은 목록 영역(#paperFindBody)만 다시 그린다 → 입력창·커서가 그대로 유지된다.
      · 필터 칩도 같은 영역만 갱신해 세로 스크롤 위치를 뺏지 않는다. */
@@ -15610,7 +15656,7 @@
           : '') + '</div>'
       : '';
     var adj = (typeof mac.adj === 'number') ? mac.adj
-      : ((mm && mm.regime === 'defense' && key !== 'C') ? 3 : 0);
+      : ((mm && mm.regime === 'defense' && ['C', 'G', 'J', 'K'].indexOf(key) < 0) ? 3 : 0);
     var macChip = mm
       ? '<span class="paper-macro-chip ' + ((mm.tone) || 'neutral') + '" title="' +
         (mac.note || '매크로 국면이 방어이면 신규 진입 기준 점수를 올립니다') + '">🌐 ' +
@@ -15650,7 +15696,7 @@
       '</div>';
   }
 
-  /* 📈 팀별 자산 곡선 비교 — 10팀을 같은 축에 색으로 구분해 겹쳐 그린다(원금 1억 기준선 포함). */
+  /* 📈 팀별 자산 곡선 비교 — 11팀을 같은 축에 색으로 구분해 겹쳐 그린다(원금 1억 기준선 포함). */
   function paperCurvesHtml(pt) {
     var teams = pt.teams || {};
     var keys = (pt.ranking || Object.keys(teams).sort()).filter(function (k) { return teams[k]; });
@@ -15691,14 +15737,14 @@
       }).join('');
     return '<div class="card" style="margin:12px 0">' +
       '<div class="block-title">📈 팀별 자산 곡선 비교 ' +
-      '<span class="hint" style="font-weight:400">원금 1억(점선) → 오늘 · 10팀</span></div>' +
+      '<span class="hint" style="font-weight:400">원금 1억(점선) → 오늘 · ' + (Object.keys(teams).length) + '팀</span></div>' +
       '<div class="paper-curves">' + chart + '</div>' +
       '<div class="pc-legs">' + legend + '</div>' +
       '</div>';
   }
 
   /* ⚖️ 팀별 차트 기법 가중치 — 위 리더보드와 같은 숫자(수익률·승률·손익비·MDD)를 두 번 보여 주지 않도록
-     성과표는 걷어내고, 13대 기법 × 10팀 가중치 매트릭스만 접이식(<details>)으로 둔다.
+     성과표는 걷어내고, 13대 기법 × 11팀 가중치 매트릭스만 접이식(<details>)으로 둔다.
      리더보드의 '팀 · 전략' 칸에 적용 가중치 TOP2를 작은 글씨로 붙여 그 정보도 한 곳에서 본다. */
   function paperWeightsCompareHtml(pt) {
     var teams = pt.teams || {};
@@ -15852,10 +15898,11 @@
         '<b>🌐 매크로 국면 ' + (macroBlock().regime_label || '') +
         (typeof macroBlock().score === 'number' ? ' ' + fmt(macroBlock().score, 0) + '점' : '') + '</b>' +
         '<span>' + ((pt.macro || {}).regime === 'defense'
-          ? '방어 국면 — 진입 기준 +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(A·B·D·E·F·H·I) · C·G·J는 현금 비중으로 대응'
+          ? '방어 국면 — 진입 기준 +' + fmt((pt.macro || {}).entry_adj || 3, 0) + '점(A·B·D·E·F·H·I) · C·G·J·K는 현금 비중으로 대응'
           : '진입 기준 그대로 — 팀별 적용은 팀 상세 배지에') + '</span></div>' : '') +
       '<div class="card">' +
-        '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">A~J 10팀</span></div>' +
+        '<div class="block-title">🏆 실시간 리더보드 <span class="hint" style="font-weight:400">A~' +
+          (teamKeys.length > 1 ? teamKeys[teamKeys.length - 1] + ' ' + teamKeys.length + '팀' : '') + '</span></div>' +
         '<div class="table-wrap"><table class="paper-table leader"><thead><tr>' +
           '<th>순위</th><th>팀 · 전략</th><th>총 평가자산</th><th>수익률</th><th>실현/평가 손익</th>' +
           '<th>승률</th><th>손익비</th><th>MDD</th><th>코스피 대비</th><th>거래</th>' +

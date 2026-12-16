@@ -7813,6 +7813,21 @@ def _paper_k_points(s: Dict[str, Any]) -> Optional[tuple]:
     return round(score, 1), " · ".join(why)
 
 
+def _paper_guard_line(on: bool, level: int, label: str, cash_pct: float) -> str:
+    """경고 국면 현금 가드 한 줄 — 켜짐/제외(J)/대기와 현재 현금 비중(파킹 포함)을 담는다."""
+    floor = int(PAPER_ALERT_CASH_PCT * 100)
+    cap = int(round((1 - PAPER_ALERT_CASH_PCT) * 100))
+    if on:
+        tail = (f" · 신규 매수는 투자 {cap}%까지만" if cash_pct >= floor - 0.05 else
+                " · 하한 아래 — 이미 보유한 종목은 그대로 두고 신규 매수만 보류")
+        return (f"🛡 경고 국면 현금 가드 가동 — 총 평가액의 {floor}% 이상 현금(파킹 포함) 유지"
+                f"(현재 {cash_pct:.1f}%){tail}")
+    if level >= 2:
+        return (f"🛡 경고 국면 현금 가드 — 자산배분형은 배분표 유지를 위해 제외"
+                f"(추세전환 {label or '경고'} {level}단계)")
+    return "🛡 경고 국면 현금 가드 대기 — 추세전환 경고(2단계)가 아니어서 신규 매수 제한 없음"
+
+
 def _paper_div_points(s: Dict[str, Any]) -> Optional[tuple]:
     """L팀(배당 인컴형) 점수 — 배당수익률 70% + 배당성향 건강도 15% + 저변동 15%.
 
@@ -8593,12 +8608,9 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                      "(최대 투자 비중 "
                      f"{int(round((1 - PAPER_ALERT_CASH_PCT) * 100))}%). 이미 보유한 종목은 강제 청산하지 않고, "
                      "현금 하한을 깨는 신규 매수만 보류합니다(J팀 자산배분은 배분표 유지를 위해 제외)."),
-            "line": (("🛡 경고 국면 현금 가드 가동 — 총 평가액의 " +
-                      f"{int(PAPER_ALERT_CASH_PCT * 100)}% 이상 현금(파킹 포함) 유지(현재 " +
-                      f"{(round((float(team['cash']) + _paper_park_value(team, price)) / equity * 100, 1)) if equity else 0:.1f}%) · 신규 매수는 " +
-                      f"투자 {int(round((1 - PAPER_ALERT_CASH_PCT) * 100))}%까지만")
-                     if g_on else
-                     "🛡 경고 국면 현금 가드 대기 — 추세전환 경고(2단계)가 아니어서 신규 매수 제한 없음"),
+            "line": _paper_guard_line(g_on, trend_level, trend_label,
+                                      (round((float(team["cash"]) + _paper_park_value(team, price))
+                                             / equity * 100, 1) if equity else 0.0),),
         }
         pk = team.get("park") or {}
         team["park"] = ({

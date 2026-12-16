@@ -327,6 +327,26 @@ try {
     out.stampProbe.asOf = __sc.asOfStamp ? __sc.asOfStamp(__m0) : '';
   }
 } catch (e) { out.errors.push('stampProbe: ' + e); }
+out.trFlowPeriods = {};
+try {
+  var __sc2 = window.__siCalc || {};
+  var __fs = ((DATA.trend_reversal || {}).supply || {}).series || {};
+  if (typeof __sc2.trFlowPeriodRows === 'function') {
+    [5, 14, 20, 60, 200].forEach(function (p) {
+      var rr = __sc2.trFlowPeriodRows(__fs, p);
+      var lastR = rr[rr.length - 1] || {};
+      var firstR = rr[0] || {};
+      out.trFlowPeriods[p] = {
+        n: rr.length, from: firstR.date || '', to: lastR.date || '',
+        cumSpot: lastR.cum_spot === undefined ? null : lastR.cum_spot,
+        cumFut: lastR.cum_futures === undefined ? null : lastR.cum_futures,
+        cumCall: lastR.cum_call === undefined ? null : lastR.cum_call,
+        futDays: rr.filter(function (r) { return typeof r.futures === 'number'; }).length,
+        optDays: rr.filter(function (r) { return typeof r.call === 'number' || typeof r.put === 'number'; }).length
+      };
+    });
+  }
+} catch (e) { out.errors.push('trFlowPeriods: ' + e); }
 
 // 탭 전환을 실제 클릭 핸들러로 실행
 __tabEls.forEach(function(t){
@@ -393,6 +413,9 @@ try {
     flowSvg: (__rb.match(/class="tr-flow-svg"/g) || []).length,
     flowPanes: (__rb.match(/data-pane="/g) || []).length,
     flowTabs: (__rb.match(/data-flow-tab="/g) || []).length,
+    flowPeriods: (__rb.match(/data-flow-period="/g) || []).length,
+    flowPeriodOn: (__rb.match(/class="on" data-flow-period="/g) || []).length,
+    flowMix: __rb.indexOf('tr-flow-mix') >= 0,
     flowLegend: (__rb.match(/class="fl-item on"/g) || []).length,
     flowSeries: (__rb.match(/class="fs" data-k=/g) || []).length,
     flowPaths: (__rb.match(/class="fpath"/g) || []).length,
@@ -4971,7 +4994,10 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 out += [
                     (f"{w2}px 탭 전환 후 '{sw['h2']}' 제목 상단 {sw['headTop']}px ≥ 탭 바 아래 {sw['tabsBottom']}px",
                      sw["headTop"] is not None and sw["headTop"] >= sw["tabsBottom"] - 0.5),
-                    (f"{w2}px 탭 전환 후 스크롤이 본문 맨 위로(스크롤 {sw['scrollY']}px)", sw["scrollY"] == 0),
+                    # 2026-12-16부터 브랜드 헤더는 스크롤로 올라가고 대메뉴 바(.tabs)만 sticky(top:0)다.
+                    # 탭을 바꾸면 본문 맨 위가 대메뉴 바 바로 아래에 붙도록 헤더 높이만큼만 내려간다(스크롤 = 탭 바 아래 시작).
+                    (f"{w2}px 탭 전환 후 본문이 대메뉴 바 아래에 붙음(스크롤 {sw['scrollY']}px · 제목 {sw['headTop']}px ≥ {sw['tabsBottom']}px)",
+                     sw["scrollY"] == 0 or sw["headTop"] >= sw["tabsBottom"] - 0.5),
                 ]
                 # (11-b) 뒤로 가기 — 예전에는 저장된 스크롤 위치가 되살아나 제목이 헤더 밑에 깔렸다
                 p2.evaluate("window.scrollTo(0, 600)")
@@ -6757,7 +6783,33 @@ fetch = function(){ return {
 
     # ---- ⚡ 추세전환감지 ----
     _rv = res.get("reversal") or {}
+    # 외국인 누적 순매수 추이 기간 전환 기대값 — foreign_trend(200일) + series 우선 병합, 선택 기간 첫날부터 누적
+    _sup = _d0.get("supply") or {}
+    _tf_by = {}
+    for _r in (_sup.get("foreign_trend") or []):
+        _d = str(_r.get("date") or "").replace("-", "")
+        if _d:
+            _tf_by.setdefault(_d, {})["spot"] = _r.get("kospi_foreign")
+    _tfs = ((_d0.get("trend_reversal") or {}).get("supply") or {}).get("series") or {}
+    for _r in (_tfs.get("rows") or []):
+        _d = str(_r.get("date") or "").replace("-", "")
+        _row = _tf_by.setdefault(_d, {})
+        for _k in ("spot", "futures", "call", "put"):
+            if isinstance(_r.get(_k), (int, float)):
+                _row[_k] = _r[_k]
+    _tf_dates = sorted(_tf_by)
+    _tf_exp = {}
+    for _p in (5, 14, 20, 60, 200):
+        _w = _tf_dates[-_p:]
+        _sv = [_tf_by[_d].get("spot") for _d in _w if isinstance(_tf_by[_d].get("spot"), (int, float))]
+        _tf_exp[_p] = (len(_w), round(sum(_sv), 1) if _sv else None)
+    _tfp = res.get("trFlowPeriods") or {}
+    _tf_ok = all((_tfp.get(str(_p)) or {}).get("n") == _tf_exp[_p][0]
+                 and abs(((_tfp.get(str(_p)) or {}).get("cumSpot") or 0) - (_tf_exp[_p][1] or 0)) < 0.05
+                 for _p in (5, 14, 20, 60, 200))
     checks += [
+        ("② 외국인 누적 순매수 추이 기간별 계산(5·14·20·60·200일 — 200일 현물 누적까지 이어짐)",
+         _tf_ok and all((_tfp.get(str(_p)) or {}).get("n") == _tf_exp[_p][0] for _p in (5, 14, 20, 60, 200))),
         ("⚡ 추세전환감지 데이터(trend_reversal) 존재", bool(_rv.get("has"))),
         (f"종합 경보 카드(등급 '{_rv.get('grade')}' {_rv.get('score')}점)", bool(_rv.get("alert")) and bool(_rv.get("grade"))),
         ("경보 카드 핵심 근거 3줄", _rv.get("key3Lines") == 3 and _rv.get("key3") == 3),
@@ -6780,6 +6832,8 @@ fetch = function(){ return {
          (_rv.get("flowSvg") or 0) == 2 and (_rv.get("flowPanes") or 0) == 2
          and (_rv.get("flowTabs") or 0) == 2 and (_rv.get("flowLegend") or 0) == 4
          and (_rv.get("flowSeries") or 0) == 4 and (_rv.get("flowPaths") or 0) == 4),
+        ("② 외국인 누적 순매수 추이 기간 버튼 5개(5·14·20·60·200일, 기본 14일)",
+         (_rv.get("flowPeriods") or 0) == 5 and (_rv.get("flowPeriodOn") or 0) == 1),
         ("①~⑤ 카드별 '방향' 한 줄 5개", (_rv.get("dirLines") or 0) == 5),
         (f"⑤ 뉴스·이슈 카드 — 점수 칸 {_rv.get('newsScore')} · 헤드라인 {_rv.get('newsRows')}건"
          f"(태그 {_rv.get('newsTags')}) · 비중 막대 {_rv.get('newsBar')} · 건수 표기 {_rv.get('newsCounts')}",

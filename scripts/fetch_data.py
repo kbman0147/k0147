@@ -409,8 +409,8 @@ USER_AGENT = (
 )
 
 CANDLE_DAYS = 250          # 차트용 1년(약 250거래일) — MA200·장기 추세 계산용
-HISTORY_KEEP = 120         # 수급 이력 보관 일수
-FLOW_SERIES_DAYS = 20      # 누적 추이 그래프에 쓰는 최근 거래일 수
+HISTORY_KEEP = 260         # 수급 이력 보관 일수(외국인 누적 200거래일 추이를 이어 보려면 200 이상 필요)
+FLOW_SERIES_DAYS = 200     # 누적 추이 그래프에 쓰는 최근 거래일 수(추세·유동성 카드 200일 버튼)
 NEWS_LIMIT = 3             # 종목별 최근 뉴스 최대 건수
 KST = dt.timezone(dt.timedelta(hours=9))
 

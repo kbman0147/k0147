@@ -1081,11 +1081,10 @@
     }
   }
 
-  /* 고정 띠(헤더 + 탭 바)의 높이 */
+  /* 고정 띠(대메뉴 탭 바)의 높이 — 2026-12-16부터 대메뉴 바만 sticky(top:0)라 탭 바 높이만 센다. */
   function stickyStackHeight() {
-    var tb = document.querySelector('.topbar');
     var tabs = document.querySelector('.tabs');
-    return ((tb && tb.offsetHeight) || 0) + ((tabs && tabs.offsetHeight) || 0);
+    return (tabs && tabs.offsetHeight) || 0;
   }
 
   /* 탭을 바꿨을 때 본문 첫 카드·제목이 고정 띠에 가려지지 않는 위치로 올린다.
@@ -1099,10 +1098,6 @@
     var tabs = document.querySelector('.tabs');
     /* 탭 바는 고정(sticky)이라 화면 안에서의 아래 끝 = 헤더 높이 + 탭 바 높이. 서브픽셀까지 맞춘다. */
     var stick = stickyStackHeight();
-    if (tabs && tabs.getBoundingClientRect) {
-      var tb = tabs.getBoundingClientRect();
-      if (tb && tb.height) stick = tb.bottom;
-    }
     var y = 0;
     if (main && main.getBoundingClientRect) {
       y = main.getBoundingClientRect().top + (window.pageYOffset || window.scrollY || 0) - stick;
@@ -8006,6 +8001,10 @@
     }).join('');
 
     var shown = stocks.slice(0, Math.max(20, STATE.screenShow || 50));
+    var emptyMsg = teamView
+      ? '이 팀의 발굴 기준에 맞는 종목이 지금은 없습니다 — 아래 「팀 해제」로 전체 종목을 보거나 다른 팀을 골라 보세요.'
+      : '조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.';
+    var mrows = [];
     var rows = shown.map(function (s) {
       var up = targetUpside(s);
       var kind = screenKind(s);
@@ -8023,6 +8022,52 @@
       //   — 줄을 하나 더 넣어 표를 높이지 않으면서 팀 기준이 바로 보이게 한다.
       var teamWhy = pr.pteam ? ('🏆 ' + (pr.pteam.basis || '')) : '';
       if (teamWhy) pwhy = teamWhy;
+      // 모바일 컴팩트 줄(≤768px) — 한 종목을 두 줄로 요약하고 상세보기를 펼치면 나머지 지표가 열린다.
+      //  PC 표(.screen-table)는 그대로 두고, 좁은 화면에서만 표 대신 이 목록을 보여 준다.
+      var mOpen = STATE.scrOpen === String(s.code);
+      var mId = 'scrD-' + String(s.code).replace(/[^A-Za-z0-9_-]/g, '_');
+      var mprice = fmtPrice(s.close, s.market === 'US' ? 'USD' : 'KRW');
+      var mrCls = ['scr-mrow'].concat(rcls).concat(mOpen ? ['open'] : []).join(' ');
+      mrows.push('<div class="' + mrCls + '" data-mrow="' + s.code + '">' +
+        '<div class="scr-mhead">' +
+          '<span class="scr-mrank">' + (pr.pteam ? (pr.pteam.rank || '—') : (pr.rank || '—')) + '</span>' +
+          '<button type="button" class="scr-mname" data-target="stock:' + s.code + '" title="차트로 보기">' +
+            '<span class="scr-mn1">' + s.name + '</span>' +
+            '<span class="scr-mn2">' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + '</span></button>' +
+          '<span class="scr-mprice">' + mprice + '</span>' +
+          '<span class="scr-mchg ' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</span>' +
+          starBtn(s.code, 'scr-mstar') +
+        '</div>' +
+        '<div class="scr-mmeta">' +
+          triPill(kind, null, 'sm scr-sig') +
+          periodBadge(showId, pv) +
+          '<span class="scr-mup ' + (up === null ? '' : cls(up)) + '">목표 ' + (up === null ? '—' : pct(up, 1)) + '</span>' +
+          (pbadge ? '<span class="strat-badge">' + pbadge + '</span>' : '') +
+          (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : etfBadge()) : '') +
+          c7Badge(s) + ptNameFlag(s, pr).replace(/class="pt-flag /g, 'class="scr-mflag ') +
+          '<button type="button" class="scr-mtoggle" data-scr-toggle="' + s.code + '" aria-expanded="' + (mOpen ? 'true' : 'false') + '" aria-controls="' + mId + '">' +
+            (mOpen ? '접기 ▴' : '상세보기 ▾') + '</button>' +
+        '</div>' +
+        '<div class="scr-mdetail" id="' + mId + '"' + (mOpen ? '' : ' hidden') + '>' +
+          '<p class="scr-mdsub">' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') +
+            (s.sector ? ' · ' + s.sector : '') + '</p>' +
+          '<div class="scr-md-grid">' +
+            '<div><span>목표여력</span><b class="' + (up === null ? '' : cls(up)) + '">' + (up === null ? '—' : pct(up, 1)) + '</b></div>' +
+            '<div><span>PER</span><b>' + fmt(s.per, 2) + '</b></div>' +
+            '<div><span>PBR</span><b>' + fmt(s.pbr, 2) + '</b></div>' +
+            '<div><span>배당률</span><b>' + fmt(s.div_yield, 2) + '</b></div>' +
+            '<div><span>RSI(14)</span><b>' + fmt(s.rsi14, 1) + '</b></div>' +
+            '<div><span>거래량배</span><b' + ((s.volume_ratio || 0) >= 1.5 ? ' class="up"' : '') + '>' + fmt(s.volume_ratio, 2) + '</b></div>' +
+            '<div class="wide"><span>추천 기간</span><b>' + periodBadge(showId, pv) + '</b></div>' +
+            '<div><span>등락률</span><b class="' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</b></div>' +
+          '</div>' +
+          (pwhy ? '<p class="scr-mdwhy">' + escHtml(pwhy) + '</p>' : '') +
+          '<div class="scr-mdact">' +
+            '<button type="button" class="mini-btn" data-target="stock:' + s.code + '">📊 차트·시그널</button>' +
+            '<button type="button" class="mini-btn" data-company-link="' + s.code + '">🏢 기업분석</button>' +
+          '</div>' +
+        '</div>' +
+        '</div>');
       return '<tr data-mkt="' + marketGroup(s) + '"' + (rcls.length ? ' class="' + rcls.join(' ') + '"' : '') + '>' +
         '<td class="fav-col">' + starBtn(s.code) + '</td>' +
         '<td class="rank-cell">' + (pr.pteam ? ptRankCell(pr.pteam) : rankCell(pr.rank, pr.value)) + '</td>' +
@@ -8095,12 +8140,12 @@
       '<span class="hint">정렬</span>' +
       '<select id="sortSelect" aria-label="정렬 기준">' + sortOpts + '</select>' +
       '<span class="hint">☆ 관심 · 종목을 누르면 차트</span></div>' +
-      '<div class="table-wrap"><table class="screen-table"><thead><tr>' + head + '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">' +
-        (teamView
-          ? '이 팀의 발굴 기준에 맞는 종목이 지금은 없습니다 — 아래 「팀 해제」로 전체 종목을 보거나 다른 팀을 골라 보세요.'
-          : '조건에 맞는 종목이 없습니다. 조건을 하나씩 풀어 보세요.') + '</td></tr>') +
+      '<div class="table-wrap screen-table-wrap"><table class="screen-table no-mcards"><thead><tr>' + head + '</tr></thead><tbody>' +
+      (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">' + emptyMsg + '</td></tr>') +
       '</tbody></table></div>' +
+      '<div class="scr-mlist" role="list" aria-label="종목 목록">' +
+      (mrows.length ? mrows.join('') : '<p class="scr-mempty">' + emptyMsg + '</p>') +
+      '</div>' +
       (stocks.length > shown.length
         ? '<button type="button" class="scr-more" data-screenmore="1">' +
           '더 보기 (' + fmt(shown.length, 0) + ' / ' + fmt(stocks.length, 0) + '종목)</button>'
@@ -8269,6 +8314,30 @@
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();
         openCompany(b.getAttribute('data-company-link'));
+      });
+    });
+    // 모바일 컴팩트 줄 — 상세보기 펼침(한 번에 한 종목만 열어 둔다)
+    $$('[data-scr-toggle]', box).forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        var code = b.getAttribute('data-scr-toggle');
+        var row = b.closest ? b.closest('.scr-mrow') : null;
+        var det = row && row.querySelector ? row.querySelector('.scr-mdetail') : null;
+        if (!row || !det) return;
+        var willOpen = det.hidden;
+        $$('.scr-mrow.open', box).forEach(function (r0) {
+          if (r0 === row) return;
+          r0.classList.remove('open');
+          var d0 = r0.querySelector('.scr-mdetail');
+          if (d0) d0.hidden = true;
+          var t0 = r0.querySelector('[data-scr-toggle]');
+          if (t0) { t0.setAttribute('aria-expanded', 'false'); t0.textContent = '상세보기 ▾'; }
+        });
+        det.hidden = !willOpen;
+        row.classList.toggle('open', willOpen);
+        b.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        b.textContent = willOpen ? '접기 ▴' : '상세보기 ▾';
+        STATE.scrOpen = willOpen ? String(code) : null;
       });
     });
     $$('th[data-sort]', box).forEach(function (th) {
@@ -10247,7 +10316,8 @@
         var v = r['cum_' + s.k];
         if (typeof v !== 'number') { open = false; return; }
         d += (open ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(s, v).toFixed(1) + ' ';
-        dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(s, v).toFixed(1) + '" r="' + (i === n - 1 ? 3.1 : 2.1) + '"></circle>';
+        var dotR = (i === n - 1) ? 3.1 : (n <= 40 ? 2.1 : (n <= 80 ? 1.2 : 0));
+        if (dotR > 0) dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(s, v).toFixed(1) + '" r="' + dotR + '"></circle>';
         open = true;
       });
       if (!d) return;
@@ -10258,63 +10328,156 @@
       'data-pl="' + pl + '" data-iw="' + iw + '" data-n="' + n + '" data-h="' + H + '">' + g + '</svg>';
   }
 
-  function trFlowHtml(ser) {
-    var rows = (ser && ser.rows) || [];
+  var TR_FLOW_PERIODS = [5, 14, 20, 60, 200];
+  var TR_FLOW_PERIOD_DEFAULT = 14;
+
+  function trFlowPeriodKey() {
+    var k = Number(STATE.trFlowPeriod);
+    return TR_FLOW_PERIODS.indexOf(k) >= 0 ? k : TR_FLOW_PERIOD_DEFAULT;
+  }
+
+  function trFlowTabKey() {
+    return STATE.trFlowTab === 'fut' ? 'fut' : 'eok';
+  }
+
+  function trFlowNormDate(d) {
+    var m = String(d || '').match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+    return m ? (m[1] + '-' + m[2] + '-' + m[3]) : String(d || '');
+  }
+
+  /* 이 카드의 원자료를 하루 단위로 합친다.
+     supply.foreign_trend = 200거래일 코스피 외국인 현물(다음 금융),
+     supply.series.rows = 수집 시작일부터 현물·선물·콜·풋옵션(NAVER)이라 겹치는 날은 시리즈 값을 우선한다. */
+  function trFlowAllRows(ser) {
+    var byDate = {}, order = [];
+    var put = function (d, src) {
+      if (!d) return null;
+      var r = byDate[d];
+      if (!r) {
+        r = byDate[d] = { date: d, spot: null, futures: null, call: null, put: null };
+        order.push(d);
+      }
+      if (src) {
+        ['spot', 'futures', 'call', 'put'].forEach(function (k) {
+          if (typeof src[k] === 'number') r[k] = src[k];
+        });
+      }
+      return r;
+    };
+    var ft = ((STATE.data || {}).supply || {}).foreign_trend || [];
+    ft.forEach(function (r) {
+      if (!r) return;
+      put(trFlowNormDate(r.date), { spot: (typeof r.kospi_foreign === 'number') ? r.kospi_foreign : null });
+    });
+    ((ser && ser.rows) || []).forEach(function (r) {
+      if (!r) return;
+      put(trFlowNormDate(r.date), r);
+    });
+    order.sort();
+    return order.map(function (d) { return byDate[d]; });
+  }
+
+  function trFlowOptionStart(ser, all) {
+    var s = trFlowNormDate((ser || {}).option_start || '');
+    if (s) return s;
+    for (var i = 0; i < (all || []).length; i++) {
+      if (typeof all[i].call === 'number' || typeof all[i].put === 'number') return all[i].date;
+    }
+    return '';
+  }
+
+  /* 선택 기간만큼 뒤에서 잘라 그 첫날부터 누적을 다시 쌓는다(기간을 바꾸면 시작점이 달라진다). */
+  function trFlowPeriodRows(ser, period) {
+    var all = trFlowAllRows(ser);
+    var win = all.slice(Math.max(0, all.length - period));
+    var run = { spot: null, futures: null, call: null, put: null };
+    return win.map(function (r) {
+      var o = { date: r.date };
+      ['spot', 'futures', 'call', 'put'].forEach(function (k) {
+        var v = (typeof r[k] === 'number') ? r[k] : null;
+        o[k] = v;
+        if (v !== null) run[k] = (run[k] === null ? 0 : run[k]) + v;
+        o['cum_' + k] = (run[k] === null) ? null : Math.round(run[k] * 10) / 10;
+      });
+      return o;
+    });
+  }
+
+  function trFlowPaneHtml(id, list, rows) {
+    var offs = STATE.trFlowOff || {};
+    var legend = '<div class="tr-flow-legend">' + list.map(function (s) {
+      return '<button type="button" class="fl-item on' + (offs[s.k] ? ' off' : '') + '" data-k="' + s.k + '" style="color:' + s.color + '">' +
+        '<i></i>' + s.name + '</button>';
+    }).join('') + '</div>';
+    var unit;
+    if (id === 'fut') {
+      var fDays = 0, fStart = '';
+      rows.forEach(function (r) {
+        if (typeof r.futures === 'number') { fDays++; if (!fStart) fStart = r.date; }
+      });
+      unit = '최근 ' + rows.length + '거래일 · 단위 계약 · 누적 순매수';
+      if (fDays < rows.length) {
+        unit += fStart ? ' · 선물 일별 이력은 ' + trFlowDate(fStart) + '부터 ' + fDays + '거래일'
+                       : ' · 선물 일별 이력이 없습니다';
+      }
+    } else {
+      unit = '최근 ' + rows.length + '거래일 · 단위 억원 · 왼쪽 축 현물(코스피) / 오른쪽 축 콜·풋옵션 · 누적';
+    }
+    return legend +
+      '<div class="tr-flow-wrap">' + trFlowSvg(rows, list) + '<div class="tr-flow-tip" hidden></div></div>' +
+      '<div class="tr-flow-unit">' + unit + '</div>';
+  }
+
+  function trFlowInnerHtml(ser) {
+    var all = trFlowAllRows(ser);
+    var period = trFlowPeriodKey();
+    var rows = trFlowPeriodRows(ser, period);
     if (rows.length < 2) return '';
     var byPane = { eok: [], fut: [] };
     TR_FLOW.forEach(function (s) { byPane[s.pane].push(s); });
-    var legend = function (list) {
-      return '<div class="tr-flow-legend">' + list.map(function (s) {
-        return '<button type="button" class="fl-item on" data-k="' + s.k + '" style="color:' + s.color + '">' +
-          '<i></i>' + s.name + '</button>';
-      }).join('') + '</div>';
-    };
-    var pane = function (id, list, hidden, unit, note) {
-      return '<div class="tr-flow-pane" data-pane="' + id + '"' + (hidden ? ' hidden' : '') + '>' +
-        legend(list) +
-        '<div class="tr-flow-wrap">' + trFlowSvg(rows, list) + '<div class="tr-flow-tip" hidden></div></div>' +
-        '<div class="tr-flow-unit">최근 ' + rows.length + '거래일 · 단위 ' + unit + ' · ' + (note || '누적 순매수') + '</div>' +
-        '</div>';
-    };
-    var optNote = ser.option_start
-      ? '<span class="tr-flow-opt">옵션 누적은 ' + trFlowDate(ser.option_start) + '부터 집계</span>' : '';
-    return '<div class="tr-flow" data-flow>' +
-      '<div class="tr-subhead"><h4>외국인 누적 순매수 추이</h4>' +
+    var tab = trFlowTabKey();
+    var periods = TR_FLOW_PERIODS.map(function (p) {
+      var on = p === period;
+      var hint = p === TR_FLOW_PERIOD_DEFAULT ? '수집 시작 이후 최근 ' + p + '거래일(옵션 포함)' : '최근 ' + p + '거래일';
+      return '<button type="button" class="' + (on ? 'on' : '') + '" data-flow-period="' + p +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + hint + '">' + p + '일</button>';
+    }).join('');
+    var optStart = trFlowOptionStart(ser, all);
+    var optNote = (optStart && rows[0] && optStart > rows[0].date)
+      ? '<span class="tr-flow-opt">옵션 누적은 ' + trFlowDate(optStart) + '부터 집계</span>' : '';
+    var serRows = (ser && ser.rows) || [];
+    var serStart = serRows.length ? trFlowNormDate(serRows[0].date) : '';
+    var mixNote = (serStart && rows[0] && rows[0].date < serStart)
+      ? '<span class="tr-flow-mix">최근 ' + serRows.length + '거래일(' + trFlowDate(serStart) +
+        '~) 이전 현물 구간은 다음 금융 증시자금동향 일별 자료 기준입니다.</span>' : '';
+    return '<div class="tr-subhead"><h4>외국인 누적 순매수 추이</h4>' +
         '<div class="tr-flow-tabs">' +
-          '<button type="button" class="on" data-flow-tab="eok">현물·옵션 <em>억원</em></button>' +
-          '<button type="button" data-flow-tab="fut">선물 <em>계약</em></button>' +
+          '<button type="button" class="' + (tab === 'eok' ? 'on' : '') + '" data-flow-tab="eok">현물·옵션 <em>억원</em></button>' +
+          '<button type="button" class="' + (tab === 'fut' ? 'on' : '') + '" data-flow-tab="fut">선물 <em>계약</em></button>' +
         '</div></div>' +
-      pane('eok', byPane.eok, false, '억원', '왼쪽 축 현물 / 오른쪽 축 콜·풋옵션 · 누적') +
-      pane('fut', byPane.fut, true, '계약', '누적 순매수') +
-      '<p class="tr-flow-foot">' + (ser.note || '') + ' ' + optNote + ' 점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요. ' +
+      '<div class="tr-flow-periods" role="group" aria-label="조회 기간">' +
+        '<span class="tr-flow-plabel">기간</span>' + periods +
+      '</div>' +
+      '<div class="tr-flow-pane" data-pane="eok"' + (tab === 'eok' ? '' : ' hidden') + '>' +
+        trFlowPaneHtml('eok', byPane.eok, rows) + '</div>' +
+      '<div class="tr-flow-pane" data-pane="fut"' + (tab === 'fut' ? '' : ' hidden') + '>' +
+        trFlowPaneHtml('fut', byPane.fut, rows) + '</div>' +
+      '<p class="tr-flow-foot">' + (ser.note || '') + ' ' + optNote + ' ' + mixNote +
+        ' 점 위에 마우스를 올리거나 눌러 날짜별 내역을 보세요. ' +
         '<button type="button" class="mini-btn tr-flow-more" data-goto-supply="1">' +
-        '📉 수급 탭에서 200거래일 · 지수와 함께 보기 →</button></p>' +
-      '</div>';
+        '📉 수급 탭에서 200거래일 · 지수와 함께 보기 →</button></p>';
+  }
+
+  function trFlowHtml(ser) {
+    if (trFlowPeriodRows(ser, trFlowPeriodKey()).length < 2) return '';
+    return '<div class="tr-flow" data-flow>' + trFlowInnerHtml(ser) + '</div>';
   }
 
   function bindTrFlow(box, ser) {
-    var rows = (ser && ser.rows) || [];
     var root = box ? $$('.tr-flow', box)[0] : null;
-    if (box) {
-      // 이 그래프는 20거래일 현물·선물·옵션이다. 200거래일·지수 겹쳐 보기는 수급 탭에 있다.
-      $$('[data-goto-supply]', box).forEach(function (b) {
-        b.addEventListener('click', function (e) {
-          if (e && e.stopPropagation) e.stopPropagation();
-          switchTab('supply');
-        });
-      });
-    }
-    if (!root || rows.length < 2) return;
+    if (!root) return;
 
-    $$('[data-flow-tab]', root).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.getAttribute('data-flow-tab');
-        $$('[data-flow-tab]', root).forEach(function (x) { x.classList.toggle('on', x === b); });
-        $$('.tr-flow-pane', root).forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== id; });
-      });
-    });
-
-    $$('.tr-flow-pane', root).forEach(function (pane) {
+    function bindPane(pane, rows) {
       var wrap = $$('.tr-flow-wrap', pane)[0];
       var svg = $$('.tr-flow-svg', wrap)[0];
       var tip = $$('.tr-flow-tip', wrap)[0];
@@ -10326,11 +10489,16 @@
       var vw = vb[2] || 480;
 
       $$('.fl-item', pane).forEach(function (b) {
+        var k = b.getAttribute('data-k');
+        var g0 = $$('.fs[data-k="' + k + '"]', svg)[0];
+        if (g0 && b.classList.contains('off')) g0.style.display = 'none';
         b.addEventListener('click', function () {
-          var k = b.getAttribute('data-k');
           b.classList.toggle('off');
+          var isOff = b.classList.contains('off');
+          STATE.trFlowOff = STATE.trFlowOff || {};
+          if (isOff) STATE.trFlowOff[k] = true; else delete STATE.trFlowOff[k];
           var g = $$('.fs[data-k="' + k + '"]', svg)[0];
-          if (g) g.style.display = b.classList.contains('off') ? 'none' : '';
+          if (g) g.style.display = isOff ? 'none' : '';
         });
       });
 
@@ -10373,7 +10541,44 @@
       wrap.addEventListener('pointermove', show);
       wrap.addEventListener('pointerdown', show);
       wrap.addEventListener('pointerleave', hideTip);
-    });
+    }
+
+    function bindRoot() {
+      // 이 카드에서 기간(5·14·20·60·200일)을 바꾸면 현물·옵션과 선물을 모두 그 기간으로 다시 그린다.
+      // 200거래일 현물·지수 겹쳐 보기는 수급 탭에 있고, 아래 버튼으로 넘어간다.
+      $$('[data-goto-supply]', root).forEach(function (b) {
+        b.addEventListener('click', function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          switchTab('supply');
+        });
+      });
+
+      $$('[data-flow-tab]', root).forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-flow-tab');
+          STATE.trFlowTab = id;
+          $$('[data-flow-tab]', root).forEach(function (x) { x.classList.toggle('on', x === b); });
+          $$('.tr-flow-pane', root).forEach(function (p) { p.hidden = p.getAttribute('data-pane') !== id; });
+        });
+      });
+
+      $$('[data-flow-period]', root).forEach(function (b) {
+        b.addEventListener('click', function () {
+          var p = Number(b.getAttribute('data-flow-period'));
+          if (TR_FLOW_PERIODS.indexOf(p) < 0 || p === trFlowPeriodKey()) return;
+          STATE.trFlowPeriod = p;
+          var html = trFlowInnerHtml(ser);
+          if (!html) return;
+          root.innerHTML = html;
+          bindRoot();
+        });
+      });
+
+      var rows = trFlowPeriodRows(ser, trFlowPeriodKey());
+      $$('.tr-flow-pane', root).forEach(function (pane) { bindPane(pane, rows); });
+    }
+
+    bindRoot();
   }
 
   function trHistTipHtml(h, i, H) {
@@ -15624,11 +15829,6 @@
     var el = $('#paperTeamDetail');
     if (!el || !el.getBoundingClientRect || !window || !window.scrollTo) return;
     var stick = stickyStackHeight();
-    var tabs = document.querySelector('.tabs');
-    if (tabs && tabs.getBoundingClientRect) {
-      var tb = tabs.getBoundingClientRect();
-      if (tb && tb.bottom) stick = tb.bottom;
-    }
     var y = el.getBoundingClientRect().top + (window.pageYOffset || window.scrollY || 0) - stick - 8;
     y = Math.max(0, Math.round(y));
     try { window.scrollTo({ top: y, left: 0, behavior: 'smooth' }); }
@@ -20078,6 +20278,8 @@
       vpCalc: vpCalc, rsCalc: rsCalc, rsBenchOf: rsBenchOf, weekCalc: weekCalc, mtfBadge: mtfBadge,
       // ⚡ 추세전환감지 시점 판정 자체 점검용 — 오늘 행동 배지·툴팁 판정을 합성 데이터로 확인한다
       trActionNow: trActionNow, trHistTip: trHistTipHtml,
+      // ⚡ 외국인 누적 순매수 추이 기간 전환 점검용
+      trFlowPeriodRows: trFlowPeriodRows, trFlowAllRows: trFlowAllRows,
       // ⚡ 실시간(KIS) 연결 자체 점검용 — 스냅샷을 넣어 화면 반영·배지·복원을 확인한다
       rt: {
         state: function () { return rtState(); },

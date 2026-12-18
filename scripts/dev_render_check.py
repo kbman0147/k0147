@@ -49,6 +49,8 @@ var __errors = [];
 var __els = {};
 var __tabEls = [];
 var __log = [];
+var __markers = {};   /* 시리즈별 setMarkers 호출 기록(TD 9 화살표 검증) */
+var __plines = {};    /* 시리즈별 createPriceLine 기록(위험선·10일선 검증) */
 
 function makeEl(name) {
   var el = {
@@ -190,6 +192,7 @@ function parseEls(sel, html) {
   else if (sel === '#paperFindBody [data-phmore]') attr = 'data-phmore';
   else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
+  else if (sel === '[data-tech-td9]' || sel === '#chartBody [data-tech-td9]') attr = 'data-tech-td9';
   else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '[data-period]') attr = 'data-period';
   else if (sel === '.hm-tile') attr = 'data-sector';
@@ -286,7 +289,9 @@ function seriesStub(name) {
       if (!Array.isArray(d)) __errors.push(name + '.setData: not an array');
       else d.forEach(function(pt){ if (pt && (pt.value === undefined && pt.close === undefined)) __errors.push(name + '.setData: bad point ' + JSON.stringify(pt)); });
     },
-    createPriceLine: function(){}, applyOptions: function(){}, setMarkers: function(){}
+    createPriceLine: function(p){ (__plines[name] = __plines[name] || []).push(p); },
+    applyOptions: function(){},
+    setMarkers: function(m){ (__markers[name] = __markers[name] || []).push(m); }
   };
 }
 var LightweightCharts = {
@@ -1408,7 +1413,7 @@ try {
   out.vstrat.sep = shtml().indexOf('preset-sep') >= 0;
   out.vstrat.reason = { cards: shtml().indexOf('검증 전략') >= 0, note: shtml().indexOf('C7 시장·상대강도 11%') >= 0 };
   out.vstrat.trend = shtml().indexOf('strat-trend') >= 0;
-  ['dual', 'valqual', 'vcp', 'supply'].forEach(function(id){
+  ['dual', 'valqual', 'vcp', 'supply', 'td9'].forEach(function(id){
     var btn = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === id; })[0];
     if (btn && btn._h && btn._h.click) btn._h.click();
     var h = shtml();
@@ -1454,6 +1459,77 @@ try {
   var rsBtn2 = (__parsed['[data-c7rs]'] || [])[0];
   if (rsBtn2 && rsBtn2._h && rsBtn2._h.click) rsBtn2._h.click();
 } catch (e) { out.errors.push('c7: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 📐 TD 9 단기반등 — 프리셋·배지·배너·위험선/10일선 + 차트 매수·매도 화살표 ----
+out.td9 = {};
+try {
+  var sTab9 = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTab9 && sTab9._h && sTab9._h.click) sTab9._h.click();
+  var h9 = function(){ return (__els['#screenBody'] || {})._html || ''; };
+  out.td9.presetChip = h9().indexOf('data-preset="td9"') >= 0;
+  out.td9.chips = (h9().match(/data-preset="/g) || []).length;
+  var b9 = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'td9'; })[0];
+  if (b9 && b9._h && b9._h.click) b9._h.click();
+  var hh = h9();
+  out.td9.rows = (hh.match(/<tr data-mkt=/g) || []).length;
+  out.td9.on = hh.indexOf('class="preset on"') >= 0;
+  out.td9.note = hh.indexOf('class="td9-note"') >= 0 && hh.indexOf('국내 365종목 백테스트') >= 0;
+  out.td9.badges = (hh.match(/class="td9-badge/g) || []).length;
+  out.td9.prices = (hh.match(/class="td9-px"/g) || []).length;
+  out.td9.riskPct = (hh.match(/위험선 [\d,\.]+ \(-/g) || []).length;
+  out.td9.targetPct = hh.indexOf('10일선 ') >= 0;
+  out.td9.mobile = (hh.match(/TD 9 위험선 · 목표/g) || []).length;
+  out.td9.bad = hh.indexOf('undefined') >= 0 || hh.indexOf('NaN') >= 0;
+  out.td9.codes = (hh.match(/data-scr-toggle="([A-Za-z0-9\.]+)"/g) || []).map(function(x){ return x.replace(/[^A-Za-z0-9\.]/g, ''); });
+  var m9 = hh.match(/data-target="stock:([A-Za-z0-9\.]+)"/);
+  out.td9.code = m9 ? m9[1] : null;
+  // TD 9 종목을 눌러 차트로 이동 — 화살표가 그 차트에 그려지는지(앞의 3종목까지 확인)
+  var codes9 = [];
+  (hh.match(/data-target="stock:([A-Za-z0-9\.]+)"/g) || []).forEach(function(x){
+    var cd = x.replace(/^.*stock:/, '').replace(/[^A-Za-z0-9\.]/g, '');
+    if (codes9.indexOf(cd) < 0) codes9.push(cd);
+  });
+  codes9 = codes9.slice(0, 3);
+  out.td9.tried = codes9;
+  var buys9 = 0, exits9 = 0, mb = null, mx = null, sorted9 = true, drawn9 = 0;
+  for (var ci9 = 0; ci9 < codes9.length; ci9++) {
+    var btn9 = (__parsed['[data-target]'] || []).filter(function(b){ return b.getAttribute('data-target') === 'stock:' + codes9[ci9]; })[0];
+    if (!btn9 || !btn9._h || !btn9._h.click) continue;
+    btn9._h.click();
+    var mkAll = (__markers.candle || []);
+    var mk = mkAll.length ? mkAll[mkAll.length - 1] : [];
+    if (mk.length && (buys9 + exits9) === 0) drawn9 = mk.length;
+    mk.forEach(function(m){ if (m.shape === 'arrowUp') { buys9++; if (!mb) mb = m; } });
+    mk.forEach(function(m){ if (m.shape === 'arrowDown') { exits9++; if (!mx) mx = m; } });
+    var ts9 = mk.map(function(m){ return String(m && m.time); });
+    for (var i9 = 1; i9 < ts9.length; i9++) { if (ts9[i9] < ts9[i9 - 1]) { sorted9 = false; break; } }
+    if (buys9 >= 1 && exits9 >= 1) break;
+  }
+  var ch9 = (__els['#chartBody'] || {})._html || '';
+  out.td9.chartNote = ch9.indexOf('class="td9-cnote"') >= 0;
+  out.td9.chartToggle = ch9.indexOf('data-tech-td9') >= 0;
+  out.td9.chartBad = ch9.indexOf('undefined') >= 0 || ch9.indexOf('NaN') >= 0;
+  out.td9.markers = drawn9;
+  out.td9.buys = buys9;
+  out.td9.exits = exits9;
+  out.td9.buyText = (mb && mb.text) || '';
+  out.td9.buyPos = (mb && mb.position) || '';
+  out.td9.exitText = (mx && mx.text) || '';
+  out.td9.exitPos = (mx && mx.position) || '';
+  out.td9.sorted = sorted9;
+  var pl9 = (__plines.candle || []);
+  out.td9.riskLine = pl9.filter(function(p){ return p && String(p.title || '').indexOf('위험선') >= 0; }).length;
+  out.td9.maLine = pl9.filter(function(p){ return p && String(p.title || '').indexOf('10일선') >= 0; }).length;
+  // 화살표 끄기 → 새 마커를 그리지 않는지(setMarkers 호출 횟수가 늘지 않음)
+  out.td9.markCalls = (__markers.candle || []).length;
+  var t9btn = (__parsed['#chartBody [data-tech-td9]'] || __parsed['[data-tech-td9]'] || [])[0];
+  if (t9btn && t9btn._h && t9btn._h.click) t9btn._h.click();
+  out.td9.offCalls = (__markers.candle || []).length;
+  out.td9.offNote = ((__els['#chartBody'] || {})._html || '').indexOf('화살표 꺼짐') >= 0;
+  if (t9btn && t9btn._h && t9btn._h.click) t9btn._h.click();   // 다시 켜기
+  var b9b = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'td9'; })[0];
+  if (b9b && b9b._h && b9b._h.click) b9b._h.click();           // 프리셋 끄기
+} catch (e) { out.errors.push('td9: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 투자 기간 3단: ⚡ 1일단타 · 📈 중기보유 · 🏦 장기보유 ----
 out.period = {};
@@ -5613,7 +5689,7 @@ fetch = function(){ return {
             and 'data-skx="KOSPI"' in res["html"]["#screenBody"]
             and 'data-skx="KOSDAQ"' in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
-        ("스크리너 프리셋 9종(기존 4 + 검증 전략 4 + C7)", res["html"]["#screenBody"].count("data-preset=") == 9),
+        ("스크리너 프리셋 10종(기존 4 + 검증 전략 4 + C7 + TD 9)", res["html"]["#screenBody"].count("data-preset=") == 10),
         ("스크리너 조건 11종(상대강도>지수·🏆 모의투자 보유 포함)", res["html"]["#screenBody"].count('data-tag=') == 11),
         ("🏆 팀별 발굴 선택줄(A~L 12팀 + 전체)", 'id="screenTeamSel"' in res["html"]["#screenBody"]
             and res["html"]["#screenBody"].count('<option value=') >= 13),
@@ -6405,7 +6481,7 @@ fetch = function(){ return {
         ("시장 추세 필터(코스피·S&P500 MA200)", bool((ss.get("market_trend") or {}).get("KR", {}).get("label"))
             and isinstance((ss.get("market_trend") or {}).get("KR", {}).get("above"), bool)
             and bool((ss.get("market_trend") or {}).get("US", {}).get("label"))),
-        ("전략 프리셋 9개·검증 그룹 구분", strat.get("presets") == 9 and bool(strat.get("sep"))),
+        ("전략 프리셋 10개·검증 그룹 구분", strat.get("presets") == 10 and bool(strat.get("sep"))),
         ("전략 프리셋 시장 추세 안내", bool(strat.get("trend"))),
         ("듀얼 모멘텀 프리셋 결과·배지", (strat.get("dual") or {}).get("rows", 0) >= 1
             and bool((strat.get("dual") or {}).get("on")) and bool((strat.get("dual") or {}).get("badge"))),
@@ -6455,6 +6531,61 @@ fetch = function(){ return {
             (_c7p.get("rsRows") or 0) > 0 and (_c7p.get("rsRows") or 0) <= (_c7p.get("baseRows") or 0)
             and bool(_c7p.get("rsChipOn"))),
         ("C7 화면 undefined/NaN 없음", not _c7p.get("bad") and not _c7p.get("bad2")),
+    ]
+
+    # ---- 📐 TD 9 단기반등(톰 디마크) — 화면과 같은 식으로 파이썬에서 다시 계산해 맞춘다 ----
+    _t9p = res.get("td9") or {}
+    _td9_open = 0
+    for _s in _mst:
+        _c = _s.get("candles") or {}
+        _cl = _c.get("close") or []
+        _hi = _c.get("high") or []
+        _lo = _c.get("low") or []
+        _n = len(_cl)
+        if _n < 30 or len(_hi) != _n or len(_lo) != _n:
+            continue
+        _cnt = 0
+        _last = None
+        for _i in range(4, _n):
+            if _cl[_i] < _cl[_i - 4]:
+                _cnt = 1 if _cnt >= 9 else _cnt + 1
+            else:
+                _cnt = 0
+            if _cnt != 9:
+                continue
+            _base = _cl[_i - 9]
+            if not _base or (_cl[_i] / _base - 1) * 100 > -10:
+                continue
+            _k = min(range(_i - 8, _i + 1), key=lambda j: _lo[j])
+            _risk = _lo[_k] - (_hi[_k] - _lo[_k])
+            _gone = False
+            for _j in range(_i + 1, _n):
+                _ma = sum(_cl[_j - 9:_j + 1]) / 10
+                if _cl[_j] < _risk or _cl[_j] > _ma or _j - _i >= 9:
+                    _gone = True
+                    break
+            _last = (_i, _gone)
+        if _last and not _last[1] and (_n - 1 - _last[0]) <= 2:
+            _td9_open += 1
+    checks += [
+        ("📐 TD 9 프리셋 칩(매매 기준 배너 포함)", bool(_t9p.get("presetChip")) and (_t9p.get("chips") or 0) == 10),
+        ("📐 TD 9 필터 건수 = 재계산 %d종목" % _td9_open, (_t9p.get("rows") or -1) == _td9_open and bool(_t9p.get("on"))),
+        ("📐 TD 9 매매 기준 배너(백테스트 승률·평균)", bool(_t9p.get("note"))),
+        ("📐 TD 9 배지·위험선/10일선 가격 표시", (_t9p.get("badges") or 0) >= max(1, (_t9p.get("rows") or 0))
+            and (_t9p.get("prices") or 0) >= 1 and (_t9p.get("riskPct") or 0) >= 1
+            and bool(_t9p.get("targetPct"))),
+        ("📐 TD 9 모바일 상세 위험선·목표 칸", (_t9p.get("mobile") or 0) >= 1),
+        ("📐 TD 9 화면 undefined/NaN 없음", not _t9p.get("bad")),
+        ("📐 TD 9 종목 → 차트 매수 화살표(▲ belowBar)", (_t9p.get("buys") or 0) >= 1
+            and _t9p.get("buyPos") == "belowBar" and str(_t9p.get("buyText") or "").startswith("TD9 매수")),
+        ("📐 TD 9 청산·손절 화살표(▼ aboveBar)", (_t9p.get("exits") or 0) >= 1 and _t9p.get("exitPos") == "aboveBar"
+            and any(k in str(_t9p.get("exitText") or "") for k in ("청산", "손절", "정리"))),
+        ("📐 TD 9 화살표 시간 오름차순", bool(_t9p.get("sorted"))),
+        ("📐 TD 9 위험선·10일선 수평선", (_t9p.get("riskLine") or 0) >= 1 and (_t9p.get("maLine") or 0) >= 1),
+        ("📐 TD 9 차트 요약줄·화살표 토글", bool(_t9p.get("chartNote")) and bool(_t9p.get("chartToggle"))
+            and not _t9p.get("chartBad")),
+        ("📐 TD 9 화살표 끄기 → 새 마커 없음", (_t9p.get("offCalls") or -1) == (_t9p.get("markCalls") or -2)
+            and bool(_t9p.get("offNote"))),
     ]
 
     # ---- 재무제표 기간 열: 가장 최근 연도·분기가 왼쪽 첫 열 ----
@@ -7146,6 +7277,7 @@ fetch = function(){ return {
     print("\n== 외국인 누적 순매수 추이 ==\n  " + json.dumps(res.get("ftrend") or {}, ensure_ascii=False))
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
+    print("\n== 📐 TD 9 ==\n  " + json.dumps(res.get("td9") or {}, ensure_ascii=False))
     print("\n== 🔥 C7 시장·상대강도 ==\n  " + json.dumps(res.get("c7") or {}, ensure_ascii=False))
 
     print("\n== 주요 지수 투자의견 요약 · 채권 탭 ==")

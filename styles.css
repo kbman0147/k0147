@@ -6763,3 +6763,54 @@ html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
   .dcp-name { font-size: 12.5px; }
   .dcp-mode { margin-left: 0; }
 }
+
+/* ---------- 📐 톰 디마크 TD 9 단기반등 (2026-12-18) ----------
+   종목 발굴의 TD 9 배지·매매 기준 한 줄·위험선/10일선 가격, 차트의 매수·청산 화살표 요약 줄.
+   새 색을 만들지 않고 기존 --up/--down/--accent/--warn 만 쓴다(라이트·다크 대비 유지). */
+.td9-badge {
+  display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1.6; vertical-align: 1px; white-space: nowrap;
+  color: var(--down); border: 1px solid color-mix(in srgb, var(--down) 42%, transparent);
+  background: color-mix(in srgb, var(--down) 9%, transparent);
+}
+.td9-badge.today {
+  color: var(--warn); border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.td9-px { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.td9-px b.up { color: var(--up); }
+.td9-px b.down { color: var(--down); }
+
+/* 매매 기준 한 줄 — TD 9 필터를 켰을 때만 보인다 */
+.td9-note {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin: 0 0 8px; padding: 7px 11px; border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--down); border-radius: 8px; background: var(--bg-soft);
+  font-size: 11.5px; line-height: 1.5; color: var(--text-dim);
+}
+.td9-note-mark { font-weight: 800; color: var(--down); white-space: nowrap; }
+.td9-note-rule { flex: 1 1 320px; color: var(--text); word-break: keep-all; }
+.td9-note-stat { color: var(--text-faint); font-size: 11px; white-space: nowrap; }
+.td9-note-n { font-weight: 700; color: var(--text-dim); white-space: nowrap; }
+.td9-note-n b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* 차트 아래 요약 줄 — 매수·청산 이력과 화살표 켜기 */
+.td9-cnote {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 6px 0 2px; padding: 6px 10px; border: 1px solid var(--line-soft);
+  border-radius: 8px; background: var(--bg-soft); font-size: 11.5px; line-height: 1.5;
+}
+.td9-cnote.off { opacity: .78; }
+.td9-cnote-mark {
+  font-weight: 800; color: var(--accent); white-space: nowrap;
+  background: var(--accent-soft); border-radius: 999px; padding: 1px 8px;
+}
+.td9-cnote-body { flex: 1 1 260px; min-width: 0; color: var(--text-dim); word-break: keep-all; }
+.td9-cnote-body b { color: var(--text); }
+.td9-cnote-toggle { flex: 0 0 auto; padding: 2px 8px; font-size: 10.5px; }
+@media (max-width: 720px) {
+  .td9-note { padding: 6px 9px; font-size: 11px; }
+  .td9-note-stat { display: none; }
+  .td9-cnote { padding: 6px 8px; }
+  .td9-badge { margin-left: 3px; }
+}

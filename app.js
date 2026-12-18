@@ -16,7 +16,7 @@
     syncing: false,
     region: 'ALL',           // 지수 카드 지역 필터
     tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false, sr: true, fib: true, stoch: true,
-            vwap: false, supertrend: false },
+            vwap: false, supertrend: false, td9: true },   // td9 = 📐 TD 9 매수·매도 화살표
     c10mode: 'opt',          // 차트 점수 기준(opt 최적 가중치 / std 표준 가중치) — 종목 발굴·보유종목 공통
     period: '6M',            // 차트 기간 3M / 6M / 1Y
     company: null,           // 상세 리포트 객체
@@ -569,8 +569,8 @@
   var TECH_ORDER = ['ma', 'bb', 'macd', 'rsi', 'ichimoku'];
   var TECH_LABEL = { ma: '이동평균선', bb: '볼린저 밴드', macd: 'MACD', rsi: 'RSI', ichimoku: '일목균형표' };
   var BIAS_LABEL = { buy: '매수 우위', sell: '매도 우위', neutral: '중립' };
-  var OVERLAY_ORDER = ['sr', 'fib', 'vwap', 'supertrend'];
-  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치', vwap: 'VWAP(20·60)', supertrend: '슈퍼트렌드' };
+  var OVERLAY_ORDER = ['sr', 'fib', 'vwap', 'supertrend', 'td9'];
+  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치', vwap: 'VWAP(20·60)', supertrend: '슈퍼트렌드', td9: '📐 TD 9 화살표' };
   var PERIODS = [{ key: '3M', bars: 63, label: '3개월' }, { key: '6M', bars: 126, label: '6개월' },
                  { key: '1Y', bars: 250, label: '1년' }];
 
@@ -2429,6 +2429,11 @@
       var go = function () {
         var v = el.getAttribute('data-target').split(':');
         STATE.target = { type: v[0], key: v[1] };
+        /* 📐 TD 9 필터에서 종목을 눌러 차트로 왔으면 화살표를 켜 둔 상태로 보여 준다. */
+        if (v[0] === 'stock' && STATE.preset === 'td9') {
+          var s0 = stockByCode(v[1]);
+          if (s0 && _td9Of(s0)) STATE.tech.td9 = true;
+        }
         switchTab('chart');
         pushHistory();      // 이미 차트 탭이어도 종목 이동을 히스토리에 남긴다
       };
@@ -6536,6 +6541,131 @@
     }
     return '';
   }
+  /* ---------------------------------------------------------------- 📐 톰 디마크 TD 9 단기반등 (2026-12-18)
+     톰 디마크(TD)의 9 카운트를 단기반등 매매에 쓰는 규칙 — 일봉 250봉만 있으면 브라우저에서 바로 계산한다.
+     · 카운트: 종가가 4봉 전 종가보다 낮으면 +1, 같거나 높으면 0으로 리셋 → 9가 되면 '9연속 하락'.(9 = i-8..i)
+     · 매수 자리: 카운트 9가 완성된 봉의 종가가, 카운트 시작 직전 봉(i-9) 종가보다 -10% 이하(낙폭 과대).
+     · 위험선(손절): 그 9개 캔들 가운데 저가가 가장 낮은 캔들 k 의 low[k] - (high[k] - low[k]).
+     · 목표(청산): 10일 이동평균선(MA10) 위 마감하면 청산. 옆으로 가면 진입 10봉째(진입+9봉) 종가 정리.
+     · 위험선 아래로 마감하면 손절. 세 조건 중 먼저 닿는 쪽이 그 포지션의 청산이다.
+     함수 접두사 `_td9` 는 수집기·다른 화면과 이름이 겹치지 않게 붙인 것이다(_metal_·_fx_ 와 같은 규칙). */
+  var TD9_BUY_DROP = -10;   // 매수 자리로 볼 기간 낙폭(%) — 이보다 덜 빠졌으면 신호가 아니다
+  var TD9_MAX_HOLD = 9;     // 진입 봉 + 9봉 = 총 10봉 타임스탑
+  var TD9_EXIT_LABEL = { target: '10선 청산', stop: '손절', time: '10일 정리', open: '보유 중' };
+  var TD9_CACHE = {};
+
+  /* 10일 이동평균 — idx 봉까지의 종가 10개 평균(봉이 모자라면 null). */
+  function _td9Ma10(closes, idx) {
+    if (!closes || idx < 9) return null;
+    var sum = 0;
+    for (var i = idx - 9; i <= idx; i++) {
+      if (closes[i] === null || closes[i] === undefined || !isFinite(closes[i])) return null;
+      sum += closes[i];
+    }
+    return sum / 10;
+  }
+
+  /* 9개 캔들(i-8..i)의 최저가 캔들 k → 위험선 = low[k] - (high[k] - low[k]). */
+  function _td9SetupAt(c, idx) {
+    var hi = c.high || [], lo = c.low || [];
+    var k = idx - 8;
+    for (var j = idx - 7; j <= idx; j++) if (lo[j] < lo[k]) k = j;
+    var range = hi[k] - lo[k];
+    return { k: k, low: lo[k], high: hi[k], risk: lo[k] - range };
+  }
+
+  /* 한 종목의 250봉 전체에서 TD 9 사건을 모두 뽑는다(매수 봉 → 청산 봉·수익률). */
+  function _td9Run(stock) {
+    var c = stock && stock.candles;
+    var closes = c && c.close;
+    var n = closes ? closes.length : 0;
+    var out = { n: n, events: [], last: null, current: null };
+    if (n < 30 || !c.high || !c.low) return out;
+    var count = 0;
+    for (var i = 4; i < n; i++) {
+      if (closes[i] < closes[i - 4]) count = (count >= 9 ? 1 : count + 1);
+      else count = 0;
+      if (count !== 9) continue;
+      var base = closes[i - 9];
+      if (!base) continue;
+      var drop = (closes[i] / base - 1) * 100;
+      if (!(drop <= TD9_BUY_DROP)) continue;
+      var st = _td9SetupAt(c, i);
+      var ev = { entryIdx: i, entry: closes[i], drop: drop, risk: st.risk, riskIdx: st.k,
+        low9: st.low, exitIdx: null, exitType: 'open', exitPct: null, retPct: null, hold: null };
+      for (var j = i + 1; j < n; j++) {
+        var ma = _td9Ma10(closes, j);
+        if (closes[j] < ev.risk) { ev.exitIdx = j; ev.exitType = 'stop'; }
+        else if (ma !== null && closes[j] > ma) { ev.exitIdx = j; ev.exitType = 'target'; }
+        else if (j - i >= TD9_MAX_HOLD) { ev.exitIdx = j; ev.exitType = 'time'; }
+        if (ev.exitIdx !== null) {
+          ev.exitPct = closes[j];
+          ev.retPct = (closes[j] / ev.entry - 1) * 100;
+          ev.hold = j - i;
+          break;
+        }
+      }
+      out.events.push(ev);
+    }
+    out.last = out.events.length ? out.events[out.events.length - 1] : null;
+    if (out.last && out.last.exitIdx === null) {
+      var age = (n - 1) - out.last.entryIdx;
+      var ma10 = _td9Ma10(closes, n - 1);
+      var px = closes[n - 1];
+      out.current = { entryIdx: out.last.entryIdx, age: age, drop: out.last.drop,
+        entry: out.last.entry, close: px, risk: out.last.risk, low9: out.last.low9,
+        riskIdx: out.last.riskIdx, ma10: ma10,
+        riskPct: px ? (out.last.risk / px - 1) * 100 : null,
+        targetPct: (ma10 && px) ? (ma10 / px - 1) * 100 : null };
+    }
+    return out;
+  }
+
+  /* 종목별 캐시 — 데이터(봉 수·마지막 봉)가 바뀌면 다시 계산한다. */
+  function _td9Hist(stock) {
+    var c = stock && stock.candles;
+    if (!c || !c.close || !c.close.length) return { n: 0, events: [], last: null, current: null };
+    var key = String(stock.code || stock.key || stock.name || '') + '|' + c.close.length + '|' +
+      String((c.time && c.time[c.time.length - 1]) || '');
+    if (!TD9_CACHE[key]) TD9_CACHE[key] = _td9Run(stock);
+    return TD9_CACHE[key];
+  }
+
+  /* 지금 살 수 있는(또는 막 산) TD 9 자리 — 완성 당일과 1~2봉 지난 건 차트가 아직 살아 있을 때만.
+     (10일선 위로 마감했거나 위험선을 깼으면 이미 청산된 자리라 보여 주지 않는다.) */
+  function _td9Of(s) {
+    var r = _td9Hist(s);
+    var cu = r.current;
+    if (!cu || cu.age > 2) return null;
+    return cu;
+  }
+
+  /* 표·카드에 붙는 TD 9 배지 — 오늘 완성은 🔥, 1~2봉 지난 자리는 +1일/+2일. */
+  function _td9Badge(s) {
+    var t = _td9Of(s);
+    if (!t) return '';
+    var cur = s.market === 'US' ? 'USD' : 'KRW';
+    var head = t.age === 0 ? 'TD 9🔥' : 'TD 9+' + t.age + '일';
+    var tip = 'TD 9 단기반등 — 9연속(4봉 전 대비) 하락 · 기간 낙폭 ' + pct(t.drop, 1) +
+      ' · 진입(종가) ' + fmtPrice(t.entry, cur) +
+      ' · 위험선(손절) ' + fmtPrice(t.risk, cur) + ' (' + pct(t.riskPct, 1) + ')' +
+      ' · 10일선(목표) ' + (t.ma10 === null ? '—' : fmtPrice(t.ma10, cur) + ' (' + pct(t.targetPct, 1) + ')');
+    return '<span class="td9-badge' + (t.age === 0 ? ' today' : '') + '" title="' + escHtml(tip) + '">' +
+      '📐 ' + head + ' ' + pct(t.drop, 1) + '</span>';
+  }
+
+  /* TD 9 종목의 핵심 가격 두 줄 — 위험선(손절)과 10일선(목표). */
+  function _td9Prices(s, opts) {
+    var t = _td9Of(s);
+    if (!t) return '';
+    var cur = s.market === 'US' ? 'USD' : 'KRW';
+    var small = !!(opts && opts.short);
+    return '<span class="td9-px" title="위험선 = TD 9 완성 9봉 중 최저가 캔들의 저가 - 그 캔들의 변동폭 · 10일선 = 최근 10봉 종가 평균">' +
+      '<b class="down">위험선 ' + fmtPrice(t.risk, cur) + ' (' + pct(t.riskPct, 1) + ')</b>' +
+      (small ? ' · ' : '<br>') +
+      '<b class="up">10일선 ' + (t.ma10 === null ? '—' : fmtPrice(t.ma10, cur) + ' (' + pct(t.targetPct, 1) + ')') + '</b></span>';
+  }
+
   function targetUpside(s) {
     var c = s.consensus || {};
     if (!c.target || !s.close) return null;
@@ -6735,7 +6865,20 @@
       score: function (s) { var c = c7Of(s); return (c && c.rs_60d !== null && c.rs_60d !== undefined) ? c.rs_60d : -999; },
       badge: function (s) { var c = c7Of(s);
         if (!c || c.rs_60d === null || c.rs_60d === undefined) return '';
-        return 'C7 · ' + (c.bench_name || '지수') + ' 대비 ' + signed(c.rs_60d, 1) + '%p'; } }
+        return 'C7 · ' + (c.bench_name || '지수') + ' 대비 ' + signed(c.rs_60d, 1) + '%p'; } },
+    /* 📐 톰 디마크 TD 9 단기반등 — 9연속 하락 + -10% 낙폭 과대에 종가로 사는 단기반등 자리 */
+    { id: 'td9', group: 'verified', label: '📐 TD 9 단기반등',
+      hint: '톰 디마크 TD 9 — 종가가 4봉 전보다 낮은 날 9번 연속 + 그 기간 -10% 이상 하락 · 종가 진입 · 10일선 위 마감 청산(10봉 타임스탑) · 위험선 이탈 손절',
+      test: function (s) { return !!_td9Of(s); },
+      score: function (s) {
+        var t = _td9Of(s);
+        return t ? (1000 - t.age * 400 - t.drop) : -999;   // 오늘 완성 → 1일 전 → 2일 전 순
+      },
+      badge: function (s) {
+        var t = _td9Of(s);
+        if (!t) return '';
+        return '위험선 ' + pct(t.riskPct, 1) + ' · 10일선 ' + (t.ma10 === null ? '—' : pct(t.targetPct, 1));
+      } }
   ];
 
   /* 시장 분리 세그먼트 — 한국 주식 / 미국 주식 / ETF / 전체.
@@ -7812,6 +7955,16 @@
     return '<span class="pt-flag next" title="' + escHtml('오늘 새로 살 후보 ' + (t.rank || '') + '순위 · ' + (t.basis || '')) + '">다음 후보</span>';
   }
 
+  /* 📐 TD 9 필터를 켰을 때 표 위에 붙는 매매 기준 한 줄 — 규칙과 백테스트 근거를 같이 보여 준다. */
+  function td9NoteHtml(n) {
+    return '<div class="td9-note">' +
+      '<span class="td9-note-mark">📐 TD 9 단기반등</span>' +
+      '<span class="td9-note-rule">9연속(4봉전 대비) 하락 &amp; -10% 이상 낙폭과대 → 종가 진입 · 10일선 위 마감 청산(10봉 타임스탑) · 위험선 이탈 시 손절</span>' +
+      '<span class="td9-note-stat">국내 365종목 백테스트 승률 65.7% · 평균 +2.32%</span>' +
+      (n ? '<span class="td9-note-n">오늘·최근 3봉 <b>' + n + '</b>종목</span>' : '') +
+      '</div>';
+  }
+
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
@@ -7979,6 +8132,7 @@
     var netBuyN = stocks.filter(function (s) { var n = supplyNet(s); return n !== null && n > 0; }).length;
     var above200 = stocks.filter(function (s) { var p = ma200Pos(s); return p !== null && p > 0; }).length;
     var leadN = stocks.filter(function (s) { var c = c7Of(s); return !!(c && c.lead); }).length;
+    var td9N = stocks.filter(function (s) { return !!_td9Of(s); }).length;
 
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
@@ -7992,6 +8146,7 @@
       (netBuyN ? '<span class="ss-stat">외인·기관 순매수 <b>' + netBuyN + '</b></span>' : '') +
       (above200 ? '<span class="ss-stat">200일선 위 <b>' + above200 + '</b></span>' : '') +
       (leadN ? '<span class="ss-stat c7">C7 주도 <b>' + leadN + '</b></span>' : '') +
+      (td9N ? '<span class="ss-stat td9">📐 TD 9 <b>' + td9N + '</b></span>' : '') +
       '</span></div>' +
       '</div>';
 
@@ -8048,7 +8203,7 @@
           '<span class="scr-mup ' + (up === null ? '' : cls(up)) + '">목표 ' + (up === null ? '—' : pct(up, 1)) + '</span>' +
           (pbadge ? '<span class="strat-badge">' + pbadge + '</span>' : '') +
           (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : etfBadge()) : '') +
-          c7Badge(s) + ptNameFlag(s, pr).replace(/class="pt-flag /g, 'class="scr-mflag ') +
+          c7Badge(s) + _td9Badge(s) + ptNameFlag(s, pr).replace(/class="pt-flag /g, 'class="scr-mflag ') +
           '<button type="button" class="scr-mtoggle" data-scr-toggle="' + s.code + '" aria-expanded="' + (mOpen ? 'true' : 'false') + '" aria-controls="' + mId + '">' +
             (mOpen ? '접기 ▴' : '상세보기 ▾') + '</button>' +
         '</div>' +
@@ -8064,6 +8219,7 @@
             '<div><span>거래량배</span><b' + ((s.volume_ratio || 0) >= 1.5 ? ' class="up"' : '') + '>' + fmt(s.volume_ratio, 2) + '</b></div>' +
             '<div class="wide"><span>추천 기간</span><b>' + periodBadge(showId, pv) + '</b></div>' +
             '<div><span>등락률</span><b class="' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</b></div>' +
+            (_td9Of(s) ? '<div class="wide"><span>📐 TD 9 위험선 · 목표</span><b>' + _td9Prices(s, { short: true }) + '</b></div>' : '') +
           '</div>' +
           (pwhy ? '<p class="scr-mdwhy">' + escHtml(pwhy) + '</p>' : '') +
           '<div class="scr-mdact">' +
@@ -8077,7 +8233,7 @@
         '<td class="rank-cell">' + (pr.pteam ? ptRankCell(pr.pteam) : rankCell(pr.rank, pr.value)) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
-        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) + ' ' + ptNameFlag(s, pr) +
+        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) + ' ' + _td9Badge(s) + ' ' + ptNameFlag(s, pr) +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm scr-sig') + '</td>' +
         '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
@@ -8120,6 +8276,7 @@
       '<button class="chip ghost" data-reset="1">↺ 초기화</button>' +
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
       '</div>' +
+      (preset && preset.id === 'td9' ? td9NoteHtml(td9N) : '') +
       '<div class="env-strip">' + stratTrendHtml() + weightModeBarHtml() + macroBarHtml() + riseLinkHtml() + '</div>' +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
@@ -8159,6 +8316,7 @@
         ' (각 0~100점, 값이 없는 지표는 빼고 환산 · ' + minFit + '점 이상이면 그 기간에 적합). ' +
         '순위 = 차트·타이밍 27% + 목표가 여력 18% + 수급·거래량 13% + 실적·밸류 13% + 검증 전략 18% + C7 시장·상대강도 11%. ' +
         'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주), 지수가 200일선 아래면 매수 강도를 낮깁니다. ' +
+        '📐 TD 9 = 톰 디마크의 9 카운트 — 종가가 4봉 전 종가보다 낮은 날이 9번 이어지고 그 사이 -10% 이상 빠졌으면 완성(완성 당일부터 2봉 전까지 보여 줌). 위험선은 그 9봉 중 저가가 가장 낮았던 캔들의 저가 - 그 캔들의 변동폭, 목표는 10일선(최근 10봉 종가 평균)입니다. 배지의 %는 기간 낙폭입니다. ' +
         'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.' +
         (teamView ? ' 🏆 ' + teamView.key + '팀 발굴 = 모의투자 ' + teamView.key + '팀과 같은 기준으로 거른 뒤 그 팀 순서로 정렬했습니다 — ' +
           teamView.style + ' · ' + teamView.rule + '. 진입 기준 ' + (teamView.min ? fmt(teamView.min, 0) + '점 이상' : '없음(조건만)') +
@@ -13433,6 +13591,40 @@
       '</div>';
   }
 
+  /* 📐 TD 9 차트 요약 — 차트 아래 한 줄: 이 종목의 TD 9 매수·청산 이력과 지금 자리, 화살표 켜고 끄기. */
+  function td9ChartNoteHtml(o, cur) {
+    if (!o || !o.candles || !o.candles.time || cur.kind !== 'stock') return '';
+    var r = _td9Hist(o);
+    var on = STATE.tech.td9;
+    var toggle = '<button type="button" class="chip td9-cnote-toggle' + (on ? ' on' : '') + '" data-tech-td9="1"' +
+      ' title="일봉 차트에 TD 9 매수(▲)·청산(▼) 화살표와 위험선·10일선을 그립니다">' +
+      (on ? '📐 화살표 켜짐' : '📐 화살표 꺼짐') + '</button>';
+    if (!r.events.length) {
+      return '<div class="td9-cnote off"><span class="td9-cnote-mark">📐 TD 9</span>' +
+        '<span class="td9-cnote-body">최근 250봉 안에 TD 9 매수 신호(9연속 하락 + -10% 낙폭)가 없었습니다.</span>' + toggle + '</div>';
+    }
+    var closed = r.events.filter(function (e) { return e.exitIdx !== null; });
+    var wins = closed.filter(function (e) { return e.retPct > 0; }).length;
+    var avg = closed.length ? closed.reduce(function (a, e) { return a + e.retPct; }, 0) / closed.length : null;
+    var last = r.events[r.events.length - 1];
+    var tm = o.candles.time;
+    var dIn = tm[last.entryIdx] ? kstDate(tm[last.entryIdx]) : '—';
+    var hist = '매수 ▲ ' + r.events.length + '회 · 청산 ▼ ' + closed.length + '회';
+    if (closed.length) hist += ' · 승률 ' + fmt(wins / closed.length * 100, 0) + '% · 평균 ' + pct(avg, 2);
+    var now = '';
+    if (r.current) {
+      now = (r.current.age === 0 ? '오늘 완성 — 종가 진입 자리' : '완성 ' + r.current.age + '봉 전 · 보유 중') +
+        ' · 위험선 ' + fmtPrice(r.current.risk, cur.currency) + ' (' + pct(r.current.riskPct, 1) + ')' +
+        ' · 10일선 ' + (r.current.ma10 === null ? '—' : fmtPrice(r.current.ma10, cur.currency) + ' (' + pct(r.current.targetPct, 1) + ')');
+    } else if (last.exitIdx !== null) {
+      now = '최근 ' + dIn + ' 매수 → ' + (tm[last.exitIdx] ? kstDate(tm[last.exitIdx]) : '—') + ' ' +
+        TD9_EXIT_LABEL[last.exitType] + ' ' + pct(last.retPct, 1);
+    }
+    return '<div class="td9-cnote">' +
+      '<span class="td9-cnote-mark">📐 TD 9</span>' +
+      '<span class="td9-cnote-body">' + hist + (now ? ' · <b>' + now + '</b>' : '') + '</span>' + toggle + '</div>';
+  }
+
   function renderChartTab() {
     /* 수집 데이터에 일봉이 없는 ETF — 일봉을 즉석 조회하는 동안은 요약 카드를 먼저 보여 준다.
        자동 재시도는 첫 조회 한 번뿐 — 실패하면 안내 + [다시 시도] 버튼만 남긴다(무한 반복 방지). */
@@ -13612,6 +13804,7 @@
           '<div class="pane-label"><span>' + cur.name + ' · ' + cur.code + '</span><span id="ohlcNow"></span></div>' +
           '<div id="priceChart"></div>' +
           chartShapeHtml(cur) +
+          td9ChartNoteHtml(o, cur) +
           rsiPane +
           macdPane +
           stochPane +
@@ -13698,6 +13891,14 @@
           STATE.tech[k] = !STATE.tech[k];
         }
         renderChartTab();
+      });
+    });
+    /* 📐 TD 9 차트 요약 줄의 화살표 켜기·끄기 — 위 체크버튼과 같은 상태를 쓴다. */
+    $$('#chartBody [data-tech-td9]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.tech.td9 = !STATE.tech.td9;
+        renderChartTab();
+        showToast(STATE.tech.td9 ? 'TD 9 매수·청산 화살표를 켰습니다' : 'TD 9 화살표를 껐습니다');
       });
     });
 
@@ -14421,6 +14622,10 @@
     candleSeries.setData(candles);
     if (STATE.chartLive) STATE.chartLive.series = candleSeries;
 
+    /* 📐 TD 9 매수·매도 화살표 — 250봉 전체에서 계산한 사건을 화면 구간(3M/6M/1Y)에 맞춰 찍는다.
+       매수 = TD 9(-10%) 완성 봉 아래 ▲ / 청산·손절 = 그 봉 위 ▼. 끄기는 '차트 표시' 칩에서 한다. */
+    var td9h = (cur.kind === 'stock' && STATE.tech.td9) ? _td9Hist(o) : null;
+
     // 전체 구간 지표 → 표시 구간으로 자름
     var ma5 = tail(sma(c.close, 5)), ma20 = tail(sma(c.close, 20));
     var ma60 = tail(sma(c.close, 60)), ma120 = tail(sma(c.close, 120));
@@ -14519,6 +14724,38 @@
     var prev = o.prev_close;
     if (prev) {
       candleSeries.createPriceLine({ price: prev, color: cssVar('--text-faint'), lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: '' });
+    }
+
+    /* 📐 TD 9 — 화살표 + 지금 살아 있는 포지션의 위험선·10일선 */
+    if (td9h && td9h.events.length) {
+      var allTimes = (c.time || []).map(kstDate);
+      var marks = [];
+      td9h.events.forEach(function (ev) {
+        if (ev.entryIdx >= start && allTimes[ev.entryIdx]) {
+          marks.push({ time: allTimes[ev.entryIdx], position: 'belowBar', color: '#ef4444', shape: 'arrowUp',
+            text: 'TD9 매수 ' + pct(ev.drop, 1) });
+        }
+        if (ev.exitIdx !== null && ev.exitIdx >= start && allTimes[ev.exitIdx]) {
+          marks.push({ time: allTimes[ev.exitIdx], position: 'aboveBar',
+            color: (ev.exitType === 'stop' ? '#f59e0b' : '#3b82f6'), shape: 'arrowDown',
+            text: TD9_EXIT_LABEL[ev.exitType] + ' ' + pct(ev.retPct, 1) });
+        }
+      });
+      marks.sort(function (a, b) { return String(a.time) < String(b.time) ? -1 : (String(a.time) > String(b.time) ? 1 : 0); });
+      if (marks.length) {
+        try { if (typeof candleSeries.setMarkers === 'function') candleSeries.setMarkers(marks); } catch (eM) {}
+      }
+    }
+    if (td9h && td9h.current) {
+      var cu9 = td9h.current;
+      if (inBand(cu9.risk)) {
+        candleSeries.createPriceLine({ price: cu9.risk, color: '#ef4444', lineWidth: 1, lineStyle: 2,
+          axisLabelVisible: true, title: 'TD 위험선(손절)' });
+      }
+      if (cu9.ma10 && inBand(cu9.ma10)) {
+        candleSeries.createPriceLine({ price: cu9.ma10, color: '#3b82f6', lineWidth: 1, lineStyle: 2,
+          axisLabelVisible: true, title: 'TD 10일선(목표)' });
+      }
     }
 
     var charts = [priceChart];

@@ -14732,12 +14732,12 @@
       var marks = [];
       td9h.events.forEach(function (ev) {
         if (ev.entryIdx >= start && allTimes[ev.entryIdx]) {
-          marks.push({ time: allTimes[ev.entryIdx], position: 'belowBar', color: '#ef4444', shape: 'arrowUp',
+          marks.push({ time: allTimes[ev.entryIdx], position: 'belowBar', color: '#ef4444', shape: 'arrowUp', size: 1.6,
             text: 'TD9 매수 ' + pct(ev.drop, 1) });
         }
         if (ev.exitIdx !== null && ev.exitIdx >= start && allTimes[ev.exitIdx]) {
           marks.push({ time: allTimes[ev.exitIdx], position: 'aboveBar',
-            color: (ev.exitType === 'stop' ? '#f59e0b' : '#3b82f6'), shape: 'arrowDown',
+            color: (ev.exitType === 'stop' ? '#f59e0b' : '#3b82f6'), shape: 'arrowDown', size: 1.6,
             text: TD9_EXIT_LABEL[ev.exitType] + ' ' + pct(ev.retPct, 1) });
         }
       });

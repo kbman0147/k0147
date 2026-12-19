@@ -6864,3 +6864,140 @@ html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
   .elder-cnote { padding: 6px 8px; }
   .elder-badge { margin-left: 3px; }
 }
+
+/* ================================================================
+   2026-12-20 · 🎯 종목 발굴 스크리너 단순화 (모바일·데스크톱)
+   · 시장 선택: 390px에서도 1행 4칸 컴팩트 세그먼트
+   · 투자 스타일: '기본' / '검증 전략' 두 묶음으로 정리
+   · 투자 기간·팀별 발굴·4대 상태 카드·세부 필터 → ⚙️ 상세 필터·설정 안쪽으로 통합(기본 접힘)
+   · 첫 화면에 종목 수 요약 · TOP 3 · 목록이 바로 보이도록 여백·크기 최적화
+   ================================================================ */
+#screenBody .scr-top { margin: 0 0 6px; }
+
+/* 1) 시장 선택 — 1행 4칸 컴팩트 세그먼트(모바일 포함) */
+#screenBody .mkt-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 0 0 7px; }
+#screenBody .mkt-seg-btn {
+  flex-direction: row; align-items: center; justify-content: center; gap: 4px;
+  padding: 6px 3px; border-radius: 9px; min-width: 0;
+}
+#screenBody .mkt-seg-btn .ms-emoji { font-size: 13px; line-height: 1; }
+#screenBody .mkt-seg-btn .ms-text { flex-direction: column; align-items: flex-start; gap: 0; min-width: 0; }
+#screenBody .mkt-seg-btn .ms-text b { font-size: 12px; line-height: 1.25; }
+#screenBody .mkt-seg-btn .ms-text small { font-size: 9.5px; line-height: 1.2; }
+
+/* 2) 투자 스타일 — '기본' / '검증 전략' 두 묶음, 깔끔한 래핑 */
+#screenBody .preset-bar.preset-groups {
+  display: flex; flex-direction: column; align-items: stretch; gap: 3px;
+  flex-wrap: nowrap; overflow: visible; padding: 0 0 5px; margin: 0;
+  border: 0; background: transparent;
+}
+#screenBody .preset-bar.preset-groups > .preset-bar-label { display: none; }
+#screenBody .preset-bar.preset-groups > * { flex: 0 0 auto; }
+#screenBody .preset-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-width: 0;
+}
+#screenBody .preset-row .preset-label {
+  flex: 0 0 auto; min-width: 46px; margin: 0 2px 0 0; padding: 2px 0;
+  font-size: 11px; font-weight: 800; color: var(--text-dim); white-space: nowrap;
+}
+#screenBody .preset-row .preset { padding: 4px 8px; font-size: 11.5px; white-space: nowrap; }
+#screenBody .preset-row .preset .cnt { margin-left: 3px; font-size: 10px; }
+#screenBody .preset-bar .preset-reset { margin-left: 0; padding: 4px 8px; font-size: 11px; white-space: nowrap; }
+
+/* 3) 한 줄 환경 요약 + ⚙️ 상세 필터·설정 토글 */
+#screenBody .scr-cfg {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 8px; min-width: 0;
+}
+#screenBody .scr-cfg-line {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 0 8px;
+  overflow: hidden; white-space: nowrap; font-size: 11px; color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+#screenBody .scr-cfg-line > .scr-cfg-item { flex: 0 0 auto; }
+#screenBody .scr-cfg-line > .scr-cfg-item b { color: var(--text); font-weight: 800; }
+#screenBody .scr-cfg-line > .scr-cfg-item.on { color: var(--accent); font-weight: 700; }
+#screenBody .scr-cfg-btn { flex: 0 0 auto; padding: 4px 9px; font-size: 11px; white-space: nowrap; border-color: var(--line); }
+#screenBody .scr-cfg-btn.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+#screenBody .scr-reset-btn { flex: 0 0 auto; padding: 3px 7px; font-size: 12px; line-height: 1.2; color: var(--text-dim); }
+#screenBody .scr-adv {
+  border: 1px solid var(--line-soft); border-radius: 12px; background: var(--bg-soft);
+  padding: 8px 9px 4px; margin: 0 0 9px;
+}
+#screenBody .scr-adv[hidden] { display: none !important; }
+#screenBody .scr-adv .per-seg { margin-top: 0; }
+#screenBody .scr-adv .scr-team { margin-top: 2px; }
+#screenBody .scr-adv .env-strip { margin-bottom: 6px; }
+#screenBody .scr-adv .scr-filter-box { margin-bottom: 6px; }
+
+/* 모바일 — 390px에서도 시장 4칸이 한 줄에 들어가게 크기만 줄인다 */
+@media (max-width: 560px) {
+  #screenBody .mkt-seg { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  #screenBody .mkt-seg-btn { padding: 5px 2px; gap: 3px; }
+  #screenBody .mkt-seg-btn .ms-emoji { font-size: 12px; }
+  #screenBody .mkt-seg-btn .ms-text b { font-size: 11px; }
+  #screenBody .mkt-seg-btn .ms-text small { font-size: 9px; }
+  #screenBody .preset-row .preset-label { min-width: 0; margin-bottom: 0; font-size: 10.5px; }
+  #screenBody .preset-row .preset-label.preset-sep { padding: 2px 7px; font-size: 10px; }
+  #screenBody .preset-row .preset { padding: 3px 7px; font-size: 11px; }
+  #screenBody .preset-row .preset .cnt { font-size: 9.5px; }
+  #screenBody .preset-bar .preset-reset { padding: 3px 7px; font-size: 10.5px; }
+  #screenBody .scr-cfg-line { font-size: 10.5px; gap: 0 6px; }
+  #screenBody .scr-cfg-btn { padding: 4px 8px; font-size: 10.5px; }
+  /* 결과 요약 — 모바일은 숫자·등급만 남기고 세부 통계는 줄여서 두 줄로 */
+  #screenBody .screen-summary { padding: 6px 9px; margin-bottom: 6px; }
+  #screenBody .screen-summary .ss-stat { display: none; }
+  #screenBody .screen-summary .ss-top { gap: 2px 5px; }
+  #screenBody .screen-summary .ss-stats { gap: 4px; margin-left: 0; }
+  /* 도구줄 — 검색·정렬 한 줄, 코스피/코스닥 칩 한 줄 */
+  #screenBody .scr-toolbar { gap: 4px 5px; margin-bottom: 6px; }
+  #screenBody .scr-toolbar .hint { display: none; }
+  #screenBody .scr-search { flex: 1 1 0; min-width: 0; max-width: none; padding: 5px 8px; font-size: 12px; }
+  #screenBody .scr-toolbar select { flex: 0 0 auto; min-width: 0; max-width: 48%; padding: 5px 6px; font-size: 11.5px; }
+  #screenBody .scr-krx { order: 5; flex: 1 1 100%; }
+  #screenBody .scr-krx .chip { font-size: 10.5px; padding: 3px 8px; }
+}
+
+/* 4) 첫 화면 결과 — 종목 수 요약 · TOP 3 · 목록이 바로 보이게 여백·크기 최적화 */
+#screenBody .screen-summary { padding: 7px 10px; margin-bottom: 7px; }
+#screenBody .screen-summary .ss-top { gap: 2px 6px; }
+#screenBody .screen-summary .ss-count { font-size: 20px; }
+#screenBody .scr-toolbar { margin-bottom: 7px; }
+#screenBody .priority-top { padding: 8px 10px 9px; margin-bottom: 8px; }
+#screenBody .pt-head { margin-bottom: 6px; }
+#screenBody .pt-head b { font-size: 13px; }
+
+@media (max-width: 768px) {
+  /* TOP 3 — 모바일은 3칸 미니 카드(순위·점수 / 종목명 / 현재가·등락 / 기간 배지)로 접어 목록 공간을 살린다 */
+  #screenBody .pt-blocks { gap: 5px; }
+  #screenBody .pt-blocks > .priority-top:last-child { margin-bottom: 6px; }
+  #screenBody .priority-top { padding: 6px 8px 7px; margin-bottom: 6px; }
+  #screenBody .pt-head .hint { display: none; }
+  #screenBody .pt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  #screenBody .pt-card {
+    display: block; padding: 4px 5px 5px; border-radius: 8px; border-top-width: 2px; min-width: 0;
+  }
+  #screenBody .pt-card .pt-top { display: flex; align-items: baseline; justify-content: flex-start; gap: 3px; }
+  #screenBody .pt-card .pt-badge { font-size: 10px; }
+  #screenBody .pt-card .pt-score { font-size: 12px; letter-spacing: -.02em; }
+  #screenBody .pt-card .pt-score i { font-size: 9px; }
+  #screenBody .pt-card .pt-name { margin-top: 1px; font-size: 11.5px; max-width: 100%; line-height: 1.3; }
+  #screenBody .pt-card .pt-meta,
+  #screenBody .pt-card .pt-why,
+  #screenBody .pt-card .pt-acts { display: none; }
+  #screenBody .pt-card .pt-price { display: flex; flex-wrap: wrap; margin: 1px 0 0; gap: 0 3px; }
+  #screenBody .pt-card .pt-price b { font-size: 11px; }
+  #screenBody .pt-card .pt-price > span { font-size: 9.5px; }
+  #screenBody .pt-card .pt-sig { display: none; }
+  #screenBody .pt-card .pt-per { margin: 2px 0 0; }
+  #screenBody .pt-card .pt-per .per-badge { font-size: 9px; padding: 0 4px; gap: 2px; }
+  #screenBody .scr-mlist { margin-top: 2px; }
+  #panel-screener .panel-head { margin: 2px 0 7px; }
+  #panel-screener .panel-head h2 { font-size: 17px; }
+}
+@media (max-width: 560px) {
+  /* 좁은 휴대폰(≤560px) — TOP 3 미니 카드는 순위·점수 / 종목명 / 현재가·등락만 남겨 한 화면을 더 살린다 */
+  #screenBody .pt-card .pt-per { display: none; }
+  #screenBody .pt-card { padding: 3px 5px 4px; }
+  #screenBody .priority-top { padding: 5px 7px 6px; margin-bottom: 5px; }
+  #screenBody .pt-head { margin-bottom: 4px; }
+}

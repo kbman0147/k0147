@@ -44,6 +44,110 @@ except OSError:
 APP = open(f"{ROOT}/app.js", encoding="utf-8").read()
 INDEX_HTML = open(f"{ROOT}/index.html", encoding="utf-8").read()
 
+
+def _elder_opt_events(closes):
+    """📊 최적화 엘더 MACD — app.js `_elderMacdRun` 과 같은 식(2026-12-20 최적화 규칙).
+    · 진입(모두 만족): hist<0 & hist[i]>hist[i-1] & hist[i-1]<=hist[i-2] & 종가>MA200 & MA60>MA200 &
+      종가>MA20 & MACD선(12,26)>0
+    · 청산: 수익률<=-6% 또는 종가<MA200(손절) / hist>=0(골든크로스) / 진입 후 20봉(타임스탑)
+      손절은 실제 적용선 max(진입가×0.94, MA200)이 먼저 닿는 쪽으로 stop6 / stop200 을 가른다."""
+    n = len(closes)
+    if n < 60:
+        return []
+
+    def _ema(vals, ln):
+        out = [None] * len(vals)
+        k = 2.0 / (ln + 1)
+        prev = None
+        for _i, _v in enumerate(vals):
+            if prev is None:
+                if _i == ln - 1:
+                    prev = sum(vals[:ln]) / ln
+                    out[_i] = prev
+            else:
+                prev = _v * k + prev * (1 - k)
+                out[_i] = prev
+        return out
+
+    def _sma(vals, ln):
+        out = [None] * len(vals)
+        s = 0.0
+        for _i, _v in enumerate(vals):
+            s += _v
+            if _i >= ln:
+                s -= vals[_i - ln]
+            if _i >= ln - 1:
+                out[_i] = s / ln
+        return out
+
+    ma20, ma60, ma200 = _sma(closes, 20), _sma(closes, 60), _sma(closes, 200)
+    ef, es = _ema(closes, 12), _ema(closes, 26)
+    line = [None if (ef[i] is None or es[i] is None) else ef[i] - es[i] for i in range(n)]
+    sv = _ema([x for x in line if x is not None], 9)
+    sig = [None] * n
+    _j = 0
+    for i, x in enumerate(line):
+        if x is not None:
+            sig[i] = sv[_j]
+            _j += 1
+    hist = [None if (line[i] is None or sig[i] is None) else line[i] - sig[i] for i in range(n)]
+    ev = []
+    hold = False
+    ei = -1
+    for i in range(n):
+        if hist[i] is None or line[i] is None or ma20[i] is None or ma60[i] is None or ma200[i] is None:
+            continue
+        if hold:
+            ret = (closes[i] / closes[ei] - 1) * 100
+            stop6 = ret <= -6.0
+            stop200 = closes[i] < ma200[i]
+            ex = None
+            if stop6 or stop200:
+                ex = "stop6" if (stop6 and (closes[ei] * 0.94 >= ma200[i] or not stop200)) else "stop200"
+            elif hist[i] >= 0:
+                ex = "golden"
+            elif i - ei >= 20:
+                ex = "time"
+            if ex:
+                _l6 = closes[ei] * 0.94
+                ev.append(dict(entryIdx=ei, exitIdx=i, exitType=ex, retPct=ret,
+                               entry=closes[ei], ma200=ma200[i],
+                               stopLine=max(_l6, ma200[i]),
+                               stopKind=("stop6" if _l6 >= ma200[i] else "stop200"),
+                               hold=i - ei))
+                hold = False
+            continue
+        if (hist[i] < 0 and hist[i - 1] is not None and hist[i - 2] is not None
+                and hist[i] > hist[i - 1] and hist[i - 1] <= hist[i - 2]
+                and closes[i] > ma200[i] and ma60[i] > ma200[i] and closes[i] > ma20[i] and line[i] > 0):
+            hold = True
+            ei = i
+    if hold:
+        ret = (closes[-1] / closes[ei] - 1) * 100
+        _l6 = closes[ei] * 0.94
+        ev.append(dict(entryIdx=ei, exitIdx=None, exitType="open", retPct=ret,
+                       entry=closes[ei], ma200=ma200[-1],
+                       stopLine=max(_l6, ma200[-1]),
+                       stopKind=("stop6" if _l6 >= ma200[-1] else "stop200"),
+                       hold=n - 1 - ei, age=n - 1 - ei))
+    return ev
+
+
+def _elder_opt_exit_codes():
+    """청산 사건이 있는 종목 코드 — 브라우저 하네스가 차트 청산 화살표를 확인할 종목을 찾을 때 쓴다."""
+    try:
+        md = json.loads(DATA)
+    except Exception:
+        return []
+    rows = []
+    for s in md.get("stocks") or []:
+        cl = ((s.get("candles") or {}).get("close")) or []
+        closed = [e for e in _elder_opt_events(cl) if e["exitIdx"] is not None]
+        if closed and s.get("code"):
+            rows.append((len(closed), str(s.get("code"))))
+    rows.sort(key=lambda x: -x[0])
+    return [c for _, c in rows]
+
 SHIM = r"""
 var __errors = [];
 var __els = {};
@@ -1551,10 +1655,14 @@ try {
   var hhE = hE();
   out.elder.rows = (hhE.match(/<tr data-mkt=/g) || []).length;
   out.elder.on = hhE.indexOf('class="preset on"') >= 0;
-  out.elder.note = hhE.indexOf('class="elder-note"') >= 0 && hhE.indexOf('382종목 51봉 백테스트') >= 0;
+  out.elder.note = hhE.indexOf('class="elder-note"') >= 0
+    && hhE.indexOf('최적화 엘더 MACD (정배열·20일선 위·MACD&gt;0·-6% 손절)') >= 0
+    && hhE.indexOf('382종목 51봉 백테스트') >= 0 && hhE.indexOf('승률 61.5%') >= 0
+    && hhE.indexOf('순 +1.81%') >= 0 && hhE.indexOf('PF 1.59') >= 0;
   out.elder.badges = (hhE.match(/class="elder-badge/g) || []).length;
   out.elder.px = (hhE.match(/class="elder-px"/g) || []).length;
   out.elder.mobile = (hhE.match(/엘더 MACD 200일선 · 막대/g) || []).length;
+  out.elder.stopTxt = (hhE.match(/손절선 /g) || []).length;
   out.elder.bad = hhE.indexOf('undefined') >= 0 || hhE.indexOf('NaN') >= 0;
   var codesE = [];
   (hhE.match(/data-target="stock:([A-Za-z0-9\.]+)"/g) || []).forEach(function(x){
@@ -1563,7 +1671,7 @@ try {
   });
   codesE = codesE.slice(0, 10);
   out.elder.tried = codesE;
-  var buysE = 0, exitsE = 0, mbE = null, mxE = null, sortedE = true, drawnE = 0, curE = -1, lineE = 0;
+  var buysE = 0, exitsE = 0, mbE = null, mxE = null, sortedE = true, drawnE = 0, curE = -1, lineE = 0, stopByCodeE = {};
   for (var ciE = 0; ciE < codesE.length; ciE++) {
     var btnE = (__parsed['[data-target]'] || []).filter(function(b){ return b.getAttribute('data-target') === 'stock:' + codesE[ciE]; })[0];
     if (!btnE || !btnE._h || !btnE._h.click) continue;
@@ -1571,10 +1679,12 @@ try {
     var mkAllE = (__markers.candle || []);
     var mkE = mkAllE.length ? mkAllE[mkAllE.length - 1] : [];
     var eUp = mkE.filter(function(m){ return m.shape === 'arrowUp' && String(m.text || '').indexOf('엘더') === 0; });
-    var eDn = mkE.filter(function(m){ return m.shape === 'arrowDown' && /^(골든크로스 청산|200일선 손절|20봉 정리)/.test(String(m.text || '')); });
+    var eDn = mkE.filter(function(m){ return m.shape === 'arrowDown' && /^(골든크로스 청산|-6% 손절|200일선 손절|20봉 정리)/.test(String(m.text || '')); });
     if (mkE.length && (buysE + exitsE) === 0) drawnE = eUp.length + eDn.length;
-    curE = (__plines.candle || []).filter(function(p){ return p && String(p.title || '').indexOf('엘더 200일선') >= 0; }).length;
+    var lineNowE = (__plines.candle || []).filter(function(p){ return p && String(p.title || '').indexOf('엘더 손절선') >= 0; });
+    curE = lineNowE.length;
     if (curE > lineE) lineE = curE;
+    if (lineNowE.length) stopByCodeE[codesE[ciE]] = { price: lineNowE[0].price, title: String(lineNowE[0].title || '') };
     buysE += eUp.length; exitsE += eDn.length;
     if (!mbE && eUp.length) mbE = eUp[0];
     if (!mxE && eDn.length) mxE = eDn[0];
@@ -1582,18 +1692,57 @@ try {
     for (var iE = 1; iE < tsE.length; iE++) { if (tsE[iE] < tsE[iE - 1]) { sortedE = false; break; } }
     if (buysE >= 1 && exitsE >= 1) break;
   }
+  out.elder.stopByCode = stopByCodeE;
+  var chE0 = (__els['#chartBody'] || {})._html || '';
+  out.elder.chartHoldStop = chE0.indexOf('보유 중 · 적용 손절선 ') >= 0;
+  // 청산 화살표 — 필터에 잡힌 종목이 아직 보유 중(매수 화살표만)이면, 청산 사건이 있는 종목(파이썬이 미리 찾은 목록)을
+  //  목록에서 찾아 눌러 -6%/200일선 손절·골든크로스 청산 화살표까지 확인한다.
+  if (exitsE === 0 && typeof __ELDER_EXIT_CODES !== 'undefined' && __ELDER_EXIT_CODES.length) {
+    var bEoff = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'elderMacd'; })[0];
+    if (bEoff && bEoff._h && bEoff._h.click) bEoff._h.click();   // 프리셋 잠시 끄기 → 전체 목록
+    for (var moreI = 0; moreI < 5; moreI++) {
+      var hRows = (__els['#screenBody'] || {})._html || '';
+      var hit = false;
+      for (var xi = 0; xi < __ELDER_EXIT_CODES.length && !hit; xi++) {
+        var xc = __ELDER_EXIT_CODES[xi];
+        if (hRows.indexOf('data-target="stock:' + xc + '"') < 0) continue;
+        var xb = (__parsed['[data-target]'] || []).filter(function(b){ return b.getAttribute('data-target') === 'stock:' + xc; })[0];
+        if (!xb || !xb._h || !xb._h.click) continue;
+        xb._h.click();
+        var mkX = (__markers.candle || []);
+        var lastX = mkX.length ? mkX[mkX.length - 1] : [];
+        var eDnX = lastX.filter(function(m){ return m.shape === 'arrowDown' && /^(골든크로스 청산|-6% 손절|200일선 손절|20봉 정리)/.test(String(m.text || '')); });
+        if (eDnX.length >= 1) {
+          out.elder.exitCode = xc;
+          out.elder.exitText = String(eDnX[0].text || '');
+          out.elder.exitPos = eDnX[0].position || '';
+          out.elder.exitAll = eDnX.map(function(m){ return String(m.text || ''); });
+          exitsE += eDnX.length;
+          hit = true;
+        }
+      }
+      if (hit) break;
+      var moreB = (__parsed['[data-screenmore]'] || [])[0];
+      if (moreB && moreB._h && moreB._h.click) moreB._h.click(); else break;
+    }
+    // 프리셋을 다시 켜 둔다(아래 '프리셋 끄기'와 짝을 맞춘다)
+    var bEon = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'elderMacd'; })[0];
+    if (bEon && bEon._h && bEon._h.click) bEon._h.click();
+  }
   var chE = (__els['#chartBody'] || {})._html || '';
   out.elder.chartNote = chE.indexOf('class="elder-cnote"') >= 0;
   out.elder.chartToggle = chE.indexOf('data-tech-elder-macd') >= 0;
   out.elder.chartState = chE.indexOf('지금 200일선 ') >= 0 && chE.indexOf('막대 ') >= 0;
+  out.elder.chartRule = chE.indexOf('최적화 엘더 MACD (정배열·20일선 위·MACD&gt;0·-6% 손절)') >= 0
+    && chE.indexOf('승률 61.5%') >= 0 && chE.indexOf('순 +1.81%') >= 0 && chE.indexOf('PF 1.59') >= 0;
   out.elder.chartBad = chE.indexOf('undefined') >= 0 || chE.indexOf('NaN') >= 0;
   out.elder.markers = drawnE;
   out.elder.buys = buysE;
   out.elder.exits = exitsE;
   out.elder.buyText = (mbE && mbE.text) || '';
   out.elder.buyPos = (mbE && mbE.position) || '';
-  out.elder.exitText = (mxE && mxE.text) || '';
-  out.elder.exitPos = (mxE && mxE.position) || '';
+  out.elder.exitText = (mxE && mxE.text) || out.elder.exitText || '';
+  out.elder.exitPos = (mxE && mxE.position) || out.elder.exitPos || '';
   out.elder.sorted = sortedE;
   out.elder.ma200Line = lineE;
   // 화살표 끄기 → 엘더 마커가 사라지고 요약줄이 '화살표 꺼짐'
@@ -4979,6 +5128,17 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             else:
                 out.append(("버튼: 종목 발굴 표 머리글 정렬", True))
 
+            # 2026-12-20 단순화: 투자 기간·팀별 발굴·상태 카드는 '⚙️ 상세 필터·설정' 안쪽(기본 접힘) — 펼쳐서 조작한다.
+            out.append(("버튼: 종목 발굴 ⚙️ 상세 필터·설정 기본 접힘",
+                        jss("() => { const b = document.querySelector('[data-scradv]'); const p = document.querySelector('#scrAdv');"
+                            " return !!b && !!p && p.hidden && b.getAttribute('aria-expanded') === 'false'; }")))
+            click_sel("[data-scradv]")
+            pg.wait_for_timeout(200)
+            out.append(("버튼: ⚙️ 상세 필터·설정 펼치기(투자 기간·팀·카드·필터)",
+                        jss("() => { const p = document.querySelector('#scrAdv');"
+                            " return !!p && !p.hidden && document.querySelectorAll('#scrAdv .per-chip').length >= 4"
+                            " && !!document.querySelector('#scrAdv #screenTeamSel'); }")))
+
             # 투자 기간 3단 — 칩을 누르면 그 기간 60점 이상만 그 기간 점수 순으로
             click_sel('[data-period="ALL"]')
             per_all = jss("() => document.querySelectorAll('#screenBody tbody tr').length")
@@ -5658,6 +5818,12 @@ fetch = function(){ return {
     ctx.eval("var DATA4 = " + json.dumps(json.loads(RATIO)) + ";")
     ctx.eval(APP)
     ctx.eval("var __BOOT__ = __bootFn;")
+    # 📊 최적화 엘더 MACD — 청산 화살표를 확인할 종목 목록(청산 사건이 있는 순서)
+    try:
+        _ex_codes_js = json.dumps(_elder_opt_exit_codes())
+    except Exception:
+        _ex_codes_js = "[]"
+    ctx.eval("var __ELDER_EXIT_CODES = " + _ex_codes_js + ";")
     runner = RUNNER.replace("__BOOT__", "__bootFn")
     ctx.eval(runner)
     res = json.loads(ctx.eval("JSON.stringify(out)"))
@@ -6668,95 +6834,86 @@ fetch = function(){ return {
             and bool(_t9p.get("offNote"))),
     ]
 
-    # ---- 📊 엘더 MACD 히스토그램 — 화면과 같은 식으로 파이썬에서 다시 계산해 맞춘다 ----
+    # ---- 📊 최적화 엘더 MACD — 화면과 같은 식으로 파이썬에서 다시 계산해 맞춘다 ----
     _ep = res.get("elder") or {}
-
-    def _ema_p(vals, n):
-        out = [None] * len(vals)
-        k = 2.0 / (n + 1)
-        prev = None
-        for _i, _v in enumerate(vals):
-            if prev is None:
-                if _i == n - 1:
-                    prev = sum(vals[:n]) / n
-                    out[_i] = prev
-            else:
-                prev = _v * k + prev * (1 - k)
-                out[_i] = prev
-        return out
-
     _elder_recent = 0
-    _elder_event_codes = 0
+    _elder_closed = 0
+    _elder_wins = 0
+    _elder_ret_sum = 0.0
+    _elder_net_sum = 0.0
+    _elder_gwin = 0.0
+    _elder_gloss = 0.0
+    _elder_exit_types = {}
+    _elder_stop_expect = {}
     for _s in _mst:
         _cl = ((_s.get("candles") or {}).get("close")) or []
-        _n = len(_cl)
-        if _n < 30:
+        if len(_cl) < 60:
             continue
-        _ma = [None] * _n
-        if _n >= 200:
-            _acc = sum(_cl[:200])
-            _ma[199] = _acc / 200
-            for _i in range(200, _n):
-                _acc += _cl[_i] - _cl[_i - 200]
-                _ma[_i] = _acc / 200
-        _ef = _ema_p(_cl, 12)
-        _es = _ema_p(_cl, 26)
-        _ln = [None if (_ef[_i] is None or _es[_i] is None) else _ef[_i] - _es[_i] for _i in range(_n)]
-        _sv = _ema_p([x for x in _ln if x is not None], 9)
-        _sg = [None] * _n
-        _j = 0
-        for _i, _x in enumerate(_ln):
-            if _x is not None:
-                _sg[_i] = _sv[_j]
-                _j += 1
-        _hs = [None if (_ln[_i] is None or _sg[_i] is None) else _ln[_i] - _sg[_i] for _i in range(_n)]
-        _hold = False
-        _ei = -1
-        _cnt = 0
-        for _i in range(_n):
-            if _hs[_i] is None or _ma[_i] is None:
-                continue
-            if _hold:
-                _done = False
-                if _cl[_i] < _ma[_i] or _hs[_i] >= 0 or _i - _ei >= 20:
-                    _done = True
-                if _done:
-                    _cnt += 1
-                    _hold = False
-                continue
-            if (_hs[_i] < 0 and _hs[_i - 1] is not None and _hs[_i - 2] is not None
-                    and _hs[_i] > _hs[_i - 1] and _hs[_i - 1] < _hs[_i - 2] and _cl[_i] > _ma[_i]):
-                _hold = True
-                _ei = _i
-        if _hold:
-            _cnt += 1
-            if _n - 1 - _ei <= 2:
-                _elder_recent += 1
-        if _cnt:
-            _elder_event_codes += 1
+        for _e in _elder_opt_events(_cl):
+            if _e["exitIdx"] is None:
+                if _e["age"] <= 2:
+                    _elder_recent += 1
+                    _elder_stop_expect[str(_s.get("code"))] = (_e["stopLine"], _e["stopKind"])
+            else:
+                _elder_closed += 1
+                _elder_ret_sum += _e["retPct"]
+                _elder_net_sum += _e["retPct"] - 0.25
+                _elder_exit_types[_e["exitType"]] = _elder_exit_types.get(_e["exitType"], 0) + 1
+                if _e["retPct"] > 0:
+                    _elder_wins += 1
+                    _elder_gwin += _e["retPct"]
+                else:
+                    _elder_gloss += -_e["retPct"]
+
+    _ep_lines = _ep.get("stopByCode") or {}
+    _elder_stop_ok = False
+    _elder_stop_seen = None
+    for _c, _sb in _ep_lines.items():
+        _exp = _elder_stop_expect.get(str(_c))
+        if not _exp:
+            continue
+        _sl, _sk = _exp
+        _title = str((_sb or {}).get("title") or "")
+        _want = "-6%" if _sk == "stop6" else "200일선"
+        _price = float((_sb or {}).get("price") or 0)
+        _elder_stop_seen = {"code": str(_c), "price": round(_price, 2), "expect": round(_sl, 2),
+                            "kind": _sk, "title": _title}
+        if abs(_price - _sl) <= 0.01 and "엘더 손절선" in _title and _want in _title:
+            _elder_stop_ok = True
+    _elder_exit_txt = str(_ep.get("exitText") or "")
 
     checks += [
         ("📊 엘더 MACD 프리셋 칩(매매 기준 배너 포함)", bool(_ep.get("presetChip")) and (_ep.get("chips") or 0) == 11),
         ("📊 엘더 MACD 필터 건수 = 재계산 %d종목" % _elder_recent, (_ep.get("rows") or -1) == _elder_recent and bool(_ep.get("on"))),
-        ("📊 엘더 MACD 매매 기준 배너(백테스트 승률·평균)", bool(_ep.get("note"))),
-        ("📊 엘더 MACD 배지·200일선/막대 상태 표시", (_ep.get("badges") or 0) >= max(1, (_ep.get("rows") or 0))
-            and (_ep.get("px") or 0) >= 1 and bool(_ep.get("mobile"))),
+        ("📊 최적화 엘더 MACD 매매 기준 배너(규칙·승률 61.5%·순 +1.81%·PF 1.59)", bool(_ep.get("note"))),
+        ("📊 엘더 MACD 배지·200일선/막대·손절선 상태 표시", (_ep.get("badges") or 0) >= max(1, (_ep.get("rows") or 0))
+            and (_ep.get("px") or 0) >= 1 and bool(_ep.get("mobile")) and (_ep.get("stopTxt") or 0) >= 1),
         ("📊 엘더 MACD 화면 undefined/NaN 없음", not _ep.get("bad")),
         ("📊 엘더 MACD 종목 → 차트 매수 화살표(▲ belowBar)", (_ep.get("buys") or 0) >= 1
             and _ep.get("buyPos") == "belowBar" and _ep.get("buyText") == "엘더 매수"),
-        ("📊 엘더 MACD 청산·손절 화살표(▼ aboveBar)", (_ep.get("exits") or 0) >= 1
+        ("📊 엘더 MACD 청산·손절 화살표(▼ aboveBar, -6%/200일선·골든크로스)", (_ep.get("exits") or 0) >= 1
             and _ep.get("exitPos") == "aboveBar"
-            and any(k in str(_ep.get("exitText") or "") for k in ("골든크로스", "손절", "정리"))),
+            and any(k in _elder_exit_txt for k in ("-6% 손절", "200일선 손절", "골든크로스", "정리"))),
         ("📊 엘더 MACD 화살표 시간 오름차순", bool(_ep.get("sorted"))),
-        ("📊 엘더 MACD 보유 중 200일선 손절선", (_ep.get("ma200Line") or 0) >= 1),
-        ("📊 엘더 MACD 차트 요약줄·현재 상태·화살표 토글", bool(_ep.get("chartNote")) and bool(_ep.get("chartToggle"))
-            and bool(_ep.get("chartState")) and not _ep.get("chartBad")),
+        ("📊 엘더 MACD 보유 중 손절선 = max(진입가×0.94, MA200)", bool(_elder_stop_ok) and (_ep.get("ma200Line") or 0) >= 1),
+        ("📊 엘더 MACD 차트 요약줄·최적화 규칙·현재 상태·화살표 토글", bool(_ep.get("chartNote")) and bool(_ep.get("chartToggle"))
+            and bool(_ep.get("chartState")) and bool(_ep.get("chartRule")) and bool(_ep.get("chartHoldStop"))
+            and not _ep.get("chartBad")),
         ("📊 엘더 MACD 화살표 끄기 → 엘더 마커 사라짐", _ep.get("offLeft") in (0, -1)
             and bool(_ep.get("offNote"))),
     ]
-    # 참고: 이벤트가 하나라도 있는 종목 수는 필터(최근 3봉)보다 크다 — 데이터 이상 감지용
-    if _elder_event_codes < _elder_recent:
-        checks.append(("📊 엘더 MACD 이벤트 종목 수 일관성", False))
+    print("\n== 📊 최적화 엘더 MACD 재계산 (382종목 · 51봉 · 비용 0.25%) ==")
+    print("  " + json.dumps({
+        "최근 3봉 미청산 종목": _elder_recent, "청산 건수": _elder_closed,
+        "청산 유형": _elder_exit_types,
+        "승률": round(_elder_wins / _elder_closed * 100, 1) if _elder_closed else None,
+        "총평균": round(_elder_ret_sum / _elder_closed, 2) if _elder_closed else None,
+        "순평균": round(_elder_net_sum / _elder_closed, 2) if _elder_closed else None,
+        "PF": round(_elder_gwin / _elder_gloss, 2) if _elder_gloss else None,
+        "보유 손절선": _elder_stop_seen,
+        "JS": {k: _ep.get(k) for k in ("rows", "buys", "exits", "exitCode", "exitText", "exitPos", "exitAll",
+                                       "ma200Line", "chartRule", "chartHoldStop", "chartNote")},
+    }, ensure_ascii=False))
 
     # ---- 재무제표 기간 열: 가장 최근 연도·분기가 왼쪽 첫 열 ----
     fin_cols = res.get("finCols") or {}

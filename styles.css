@@ -3755,6 +3755,44 @@ html[data-theme="light"] .tr-dir.up .tr-dir-label { color: #1a7f3c; }
 .tr-dir-sub { margin: 7px 0 0; font-size: 11.5px; line-height: 1.5; color: var(--text-dim); }
 .tr-dir-sub.watch { color: var(--text-faint); }
 
+/* ── 2026-12-20 경보 카드 1단 압축 — 2중 박스 대신 카드와 한 덩어리로, 핵심 3줄 요약만 노출 ── */
+.tr-when { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-dir.tr-dir-flat { margin: 8px 0 0; padding: 0; border: 0; background: none; }
+.tr-dir-flat .tr-dir-scale { margin-top: 9px; }
+.tr-dir-flat .tr-dir-scale .mk { box-shadow: 0 0 0 2px var(--card); }
+.tr-sum { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; }
+.tr-sum li { display: flex; align-items: baseline; gap: 7px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.tr-sum li > b { flex: 0 0 auto; min-width: 46px; text-align: center; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.5; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-dim); white-space: nowrap; }
+.tr-sum li > span { flex: 1 1 auto; min-width: 0; word-break: keep-all; }
+.tr-sum li em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; }
+.tr-sum li small { font-size: 10.5px; color: var(--text-faint); }
+.tr-sum-split > b { color: var(--warn); border-color: rgba(255, 176, 32, .45); background: rgba(255, 176, 32, .10); }
+.tr-sum-ease > b { color: #35c46a; border-color: rgba(34, 197, 94, .4); background: rgba(34, 197, 94, .09); }
+.tr-sum-check > b { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+html[data-theme="light"] .tr-sum-split > b { color: #8a5a00; }
+html[data-theme="light"] .tr-sum-ease > b { color: #1a7f3c; }
+.tr-deep { margin-top: 11px; }
+.tr-deep > summary { font-size: 11.5px; }
+.tr-deep .note-body { font-size: 12px; line-height: 1.6; color: var(--text-dim); }
+.tr-deep .tr-deep-h { display: block; margin: 0 0 4px; font-size: 13px; color: var(--text); }
+.tr-deep .tr-dir-line { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.tr-deep .tr-dir-sub { margin: 7px 0 0; font-size: 11.8px; }
+.tr-deep .tr-key3 { margin: 9px 0 0; font-size: 12px; }
+.tr-deep-meta { margin: 8px 0 0 !important; font-size: 10.8px !important; color: var(--text-faint) !important; }
+
+/* 카드 안 접기(해석·설명) — 결론·숫자만 먼저 보이고 부연 설명은 펼쳐서 본다 */
+.tr-more { font-size: 11px; color: var(--text-faint); }
+.tr-more > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border: 1px solid var(--line-soft); border-radius: 999px; font-size: 10.5px; font-weight: 700; color: var(--text-faint); }
+.tr-more > summary::-webkit-details-marker { display: none; }
+.tr-more > summary::before { content: '\25B8'; font-size: 9px; }
+.tr-more[open] > summary::before { content: '\25BE'; }
+.tr-more[open] > summary { color: var(--text-dim); border-color: var(--text-faint); }
+.tr-more .tx { display: block; flex: 1 1 100%; margin-top: 5px; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.tr-dirline .tr-more { flex: 1 1 100%; }
+.tr-more-end { display: block; margin-top: 8px; }
+.tr-more-end > .tr-prog-line, .tr-more-end > .tr-adr-line, .tr-more-end > .tr-sf-line, .tr-more-end > .tp-why { margin-top: 6px; }
+.tp-more { margin-top: 5px; }
+
 /* 카드별 방향성 한 줄 */
 .tr-dirline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; margin: 0 0 10px; padding: 7px 10px; border-left: 3px solid var(--line); border-radius: 8px; background: var(--bg-soft); font-size: 12px; line-height: 1.5; color: var(--text-dim); }
 .tr-dirline.down { border-left-color: rgba(255, 82, 82, .7); }

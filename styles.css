@@ -6814,3 +6814,53 @@ html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
   .td9-cnote { padding: 6px 8px; }
   .td9-badge { margin-left: 3px; }
 }
+
+/* ---------- 📊 엘더 MACD 히스토그램 (2026-12-20) ----------
+   종목 발굴의 엘더 MACD 배지·매매 기준 한 줄·200일선/막대 상태, 차트의 매수·청산 화살표 요약 줄.
+   새 색을 만들지 않고 기존 --up/--down/--accent/--warn 만 쓴다(라이트·다크 대비 유지). */
+.elder-badge {
+  display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 800; line-height: 1.6; vertical-align: 1px; white-space: nowrap;
+  color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.elder-badge.today {
+  color: var(--warn); border-color: color-mix(in srgb, var(--warn) 48%, transparent);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+.elder-px { display: inline-block; font-size: 10.5px; font-weight: 700; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.elder-px b.up { color: var(--up); }
+.elder-px b.down { color: var(--down); }
+
+/* 매매 기준 한 줄 — 엘더 MACD 필터를 켰을 때만 보인다 */
+.elder-note {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  margin: 0 0 8px; padding: 7px 11px; border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--accent); border-radius: 8px; background: var(--bg-soft);
+  font-size: 11.5px; line-height: 1.5; color: var(--text-dim);
+}
+.elder-note-mark { font-weight: 800; color: var(--accent); white-space: nowrap; }
+.elder-note-rule { flex: 1 1 320px; color: var(--text); word-break: keep-all; }
+.elder-note-stat { color: var(--text-faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.elder-note-n { font-weight: 700; color: var(--text-dim); white-space: nowrap; }
+.elder-note-n b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* 차트 아래 요약 줄 — 매수·청산 이력, 현재 200일선·막대 상태, 화살표 켜기 */
+.elder-cnote {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 4px 0 2px; padding: 6px 10px; border: 1px solid var(--line-soft);
+  border-radius: 8px; background: var(--bg-soft); font-size: 11.5px; line-height: 1.5;
+}
+.elder-cnote.off { opacity: .78; }
+.elder-cnote-mark {
+  font-weight: 800; color: var(--accent); white-space: nowrap;
+  background: var(--accent-soft); border-radius: 999px; padding: 1px 8px;
+}
+.elder-cnote-body { flex: 1 1 260px; min-width: 0; color: var(--text-dim); word-break: keep-all; }
+.elder-cnote-body b { color: var(--text); }
+.elder-cnote-toggle { flex: 0 0 auto; padding: 2px 8px; font-size: 10.5px; }
+@media (max-width: 720px) {
+  .elder-note { padding: 6px 9px; font-size: 11px; }
+  .elder-cnote { padding: 6px 8px; }
+  .elder-badge { margin-left: 3px; }
+}

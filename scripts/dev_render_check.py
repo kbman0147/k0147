@@ -193,6 +193,7 @@ function parseEls(sel, html) {
   else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
   else if (sel === '[data-tech-td9]' || sel === '#chartBody [data-tech-td9]') attr = 'data-tech-td9';
+  else if (sel === '[data-tech-elder-macd]' || sel === '#chartBody [data-tech-elder-macd]') attr = 'data-tech-elder-macd';
   else if (sel === '[data-preset]') attr = 'data-preset';
   else if (sel === '[data-period]') attr = 'data-period';
   else if (sel === '.hm-tile') attr = 'data-sector';
@@ -1413,7 +1414,7 @@ try {
   out.vstrat.sep = shtml().indexOf('preset-sep') >= 0;
   out.vstrat.reason = { cards: shtml().indexOf('검증 전략') >= 0, note: shtml().indexOf('C7 시장·상대강도 11%') >= 0 };
   out.vstrat.trend = shtml().indexOf('strat-trend') >= 0;
-  ['dual', 'valqual', 'vcp', 'supply', 'td9'].forEach(function(id){
+  ['dual', 'valqual', 'vcp', 'supply', 'td9', 'elderMacd'].forEach(function(id){
     var btn = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === id; })[0];
     if (btn && btn._h && btn._h.click) btn._h.click();
     var h = shtml();
@@ -1498,9 +1499,11 @@ try {
     btn9._h.click();
     var mkAll = (__markers.candle || []);
     var mk = mkAll.length ? mkAll[mkAll.length - 1] : [];
-    if (mk.length && (buys9 + exits9) === 0) drawn9 = mk.length;
-    mk.forEach(function(m){ if (m.shape === 'arrowUp') { buys9++; if (!mb) mb = m; } });
-    mk.forEach(function(m){ if (m.shape === 'arrowDown') { exits9++; if (!mx) mx = m; } });
+    var t9up = mk.filter(function(m){ return m.shape === 'arrowUp' && String(m.text || '').indexOf('TD9') === 0; });
+    var t9dn = mk.filter(function(m){ return m.shape === 'arrowDown' && /^(10선 청산|손절|10일 정리)/.test(String(m.text || '')); });
+    if (mk.length && (buys9 + exits9) === 0) drawn9 = t9up.length + t9dn.length;
+    t9up.forEach(function(m){ buys9++; if (!mb) mb = m; });
+    t9dn.forEach(function(m){ exits9++; if (!mx) mx = m; });
     var ts9 = mk.map(function(m){ return String(m && m.time); });
     for (var i9 = 1; i9 < ts9.length; i9++) { if (ts9[i9] < ts9[i9 - 1]) { sorted9 = false; break; } }
     if (buys9 >= 1 && exits9 >= 1) break;
@@ -1520,16 +1523,93 @@ try {
   var pl9 = (__plines.candle || []);
   out.td9.riskLine = pl9.filter(function(p){ return p && String(p.title || '').indexOf('위험선') >= 0; }).length;
   out.td9.maLine = pl9.filter(function(p){ return p && String(p.title || '').indexOf('10일선') >= 0; }).length;
-  // 화살표 끄기 → 새 마커를 그리지 않는지(setMarkers 호출 횟수가 늘지 않음)
+  // 화살표 끄기 → 새 마커를 그리지 않는지(엘더 MACD 마커만 남고 TD 9 마커는 사라진다)
   out.td9.markCalls = (__markers.candle || []).length;
   var t9btn = (__parsed['#chartBody [data-tech-td9]'] || __parsed['[data-tech-td9]'] || [])[0];
   if (t9btn && t9btn._h && t9btn._h.click) t9btn._h.click();
-  out.td9.offCalls = (__markers.candle || []).length;
+  var mkAllAfter9 = (__markers.candle || []);
+  out.td9.offCalls = mkAllAfter9.length;
+  out.td9.offLeft = mkAllAfter9.length > out.td9.markCalls
+      ? (mkAllAfter9[mkAllAfter9.length - 1] || []).filter(function(m){ return String(m.text || '').indexOf('TD9') === 0; }).length
+      : -1;
   out.td9.offNote = ((__els['#chartBody'] || {})._html || '').indexOf('화살표 꺼짐') >= 0;
   if (t9btn && t9btn._h && t9btn._h.click) t9btn._h.click();   // 다시 켜기
   var b9b = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'td9'; })[0];
   if (b9b && b9b._h && b9b._h.click) b9b._h.click();           // 프리셋 끄기
 } catch (e) { out.errors.push('td9: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 📊 엘더 MACD 히스토그램 — 프리셋·배지·배너·현재 상태 + 차트 매수·청산 화살표 ----
+out.elder = {};
+try {
+  var sTabE = __tabEls.filter(function(t){ return t.getAttribute('data-tab') === 'screener'; })[0];
+  if (sTabE && sTabE._h && sTabE._h.click) sTabE._h.click();
+  var hE = function(){ return (__els['#screenBody'] || {})._html || ''; };
+  out.elder.presetChip = hE().indexOf('data-preset="elderMacd"') >= 0;
+  out.elder.chips = (hE().match(/data-preset="/g) || []).length;
+  var bE = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'elderMacd'; })[0];
+  if (bE && bE._h && bE._h.click) bE._h.click();
+  var hhE = hE();
+  out.elder.rows = (hhE.match(/<tr data-mkt=/g) || []).length;
+  out.elder.on = hhE.indexOf('class="preset on"') >= 0;
+  out.elder.note = hhE.indexOf('class="elder-note"') >= 0 && hhE.indexOf('382종목 51봉 백테스트') >= 0;
+  out.elder.badges = (hhE.match(/class="elder-badge/g) || []).length;
+  out.elder.px = (hhE.match(/class="elder-px"/g) || []).length;
+  out.elder.mobile = (hhE.match(/엘더 MACD 200일선 · 막대/g) || []).length;
+  out.elder.bad = hhE.indexOf('undefined') >= 0 || hhE.indexOf('NaN') >= 0;
+  var codesE = [];
+  (hhE.match(/data-target="stock:([A-Za-z0-9\.]+)"/g) || []).forEach(function(x){
+    var cd = x.replace(/^.*stock:/, '').replace(/[^A-Za-z0-9\.]/g, '');
+    if (codesE.indexOf(cd) < 0) codesE.push(cd);
+  });
+  codesE = codesE.slice(0, 10);
+  out.elder.tried = codesE;
+  var buysE = 0, exitsE = 0, mbE = null, mxE = null, sortedE = true, drawnE = 0, curE = -1, lineE = 0;
+  for (var ciE = 0; ciE < codesE.length; ciE++) {
+    var btnE = (__parsed['[data-target]'] || []).filter(function(b){ return b.getAttribute('data-target') === 'stock:' + codesE[ciE]; })[0];
+    if (!btnE || !btnE._h || !btnE._h.click) continue;
+    btnE._h.click();
+    var mkAllE = (__markers.candle || []);
+    var mkE = mkAllE.length ? mkAllE[mkAllE.length - 1] : [];
+    var eUp = mkE.filter(function(m){ return m.shape === 'arrowUp' && String(m.text || '').indexOf('엘더') === 0; });
+    var eDn = mkE.filter(function(m){ return m.shape === 'arrowDown' && /^(골든크로스 청산|200일선 손절|20봉 정리)/.test(String(m.text || '')); });
+    if (mkE.length && (buysE + exitsE) === 0) drawnE = eUp.length + eDn.length;
+    curE = (__plines.candle || []).filter(function(p){ return p && String(p.title || '').indexOf('엘더 200일선') >= 0; }).length;
+    if (curE > lineE) lineE = curE;
+    buysE += eUp.length; exitsE += eDn.length;
+    if (!mbE && eUp.length) mbE = eUp[0];
+    if (!mxE && eDn.length) mxE = eDn[0];
+    var tsE = mkE.map(function(m){ return String(m && m.time); });
+    for (var iE = 1; iE < tsE.length; iE++) { if (tsE[iE] < tsE[iE - 1]) { sortedE = false; break; } }
+    if (buysE >= 1 && exitsE >= 1) break;
+  }
+  var chE = (__els['#chartBody'] || {})._html || '';
+  out.elder.chartNote = chE.indexOf('class="elder-cnote"') >= 0;
+  out.elder.chartToggle = chE.indexOf('data-tech-elder-macd') >= 0;
+  out.elder.chartState = chE.indexOf('지금 200일선 ') >= 0 && chE.indexOf('막대 ') >= 0;
+  out.elder.chartBad = chE.indexOf('undefined') >= 0 || chE.indexOf('NaN') >= 0;
+  out.elder.markers = drawnE;
+  out.elder.buys = buysE;
+  out.elder.exits = exitsE;
+  out.elder.buyText = (mbE && mbE.text) || '';
+  out.elder.buyPos = (mbE && mbE.position) || '';
+  out.elder.exitText = (mxE && mxE.text) || '';
+  out.elder.exitPos = (mxE && mxE.position) || '';
+  out.elder.sorted = sortedE;
+  out.elder.ma200Line = lineE;
+  // 화살표 끄기 → 엘더 마커가 사라지고 요약줄이 '화살표 꺼짐'
+  out.elder.markCalls = (__markers.candle || []).length;
+  var eb = (__parsed['#chartBody [data-tech-elder-macd]'] || __parsed['[data-tech-elder-macd]'] || [])[0];
+  if (eb && eb._h && eb._h.click) eb._h.click();
+  var mkAfterE = (__markers.candle || []);
+  out.elder.offCalls = mkAfterE.length;
+  out.elder.offLeft = mkAfterE.length > out.elder.markCalls
+      ? (mkAfterE[mkAfterE.length - 1] || []).filter(function(m){ return String(m.text || '').indexOf('엘더') === 0; }).length
+      : -1;
+  out.elder.offNote = ((__els['#chartBody'] || {})._html || '').indexOf('화살표 꺼짐') >= 0;
+  if (eb && eb._h && eb._h.click) eb._h.click();   // 다시 켜기
+  var bEb = (__parsed['[data-preset]'] || []).filter(function(b){ return b.getAttribute('data-preset') === 'elderMacd'; })[0];
+  if (bEb && bEb._h && bEb._h.click) bEb._h.click();   // 프리셋 끄기
+} catch (e) { out.errors.push('elder: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 투자 기간 3단: ⚡ 1일단타 · 📈 중기보유 · 🏦 장기보유 ----
 out.period = {};
@@ -5689,7 +5769,7 @@ fetch = function(){ return {
             and 'data-skx="KOSPI"' in res["html"]["#screenBody"]
             and 'data-skx="KOSDAQ"' in res["html"]["#screenBody"]),
         ("스크리너 필터칩", "200일선 위" in res["html"]["#screenBody"]),
-        ("스크리너 프리셋 10종(기존 4 + 검증 전략 4 + C7 + TD 9)", res["html"]["#screenBody"].count("data-preset=") == 10),
+        ("스크리너 프리셋 11종(기존 4 + 검증 전략 4 + C7 + TD 9 + 엘더 MACD)", res["html"]["#screenBody"].count("data-preset=") == 11),
         ("스크리너 조건 11종(상대강도>지수·🏆 모의투자 보유 포함)", res["html"]["#screenBody"].count('data-tag=') == 11),
         ("🏆 팀별 발굴 선택줄(A~L 12팀 + 전체)", 'id="screenTeamSel"' in res["html"]["#screenBody"]
             and res["html"]["#screenBody"].count('<option value=') >= 13),
@@ -6481,7 +6561,7 @@ fetch = function(){ return {
         ("시장 추세 필터(코스피·S&P500 MA200)", bool((ss.get("market_trend") or {}).get("KR", {}).get("label"))
             and isinstance((ss.get("market_trend") or {}).get("KR", {}).get("above"), bool)
             and bool((ss.get("market_trend") or {}).get("US", {}).get("label"))),
-        ("전략 프리셋 10개·검증 그룹 구분", strat.get("presets") == 10 and bool(strat.get("sep"))),
+        ("전략 프리셋 11개·검증 그룹 구분", strat.get("presets") == 11 and bool(strat.get("sep"))),
         ("전략 프리셋 시장 추세 안내", bool(strat.get("trend"))),
         ("듀얼 모멘텀 프리셋 결과·배지", (strat.get("dual") or {}).get("rows", 0) >= 1
             and bool((strat.get("dual") or {}).get("on")) and bool((strat.get("dual") or {}).get("badge"))),
@@ -6568,7 +6648,7 @@ fetch = function(){ return {
         if _last and not _last[1] and (_n - 1 - _last[0]) <= 2:
             _td9_open += 1
     checks += [
-        ("📐 TD 9 프리셋 칩(매매 기준 배너 포함)", bool(_t9p.get("presetChip")) and (_t9p.get("chips") or 0) == 10),
+        ("📐 TD 9 프리셋 칩(매매 기준 배너 포함)", bool(_t9p.get("presetChip")) and (_t9p.get("chips") or 0) == 11),
         ("📐 TD 9 필터 건수 = 재계산 %d종목" % _td9_open, (_t9p.get("rows") or -1) == _td9_open and bool(_t9p.get("on"))),
         ("📐 TD 9 매매 기준 배너(백테스트 승률·평균)", bool(_t9p.get("note"))),
         ("📐 TD 9 배지·위험선/10일선 가격 표시", (_t9p.get("badges") or 0) >= max(1, (_t9p.get("rows") or 0))
@@ -6584,9 +6664,99 @@ fetch = function(){ return {
         ("📐 TD 9 위험선·10일선 수평선", (_t9p.get("riskLine") or 0) >= 1 and (_t9p.get("maLine") or 0) >= 1),
         ("📐 TD 9 차트 요약줄·화살표 토글", bool(_t9p.get("chartNote")) and bool(_t9p.get("chartToggle"))
             and not _t9p.get("chartBad")),
-        ("📐 TD 9 화살표 끄기 → 새 마커 없음", (_t9p.get("offCalls") or -1) == (_t9p.get("markCalls") or -2)
+        ("📐 TD 9 화살표 끄기 → TD 9 마커 사라짐", _t9p.get("offLeft") in (0, -1)
             and bool(_t9p.get("offNote"))),
     ]
+
+    # ---- 📊 엘더 MACD 히스토그램 — 화면과 같은 식으로 파이썬에서 다시 계산해 맞춘다 ----
+    _ep = res.get("elder") or {}
+
+    def _ema_p(vals, n):
+        out = [None] * len(vals)
+        k = 2.0 / (n + 1)
+        prev = None
+        for _i, _v in enumerate(vals):
+            if prev is None:
+                if _i == n - 1:
+                    prev = sum(vals[:n]) / n
+                    out[_i] = prev
+            else:
+                prev = _v * k + prev * (1 - k)
+                out[_i] = prev
+        return out
+
+    _elder_recent = 0
+    _elder_event_codes = 0
+    for _s in _mst:
+        _cl = ((_s.get("candles") or {}).get("close")) or []
+        _n = len(_cl)
+        if _n < 30:
+            continue
+        _ma = [None] * _n
+        if _n >= 200:
+            _acc = sum(_cl[:200])
+            _ma[199] = _acc / 200
+            for _i in range(200, _n):
+                _acc += _cl[_i] - _cl[_i - 200]
+                _ma[_i] = _acc / 200
+        _ef = _ema_p(_cl, 12)
+        _es = _ema_p(_cl, 26)
+        _ln = [None if (_ef[_i] is None or _es[_i] is None) else _ef[_i] - _es[_i] for _i in range(_n)]
+        _sv = _ema_p([x for x in _ln if x is not None], 9)
+        _sg = [None] * _n
+        _j = 0
+        for _i, _x in enumerate(_ln):
+            if _x is not None:
+                _sg[_i] = _sv[_j]
+                _j += 1
+        _hs = [None if (_ln[_i] is None or _sg[_i] is None) else _ln[_i] - _sg[_i] for _i in range(_n)]
+        _hold = False
+        _ei = -1
+        _cnt = 0
+        for _i in range(_n):
+            if _hs[_i] is None or _ma[_i] is None:
+                continue
+            if _hold:
+                _done = False
+                if _cl[_i] < _ma[_i] or _hs[_i] >= 0 or _i - _ei >= 20:
+                    _done = True
+                if _done:
+                    _cnt += 1
+                    _hold = False
+                continue
+            if (_hs[_i] < 0 and _hs[_i - 1] is not None and _hs[_i - 2] is not None
+                    and _hs[_i] > _hs[_i - 1] and _hs[_i - 1] < _hs[_i - 2] and _cl[_i] > _ma[_i]):
+                _hold = True
+                _ei = _i
+        if _hold:
+            _cnt += 1
+            if _n - 1 - _ei <= 2:
+                _elder_recent += 1
+        if _cnt:
+            _elder_event_codes += 1
+
+    checks += [
+        ("📊 엘더 MACD 프리셋 칩(매매 기준 배너 포함)", bool(_ep.get("presetChip")) and (_ep.get("chips") or 0) == 11),
+        ("📊 엘더 MACD 필터 건수 = 재계산 %d종목" % _elder_recent, (_ep.get("rows") or -1) == _elder_recent and bool(_ep.get("on"))),
+        ("📊 엘더 MACD 매매 기준 배너(백테스트 승률·평균)", bool(_ep.get("note"))),
+        ("📊 엘더 MACD 배지·200일선/막대 상태 표시", (_ep.get("badges") or 0) >= max(1, (_ep.get("rows") or 0))
+            and (_ep.get("px") or 0) >= 1 and bool(_ep.get("mobile"))),
+        ("📊 엘더 MACD 화면 undefined/NaN 없음", not _ep.get("bad")),
+        ("📊 엘더 MACD 종목 → 차트 매수 화살표(▲ belowBar)", (_ep.get("buys") or 0) >= 1
+            and _ep.get("buyPos") == "belowBar" and _ep.get("buyText") == "엘더 매수"),
+        ("📊 엘더 MACD 청산·손절 화살표(▼ aboveBar)", (_ep.get("exits") or 0) >= 1
+            and _ep.get("exitPos") == "aboveBar"
+            and any(k in str(_ep.get("exitText") or "") for k in ("골든크로스", "손절", "정리"))),
+        ("📊 엘더 MACD 화살표 시간 오름차순", bool(_ep.get("sorted"))),
+        ("📊 엘더 MACD 보유 중 200일선 손절선", (_ep.get("ma200Line") or 0) >= 1),
+        ("📊 엘더 MACD 차트 요약줄·현재 상태·화살표 토글", bool(_ep.get("chartNote")) and bool(_ep.get("chartToggle"))
+            and bool(_ep.get("chartState")) and not _ep.get("chartBad")),
+        ("📊 엘더 MACD 화살표 끄기 → 엘더 마커 사라짐", _ep.get("offLeft") in (0, -1)
+            and bool(_ep.get("offNote"))),
+    ]
+    # 참고: 이벤트가 하나라도 있는 종목 수는 필터(최근 3봉)보다 크다 — 데이터 이상 감지용
+    if _elder_event_codes < _elder_recent:
+        checks.append(("📊 엘더 MACD 이벤트 종목 수 일관성", False))
 
     # ---- 재무제표 기간 열: 가장 최근 연도·분기가 왼쪽 첫 열 ----
     fin_cols = res.get("finCols") or {}
@@ -7278,6 +7448,7 @@ fetch = function(){ return {
 
     print("\n== 검증 전략 프리셋 ==\n  " + json.dumps(res.get("vstrat") or {}, ensure_ascii=False))
     print("\n== 📐 TD 9 ==\n  " + json.dumps(res.get("td9") or {}, ensure_ascii=False))
+    print("\n== 📊 엘더 MACD ==\n  " + json.dumps(res.get("elder") or {}, ensure_ascii=False))
     print("\n== 🔥 C7 시장·상대강도 ==\n  " + json.dumps(res.get("c7") or {}, ensure_ascii=False))
 
     print("\n== 주요 지수 투자의견 요약 · 채권 탭 ==")

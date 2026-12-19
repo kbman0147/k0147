@@ -16,7 +16,7 @@
     syncing: false,
     region: 'ALL',           // 지수 카드 지역 필터
     tech: { ma: true, bb: true, macd: true, rsi: true, ichimoku: false, sr: true, fib: true, stoch: true,
-            vwap: false, supertrend: false, td9: true },   // td9 = 📐 TD 9 매수·매도 화살표
+            vwap: false, supertrend: false, td9: true, elderMacd: true },   // td9 = 📐 TD 9 · elderMacd = 📊 엘더 MACD 매수·청산 화살표
     c10mode: 'opt',          // 차트 점수 기준(opt 최적 가중치 / std 표준 가중치) — 종목 발굴·보유종목 공통
     period: '6M',            // 차트 기간 3M / 6M / 1Y
     company: null,           // 상세 리포트 객체
@@ -569,8 +569,8 @@
   var TECH_ORDER = ['ma', 'bb', 'macd', 'rsi', 'ichimoku'];
   var TECH_LABEL = { ma: '이동평균선', bb: '볼린저 밴드', macd: 'MACD', rsi: 'RSI', ichimoku: '일목균형표' };
   var BIAS_LABEL = { buy: '매수 우위', sell: '매도 우위', neutral: '중립' };
-  var OVERLAY_ORDER = ['sr', 'fib', 'vwap', 'supertrend', 'td9'];
-  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치', vwap: 'VWAP(20·60)', supertrend: '슈퍼트렌드', td9: '📐 TD 9 화살표' };
+  var OVERLAY_ORDER = ['sr', 'fib', 'vwap', 'supertrend', 'td9', 'elderMacd'];
+  var OVERLAY_LABEL = { sr: '지지·저항선', fib: '피보나치', vwap: 'VWAP(20·60)', supertrend: '슈퍼트렌드', td9: '📐 TD 9 화살표', elderMacd: '📊 엘더 MACD 화살표' };
   var PERIODS = [{ key: '3M', bars: 63, label: '3개월' }, { key: '6M', bars: 126, label: '6개월' },
                  { key: '1Y', bars: 250, label: '1년' }];
 
@@ -2433,6 +2433,11 @@
         if (v[0] === 'stock' && STATE.preset === 'td9') {
           var s0 = stockByCode(v[1]);
           if (s0 && _td9Of(s0)) STATE.tech.td9 = true;
+        }
+        /* 📊 엘더 MACD 필터에서 종목을 눌러 차트로 왔으면 엘더 MACD 화살표도 켜 둔다. */
+        if (v[0] === 'stock' && STATE.preset === 'elderMacd') {
+          var s1 = stockByCode(v[1]);
+          if (s1 && _elderMacdOf(s1)) STATE.tech.elderMacd = true;
         }
         switchTab('chart');
         pushHistory();      // 이미 차트 탭이어도 종목 이동을 히스토리에 남긴다
@@ -6666,6 +6671,128 @@
       '<b class="up">10일선 ' + (t.ma10 === null ? '—' : fmtPrice(t.ma10, cur) + ' (' + pct(t.targetPct, 1) + ')') + '</b></span>';
   }
 
+  /* ---------------------------------------------------------------- 📊 엘더 MACD 히스토그램 (2026-12-20)
+     알렉산더 엘더의 MACD 히스토그램 역발상 규칙 — TD 9 처럼 일봉 250봉만 있으면 브라우저에서 계산한다.
+     · 큰 흐름 필터: 종가가 200일 단순이동평균(MA200) 위인 종목만 진입.
+     · 지표: 표준 MACD(12, 26, 9) — hist = MACD선 - 시그널선.
+     · 진입: hist < 0 이면서 전일까지 막대가 길어지다(hist[i-1] < hist[i-2]) 오늘 처음 짧아지면(hist[i] > hist[i-1])
+       그날 종가에 매수. 보유 중에는 추가 매수하지 않는다.
+     · 청산: hist >= 0(골든크로스) 종가 청산 / 진입 후 20봉째까지 못 나오면 그 종가 정리 /
+       종가가 200일선 아래로 마감하면 즉시 손절.
+     함수 접두사 `_elderMacd` 는 수집기·다른 화면과 이름이 겹치지 않게 붙인 것이다. */
+  var ELDER_MAX_HOLD = 20;   // 진입 봉 + 20봉 = 20거래일 타임스탑
+  var ELDER_FEE = 0.25;      // 왕복 수수료·세금(%) — 순수익률 계산용
+  var ELDER_EXIT_LABEL = { golden: '골든크로스 청산', stop: '200일선 손절', time: '20봉 정리', open: '보유 중' };
+  var ELDER_CACHE = {};
+
+  /* 한 종목의 250봉 전체에서 엘더 MACD 사건(매수 → 청산)과 마지막 봉 현재 상태를 뽑는다. */
+  function _elderMacdRun(stock) {
+    var c = stock && stock.candles;
+    var closes = c && c.close;
+    var n = closes ? closes.length : 0;
+    var out = { n: n, events: [], last: null, current: null,
+      hist: null, histPrev: null, direction: null, ma200: null, above: null, ma200Pct: null, close: null };
+    if (n < 30) return out;
+    var ma200 = sma(closes, 200);
+    var hist = macdCalc(closes).hist;
+    var li = n - 1;
+    out.close = closes[li];
+    out.hist = hist[li];
+    out.histPrev = li > 0 ? hist[li - 1] : null;
+    out.ma200 = ma200[li];
+    if (out.hist !== null && out.histPrev !== null) {
+      out.direction = out.hist > out.histPrev ? 'up' : (out.hist < out.histPrev ? 'down' : 'flat');
+    }
+    if (out.ma200 !== null && out.close) {
+      out.above = out.close > out.ma200;
+      out.ma200Pct = (out.close / out.ma200 - 1) * 100;
+    }
+    var holding = false, entryIdx = -1, entryHist = null, entryPrev = null, entryMa = null;
+    for (var i = 0; i < n; i++) {
+      if (hist[i] === null || ma200[i] === null) continue;
+      if (holding) {
+        var exitType = null;
+        if (closes[i] < ma200[i]) exitType = 'stop';
+        else if (hist[i] >= 0) exitType = 'golden';
+        else if (i - entryIdx >= ELDER_MAX_HOLD) exitType = 'time';
+        if (exitType) {
+          var ret = (closes[i] / closes[entryIdx] - 1) * 100;
+          out.events.push({ entryIdx: entryIdx, entry: closes[entryIdx], ma200: entryMa,
+            hist: entryHist, histPrev: entryPrev,
+            exitIdx: i, exit: closes[i], exitType: exitType,
+            retPct: ret, netPct: ret - ELDER_FEE, hold: i - entryIdx });
+          holding = false;
+        }
+        continue;
+      }
+      if (hist[i] < 0 && hist[i - 1] !== null && hist[i - 2] !== null &&
+          hist[i] > hist[i - 1] && hist[i - 1] < hist[i - 2] && closes[i] > ma200[i]) {
+        holding = true; entryIdx = i; entryHist = hist[i]; entryPrev = hist[i - 1]; entryMa = ma200[i];
+      }
+    }
+    if (holding) {
+      var cuRet = (closes[li] / closes[entryIdx] - 1) * 100;
+      out.events.push({ entryIdx: entryIdx, entry: closes[entryIdx], ma200: entryMa,
+        hist: entryHist, histPrev: entryPrev,
+        exitIdx: null, exit: closes[li], exitType: 'open',
+        retPct: cuRet, netPct: cuRet - ELDER_FEE, hold: li - entryIdx });
+    }
+    out.last = out.events.length ? out.events[out.events.length - 1] : null;
+    if (out.last && out.last.exitIdx === null) {
+      out.current = { entryIdx: out.last.entryIdx, age: li - out.last.entryIdx,
+        entry: out.last.entry, close: closes[li], hist: out.hist, histPrev: out.histPrev,
+        direction: out.direction, ma200: out.ma200, above: out.above, ma200Pct: out.ma200Pct,
+        retPct: out.last.retPct };
+    }
+    return out;
+  }
+
+  /* 종목별 캐시 — 데이터(봉 수·마지막 봉)가 바뀌면 다시 계산한다. */
+  function _elderMacdHist(stock) {
+    var c = stock && stock.candles;
+    if (!c || !c.close || !c.close.length) {
+      return { n: 0, events: [], last: null, current: null, hist: null, histPrev: null,
+        direction: null, ma200: null, above: null, ma200Pct: null, close: null };
+    }
+    var key = String(stock.code || stock.key || stock.name || '') + '|' + c.close.length + '|' +
+      String((c.time && c.time[c.time.length - 1]) || '');
+    if (!ELDER_CACHE[key]) ELDER_CACHE[key] = _elderMacdRun(stock);
+    return ELDER_CACHE[key];
+  }
+
+  /* 지금 진입 신호(오늘 종가) 또는 최근 3거래일(당일~2봉 전) 안에 산 보유 포지션 — 아직 청산되지 않은 것만. */
+  function _elderMacdOf(s) {
+    var r = _elderMacdHist(s);
+    var cu = r.current;
+    if (!cu || cu.age > 2) return null;
+    return cu;
+  }
+
+  /* 표·카드에 붙는 엘더 MACD 배지 — 오늘 신호는 🔥, 1~2봉 전은 +1일/+2일. */
+  function _elderMacdBadge(s) {
+    var t = _elderMacdOf(s);
+    if (!t) return '';
+    var cur = s.market === 'US' ? 'USD' : 'KRW';
+    var head = t.age === 0 ? '엘더 MACD🔥' : '엘더 MACD+' + t.age + '일';
+    var tip = '엘더 MACD 히스토그램 — 200일선 ' + (t.above ? '위' : '아래') + ' (' + pct(t.ma200Pct, 1) + ')' +
+      ' · 음의 막대가 전일보다 처음 짧아진 날 종가 매수: ' + fmtPrice(t.entry, cur) +
+      ' · 지금 막대 ' + fmt(t.hist, 2) + ' (' + (t.direction === 'up' ? '▲ 축소' : (t.direction === 'down' ? '▼ 확대' : '보합')) + ')' +
+      ' · 200일선 ' + fmtPrice(t.ma200, cur);
+    return '<span class="elder-badge' + (t.age === 0 ? ' today' : '') + '" title="' + escHtml(tip) + '">📊 ' + head + '</span>';
+  }
+
+  /* 엘더 MACD 종목의 현재 상태 — 200일선 위/아래와 막대 방향. */
+  function _elderMacdInfo(s, opts) {
+    var t = _elderMacdOf(s);
+    if (!t) return '';
+    var small = !!(opts && opts.short);
+    var dirTxt = t.direction === 'up' ? '▲ 축소' : (t.direction === 'down' ? '▼ 확대' : '→ 보합');
+    return '<span class="elder-px" title="200일선 = 최근 200봉 종가 평균 · 막대 = MACD(12,26,9) 히스토그램 (음수면 파란 막대)">' +
+      '<b class="' + (t.above ? 'up' : 'down') + '">200일선 ' + (t.above ? '위 ' : '아래 ') + pct(t.ma200Pct, 1) + '</b>' +
+      (small ? ' · ' : '<br>') +
+      '<b class="' + (t.direction === 'up' ? 'up' : 'down') + '">막대 ' + fmt(t.hist, 2) + ' ' + dirTxt + '</b></span>';
+  }
+
   function targetUpside(s) {
     var c = s.consensus || {};
     if (!c.target || !s.close) return null;
@@ -6878,6 +7005,23 @@
         var t = _td9Of(s);
         if (!t) return '';
         return '위험선 ' + pct(t.riskPct, 1) + ' · 10일선 ' + (t.ma10 === null ? '—' : pct(t.targetPct, 1));
+      } },
+    /* 📊 엘더 MACD 히스토그램 — 200일선 위에서 음의 막대가 처음 짧아지는 날 사서 골든크로스 날 파는 단기 스윙 */
+    { id: 'elderMacd', group: 'verified', label: '📊 엘더 MACD',
+      hint: '엘더 MACD 히스토그램 — 200일선 위 · 음의 막대가 전일보다 처음 짧아진 날 종가 매수 · hist≥0 골든크로스 청산(20봉 타임스탑) · 200일선 이탈 손절',
+      test: function (s) { return !!_elderMacdOf(s); },
+      score: function (s) {
+        var t = _elderMacdOf(s);
+        if (!t) return -999;
+        var prev = (t.histPrev === null || t.histPrev === undefined) ? t.hist : t.histPrev;
+        var recover = t.entry ? (t.hist - prev) / t.entry * 1000 : 0;   // 막대가 하루 만에 줄어든 폭
+        return 1000 - t.age * 400 + recover;   // 오늘 신호 → 1일 전 → 2일 전 순
+      },
+      badge: function (s) {
+        var t = _elderMacdOf(s);
+        if (!t) return '';
+        return '200일선 ' + (t.above ? '위 ' : '아래 ') + pct(t.ma200Pct, 1) + ' · 막대 ' +
+          (t.direction === 'up' ? '▲축소' : (t.direction === 'down' ? '▼확대' : '보합'));
       } }
   ];
 
@@ -7965,6 +8109,17 @@
       '</div>';
   }
 
+  /* 📊 엘더 MACD 필터를 켰을 때 표 위에 붙는 매매 기준 한 줄 — 규칙과 백테스트 실측치를 같이 보여 준다.
+     백테스트는 250봉 중 200일선이 계산되는 구간(2026-10-08~12-18, 51봉 · 382종목)에서 돌린 값이다. */
+  function elderMacdNoteHtml(n) {
+    return '<div class="elder-note">' +
+      '<span class="elder-note-mark">📊 엘더 MACD 히스토그램</span>' +
+      '<span class="elder-note-rule">200일선 위 · 음의 막대가 전일보다 처음 짧아진 날 종가 매수 → hist≥0 골든크로스 청산(20봉 타임스탑) · 200일선 이탈 손절</span>' +
+      '<span class="elder-note-stat">382종목 51봉 백테스트 승률 38.2% · 평균 -2.79% · 순 -3.04% · PF 0.55</span>' +
+      (n ? '<span class="elder-note-n">오늘·최근 3봉 신호 <b>' + n + '</b>종목 (미청산 보유 중)</span>' : '') +
+      '</div>';
+  }
+
   function renderScreener() {
     if (STATE.asset === undefined) STATE.asset = 'ALL';
     if (STATE.timing === undefined) STATE.timing = 'ALL';
@@ -8133,6 +8288,7 @@
     var above200 = stocks.filter(function (s) { var p = ma200Pos(s); return p !== null && p > 0; }).length;
     var leadN = stocks.filter(function (s) { var c = c7Of(s); return !!(c && c.lead); }).length;
     var td9N = stocks.filter(function (s) { return !!_td9Of(s); }).length;
+    var elderN = stocks.filter(function (s) { return !!_elderMacdOf(s); }).length;
 
     var sumHtml = '<div class="screen-summary">' +
       '<div class="ss-top"><b class="ss-count">' + stocks.length + '</b><span class="ss-unit">종목</span>' +
@@ -8147,6 +8303,7 @@
       (above200 ? '<span class="ss-stat">200일선 위 <b>' + above200 + '</b></span>' : '') +
       (leadN ? '<span class="ss-stat c7">C7 주도 <b>' + leadN + '</b></span>' : '') +
       (td9N ? '<span class="ss-stat td9">📐 TD 9 <b>' + td9N + '</b></span>' : '') +
+      (elderN ? '<span class="ss-stat elder">📊 엘더 MACD <b>' + elderN + '</b></span>' : '') +
       '</span></div>' +
       '</div>';
 
@@ -8203,7 +8360,7 @@
           '<span class="scr-mup ' + (up === null ? '' : cls(up)) + '">목표 ' + (up === null ? '—' : pct(up, 1)) + '</span>' +
           (pbadge ? '<span class="strat-badge">' + pbadge + '</span>' : '') +
           (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : etfBadge()) : '') +
-          c7Badge(s) + _td9Badge(s) + ptNameFlag(s, pr).replace(/class="pt-flag /g, 'class="scr-mflag ') +
+          c7Badge(s) + _td9Badge(s) + _elderMacdBadge(s) + ptNameFlag(s, pr).replace(/class="pt-flag /g, 'class="scr-mflag ') +
           '<button type="button" class="scr-mtoggle" data-scr-toggle="' + s.code + '" aria-expanded="' + (mOpen ? 'true' : 'false') + '" aria-controls="' + mId + '">' +
             (mOpen ? '접기 ▴' : '상세보기 ▾') + '</button>' +
         '</div>' +
@@ -8220,6 +8377,7 @@
             '<div class="wide"><span>추천 기간</span><b>' + periodBadge(showId, pv) + '</b></div>' +
             '<div><span>등락률</span><b class="' + cls(s.change_pct) + '">' + pct(s.change_pct) + '</b></div>' +
             (_td9Of(s) ? '<div class="wide"><span>📐 TD 9 위험선 · 목표</span><b>' + _td9Prices(s, { short: true }) + '</b></div>' : '') +
+            (_elderMacdOf(s) ? '<div class="wide"><span>📊 엘더 MACD 200일선 · 막대</span><b>' + _elderMacdInfo(s, { short: true }) + '</b></div>' : '') +
           '</div>' +
           (pwhy ? '<p class="scr-mdwhy">' + escHtml(pwhy) + '</p>' : '') +
           '<div class="scr-mdact">' +
@@ -8233,7 +8391,7 @@
         '<td class="rank-cell">' + (pr.pteam ? ptRankCell(pr.pteam) : rankCell(pr.rank, pr.value)) + '</td>' +
         '<td class="name-cell" data-target="stock:' + s.code + '">' + s.name +
         (isEtfAsset(s) ? (STATE.asset === 'ALL' ? '' : ' ' + etfBadge()) : '') +
-        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) + ' ' + _td9Badge(s) + ' ' + ptNameFlag(s, pr) +
+        (STATE.asset === 'ALL' ? ' ' + marketBadge(s) : '') + ' ' + c7Badge(s) + ' ' + _td9Badge(s) + ' ' + _elderMacdBadge(s) + ' ' + ptNameFlag(s, pr) +
         '<small>' + s.code + ' · ' + (s.market === 'KR' ? (s.krx || '국내') : '미국') + ' · ' + (s.sector || '') + '</small></td>' +
         '<td>' + triPill(kind, null, 'sm scr-sig') + '</td>' +
         '<td class="scr-reason per-cell" title="' + escHtml(screenReason(s)) + '">' + periodBadge(showId, pv) +
@@ -8277,6 +8435,7 @@
       (!STATE.data.strategy_summary ? '<span class="preset-warn">검증 전략 지표는 다음 데이터 갱신부터 표시됩니다</span>' : '') +
       '</div>' +
       (preset && preset.id === 'td9' ? td9NoteHtml(td9N) : '') +
+      (preset && preset.id === 'elderMacd' ? elderMacdNoteHtml(elderN) : '') +
       '<div class="env-strip">' + stratTrendHtml() + weightModeBarHtml() + macroBarHtml() + riseLinkHtml() + '</div>' +
       '<details class="scr-filter-box"' + (filtOpen ? ' open' : '') + '><summary>필터 · 조건' +
       '<span class="hint">' + (applied ? applied + '개 적용 중' : '전체 보기') + '</span></summary>' +
@@ -8317,6 +8476,7 @@
         '순위 = 차트·타이밍 27% + 목표가 여력 18% + 수급·거래량 13% + 실적·밸류 13% + 검증 전략 18% + C7 시장·상대강도 11%. ' +
         'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주), 지수가 200일선 아래면 매수 강도를 낮깁니다. ' +
         '📐 TD 9 = 톰 디마크의 9 카운트 — 종가가 4봉 전 종가보다 낮은 날이 9번 이어지고 그 사이 -10% 이상 빠졌으면 완성(완성 당일부터 2봉 전까지 보여 줌). 위험선은 그 9봉 중 저가가 가장 낮았던 캔들의 저가 - 그 캔들의 변동폭, 목표는 10일선(최근 10봉 종가 평균)입니다. 배지의 %는 기간 낙폭입니다. ' +
+        '📊 엘더 MACD = 표준 MACD(12,26,9) 히스토그램이 0선 아래에서 전일까지 길어지다가 오늘 처음 짧아진 날(히스토그램 상승 전환) 종가가 200일선 위면 매수 — 진입 당일부터 2봉 전까지 보여 줍니다. hist가 0 이상(골든크로스)이 되는 날 청산, 20봉째까지 청산이 없으면 그 종가로 정리, 종가가 200일선 아래로 내려가면 손절입니다. 백테스트는 250봉 중 200일선이 계산되는 뒤 51봉(2026-10-08~12-18, 382종목) 구간, 왕복 0.25% 비용을 차감한 순수익률 기준입니다 — 표본이 짧고 200일선 이탈 손절(107건, 평균 -10.12%)이 많아 이 구간 실측은 마이너스였습니다. ' +
         'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.' +
         (teamView ? ' 🏆 ' + teamView.key + '팀 발굴 = 모의투자 ' + teamView.key + '팀과 같은 기준으로 거른 뒤 그 팀 순서로 정렬했습니다 — ' +
           teamView.style + ' · ' + teamView.rule + '. 진입 기준 ' + (teamView.min ? fmt(teamView.min, 0) + '점 이상' : '없음(조건만)') +
@@ -13625,6 +13785,45 @@
       '<span class="td9-cnote-body">' + hist + (now ? ' · <b>' + now + '</b>' : '') + '</span>' + toggle + '</div>';
   }
 
+  /* 📊 엘더 MACD 차트 요약 — 차트 아래 한 줄: 이 종목의 매수·청산 이력, 현재 상태(200일선·막대), 화살표 켜고 끄기. */
+  function elderMacdChartNoteHtml(o, cur) {
+    if (!o || !o.candles || !o.candles.time || cur.kind !== 'stock') return '';
+    var r = _elderMacdHist(o);
+    var on = STATE.tech.elderMacd;
+    var toggle = '<button type="button" class="chip elder-cnote-toggle' + (on ? ' on' : '') + '" data-tech-elder-macd="1"' +
+      ' title="일봉 차트에 엘더 MACD 매수(▲)·청산/손절(▼) 화살표와 보유 중 200일선 손절선을 그립니다">' +
+      (on ? '📊 화살표 켜짐' : '📊 화살표 꺼짐') + '</button>';
+    var stateTxt;
+    if (r.above === null || r.above === undefined) {
+      stateTxt = '200일선 계산 전(보관 봉 200개 미만)';
+    } else {
+      var dirTxt = r.direction === 'up' ? '▲ 축소' : (r.direction === 'down' ? '▼ 확대' : '→ 보합');
+      stateTxt = '지금 200일선 ' + (r.above ? '위 ' : '아래 ') + pct(r.ma200Pct, 1) +
+        ' · 막대 ' + fmt(r.hist, 2) + ' (' + dirTxt + (r.hist < 0 ? ', 0선 아래' : ', 0선 위') + ')';
+    }
+    if (!r.events.length) {
+      return '<div class="elder-cnote off"><span class="elder-cnote-mark">📊 엘더 MACD</span>' +
+        '<span class="elder-cnote-body">최근 250봉(200일선 확보 구간) 안에 엘더 MACD 매수 신호가 없었습니다. · ' + stateTxt + '</span>' + toggle + '</div>';
+    }
+    var closed = r.events.filter(function (e) { return e.exitIdx !== null; });
+    var wins = closed.filter(function (e) { return e.retPct > 0; }).length;
+    var avg = closed.length ? closed.reduce(function (a, e) { return a + e.retPct; }, 0) / closed.length : null;
+    var last = r.events[r.events.length - 1];
+    var tm = o.candles.time;
+    var hist = '매수 ▲ ' + r.events.length + '회 · 청산 ▼ ' + closed.length + '회';
+    if (closed.length) hist += ' · 승률 ' + fmt(wins / closed.length * 100, 0) + '% · 평균 ' + pct(avg, 2);
+    var now = '';
+    if (r.current) {
+      now = '<b>' + (r.current.age === 0 ? '오늘 신호 — 종가 진입·보유 중' : '진입 ' + r.current.age + '봉 전 · 보유 중') + '</b>';
+    } else if (last.exitIdx !== null) {
+      now = '최근 ' + (tm[last.entryIdx] ? kstDate(tm[last.entryIdx]) : '—') + ' 매수 → ' +
+        (tm[last.exitIdx] ? kstDate(tm[last.exitIdx]) : '—') + ' ' + ELDER_EXIT_LABEL[last.exitType] + ' ' + pct(last.retPct, 1);
+    }
+    return '<div class="elder-cnote">' +
+      '<span class="elder-cnote-mark">📊 엘더 MACD</span>' +
+      '<span class="elder-cnote-body">' + hist + (now ? ' · ' + now : '') + ' · ' + stateTxt + '</span>' + toggle + '</div>';
+  }
+
   function renderChartTab() {
     /* 수집 데이터에 일봉이 없는 ETF — 일봉을 즉석 조회하는 동안은 요약 카드를 먼저 보여 준다.
        자동 재시도는 첫 조회 한 번뿐 — 실패하면 안내 + [다시 시도] 버튼만 남긴다(무한 반복 방지). */
@@ -13805,6 +14004,7 @@
           '<div id="priceChart"></div>' +
           chartShapeHtml(cur) +
           td9ChartNoteHtml(o, cur) +
+          elderMacdChartNoteHtml(o, cur) +
           rsiPane +
           macdPane +
           stochPane +
@@ -13899,6 +14099,14 @@
         STATE.tech.td9 = !STATE.tech.td9;
         renderChartTab();
         showToast(STATE.tech.td9 ? 'TD 9 매수·청산 화살표를 켰습니다' : 'TD 9 화살표를 껐습니다');
+      });
+    });
+    /* 📊 엘더 MACD 차트 요약 줄의 화살표 켜기·끄기 */
+    $$('#chartBody [data-tech-elder-macd]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.tech.elderMacd = !STATE.tech.elderMacd;
+        renderChartTab();
+        showToast(STATE.tech.elderMacd ? '엘더 MACD 매수·청산 화살표를 켰습니다' : '엘더 MACD 화살표를 껐습니다');
       });
     });
 
@@ -14622,9 +14830,10 @@
     candleSeries.setData(candles);
     if (STATE.chartLive) STATE.chartLive.series = candleSeries;
 
-    /* 📐 TD 9 매수·매도 화살표 — 250봉 전체에서 계산한 사건을 화면 구간(3M/6M/1Y)에 맞춰 찍는다.
-       매수 = TD 9(-10%) 완성 봉 아래 ▲ / 청산·손절 = 그 봉 위 ▼. 끄기는 '차트 표시' 칩에서 한다. */
+    /* 📐 TD 9 · 📊 엘더 MACD 매수·청산 화살표 — 250봉 전체에서 계산한 사건을 화면 구간(3M/6M/1Y)에 맞춰 찍는다.
+       두 지표가 함께 켜져 있으면 마커를 한 배열로 합쳐 setMarkers 를 한 번만 부른다(나중 호출이 앞의 마커를 덮어쓴다). */
     var td9h = (cur.kind === 'stock' && STATE.tech.td9) ? _td9Hist(o) : null;
+    var elderH = (cur.kind === 'stock' && STATE.tech.elderMacd) ? _elderMacdHist(o) : null;
 
     // 전체 구간 지표 → 표시 구간으로 자름
     var ma5 = tail(sma(c.close, 5)), ma20 = tail(sma(c.close, 20));
@@ -14726,10 +14935,10 @@
       candleSeries.createPriceLine({ price: prev, color: cssVar('--text-faint'), lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: '' });
     }
 
-    /* 📐 TD 9 — 화살표 + 지금 살아 있는 포지션의 위험선·10일선 */
+    /* 📐 TD 9 · 📊 엘더 MACD — 화살표 + 지금 살아 있는 포지션의 기준선 */
+    var allTimes = (c.time || []).map(kstDate);
+    var marks = [];
     if (td9h && td9h.events.length) {
-      var allTimes = (c.time || []).map(kstDate);
-      var marks = [];
       td9h.events.forEach(function (ev) {
         if (ev.entryIdx >= start && allTimes[ev.entryIdx]) {
           marks.push({ time: allTimes[ev.entryIdx], position: 'belowBar', color: '#ef4444', shape: 'arrowUp', size: 1.6,
@@ -14741,10 +14950,23 @@
             text: TD9_EXIT_LABEL[ev.exitType] + ' ' + pct(ev.retPct, 1) });
         }
       });
+    }
+    if (elderH && elderH.events.length) {
+      elderH.events.forEach(function (ev) {
+        if (ev.entryIdx >= start && allTimes[ev.entryIdx]) {
+          marks.push({ time: allTimes[ev.entryIdx], position: 'belowBar', color: '#ef4444', shape: 'arrowUp', size: 1.6,
+            text: '엘더 매수' });
+        }
+        if (ev.exitIdx !== null && ev.exitIdx >= start && allTimes[ev.exitIdx]) {
+          marks.push({ time: allTimes[ev.exitIdx], position: 'aboveBar',
+            color: (ev.exitType === 'stop' ? '#f59e0b' : (ev.exitType === 'time' ? '#a78bfa' : '#3b82f6')), shape: 'arrowDown', size: 1.6,
+            text: ELDER_EXIT_LABEL[ev.exitType] + ' ' + pct(ev.retPct, 1) });
+        }
+      });
+    }
+    if (marks.length) {
       marks.sort(function (a, b) { return String(a.time) < String(b.time) ? -1 : (String(a.time) > String(b.time) ? 1 : 0); });
-      if (marks.length) {
-        try { if (typeof candleSeries.setMarkers === 'function') candleSeries.setMarkers(marks); } catch (eM) {}
-      }
+      try { if (typeof candleSeries.setMarkers === 'function') candleSeries.setMarkers(marks); } catch (eM) {}
     }
     if (td9h && td9h.current) {
       var cu9 = td9h.current;
@@ -14756,6 +14978,11 @@
         candleSeries.createPriceLine({ price: cu9.ma10, color: '#3b82f6', lineWidth: 1, lineStyle: 2,
           axisLabelVisible: true, title: 'TD 10일선(목표)' });
       }
+    }
+    /* 📊 엘더 MACD — 보유 중(미청산)이면 200일선 손절선을 수평선으로 표시 */
+    if (elderH && elderH.current && inBand(elderH.current.ma200)) {
+      candleSeries.createPriceLine({ price: elderH.current.ma200, color: '#38bdf8', lineWidth: 1, lineStyle: 2,
+        axisLabelVisible: true, title: '엘더 200일선(손절)' });
     }
 
     var charts = [priceChart];

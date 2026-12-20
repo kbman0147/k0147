@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261220-6" />
+<link rel="stylesheet" href="styles.css?v=20261220-7" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -100,14 +100,14 @@
 
   <!-- ③ ⚡ 추세·유동성 (추세전환감지 + 수급 + 글로벌 유동성 + 국채·금리) -->
   <div class="subnav" data-group="trend" role="tablist" aria-label="추세·유동성 하위 메뉴" hidden>
-    <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">⚡ </span>추세전환감지</button>
+    <button class="subtab is-active" data-tab="reversal" role="tab" aria-selected="true"><span class="s-ico" aria-hidden="true">🔬 </span>수급 현미경</button>
     <button class="subtab" data-tab="supply" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">📊 </span>수급·프로그램</button>
     <button class="subtab" data-tab="liquidity" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">💧 </span>글로벌 유동성</button>
     <button class="subtab" data-tab="bonds" role="tab" aria-selected="false"><span class="s-ico" aria-hidden="true">🏦 </span>국채·금리차</button>
   </div>
   <section class="panel" id="panel-reversal" role="tabpanel" aria-labelledby="tab-trend" data-group="trend" hidden>
     <div class="panel-head">
-      <h2>⚡ 추세전환감지</h2>
+      <h2>🔬 장중 수급 현미경</h2>
     </div>
     <div id="trAlert"></div>
     <div id="trLive" class="rt-live" hidden></div>
@@ -279,6 +279,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261220-6"></script>
+<script src="app.js?v=20261220-7"></script>
 </body>
 </html>

@@ -274,6 +274,8 @@ function parseEls(sel, html) {
   else if (sel === '[data-hmsort]') attr = 'data-hmsort';
   else if (sel === '[data-hmmore]') attr = 'data-hmmore';
   else if (sel === '[data-tr-tab]') attr = 'data-tr-tab';
+  else if (sel === '[data-trx-inv]') attr = 'data-trx-inv';
+  else if (sel === '[data-trx-market]') attr = 'data-trx-market';
   else if (sel === '[data-dt-filter]') attr = 'data-dt-filter';
   else if (sel === '[data-screenmore]') attr = 'data-screenmore';
   else if (sel === '[data-skx]') attr = 'data-skx';
@@ -722,6 +724,90 @@ try {
   out.reversal.chartOpened = !!(__els['#panel-chart'] && __els['#panel-chart'].hidden === false);
   out.reversal.chartName = ((__els['#chartBody'] || {})._html || '').slice(0, 200);
 } catch (e) { out.errors.push('reversal: ' + (e && e.stack ? e.stack : e)); }
+
+// ---- 🔬 추세·유동성 장중 수급 현미경 (1~3단계) ----
+out.trx = {};
+try {
+  var __trxBox = __els['#reversalBody'];
+  var __trxRb = (__trxBox || {})._html || '';
+  var __trxAb = (__els['#trAlert'] || {})._html || '';
+  var __trxIf = DATA.intraday_flow || {};
+  var __trxPts = (__trxIf.points || []).filter(function (p) { return p && p.slot; });
+  var __trxHead = __trxRb.split('trx-more')[0] || '';
+  var __trxS2 = __trxHead.split('trx-s2')[1] || '';
+  out.trx = {
+    flowline: __trxRb.indexOf('trx-flowline') >= 0 && __trxRb.indexOf('수급 궤적') >= 0
+      && __trxRb.indexOf('업종·종목') >= 0 && __trxRb.indexOf('전환 경보') >= 0
+      && __trxRb.indexOf('1단계') >= 0 && __trxRb.indexOf('2단계') >= 0 && __trxRb.indexOf('3단계') >= 0,
+    steps: (__trxRb.match(/class="card mf-step trx-step trx-s[123]"/g) || []).length,
+    order: __trxRb.indexOf('trx-s1') >= 0 && __trxRb.indexOf('trx-s2') > __trxRb.indexOf('trx-s1')
+      && __trxRb.indexOf('trx-s3') > __trxRb.indexOf('trx-s2')
+      && __trxRb.indexOf('trx-more') > __trxRb.indexOf('trx-s3'),
+    noAlert: __trxAb.indexOf('tr-alert') < 0 && __trxAb.indexOf('오늘의 행동') < 0 && __trxAb.indexOf('종합 ') < 0,
+    s1Title: __trxRb.indexOf('주체별 장중 수급 흐름') >= 0,
+    s1Cells: (((__trxHead.split('trx-s2')[0] || '').match(/class="trx-cell /g)) || []).length,
+    s1Chart: (__trxHead.split('trx-s2')[0].match(/class="trx-line"/g) || []).length,
+    s1Fallback: __trxHead.indexOf('trx-fallback') >= 0,
+    s1Notice: __trxHead.indexOf('장중 30분마다 실시간 궤적이 자동 기록됩니다') >= 0,
+    s1Mk: (__trxHead.match(/data-trx-market="/g) || []).length,
+    s1Points: __trxPts.length,
+    s1Turns: (__trxHead.match(/class="trx-turn /g) || []).length,
+    s1Mini: __trxHead.indexOf('class="trx-mini"') >= 0,
+    s2Title: __trxHead.indexOf('주체별 집중 업종') >= 0,
+    s2Tabs: (__trxHead.match(/data-trx-inv="/g) || []).length,
+    s2Lists: (__trxS2.match(/class="trx-list /g) || []).length,
+    s2TopRows: (__trxS2.match(/class="trx-row /g) || []).length,
+    s2StockLinks: (__trxS2.match(/data-target="stock:/g) || []).length,
+    s2Pair: (__trxS2.match(/class="trx-pair /g) || []).length,
+    s2PairTitles: __trxS2.indexOf('외인·기관 동반 쌍끌이 TOP 3') >= 0
+      && __trxS2.indexOf('개인만 순매수 TOP 3') >= 0,
+    s3Title: __trxHead.indexOf('리얼타임 추세전환') >= 0 && __trxHead.indexOf('유동성 체력') >= 0,
+    s3Metrics: (__trxHead.match(/class="trx-metric /g) || []).length,
+    s3Sigs: (__trxHead.match(/class="trx-sig (up|mid|down)">(강세|경계|이탈)</g) || []).length,
+    s3Keys: ['비차익 프로그램', '외국인 선물', 'ADR 상승/하락', '신용 / 예탁금', '글로벌 유동성', '국채 금리차'].every(function (t) {
+      return __trxHead.indexOf(t) >= 0;
+    }),
+    s3SigSum: (__trxHead.match(/class="trx-sigsum"/g) || []).length === 1,
+    fold: __trxRb.indexOf('<details class="mf-more trx-more"') >= 0 && __trxRb.indexOf('📖 자세히 보기') >= 0,
+    foldHolds: __trxHead.indexOf('tr-alert') < 0
+      && (__trxRb.split('📖 자세히 보기')[1] || '').indexOf('tr-dirline') >= 0,
+    foldClosed: __trxRb.indexOf('<details class="mf-more trx-more" open') < 0,
+    newsFoot: __trxRb.indexOf('제목 키워드만 셈') >= 0,
+    bad: /undefined|NaN/.test(__trxRb) || /undefined|NaN/.test(__trxAb)
+  };
+  // 2단계 투자 주체 탭 전환 — '기관' 탭
+  var __itTab = (__trxBox ? __trxBox.querySelectorAll('[data-trx-inv]') : []).filter(function (b) {
+    return b.getAttribute('data-trx-inv') === 'institution';
+  })[0];
+  out.trx.invTab = !!__itTab;
+  if (__itTab && __itTab._h && __itTab._h.click) __itTab._h.click();
+  var __rb4 = (__els['#reversalBody'] || {})._html || '';
+  out.trx.afterInv = {
+    on: (__rb4.match(/class="trx-tab on" aria-selected="true" data-trx-inv="institution"/g) || []).length,
+    title: __rb4.indexOf('기관 순매수 TOP 3') >= 0,
+    bad: /undefined|NaN/.test(__rb4)
+  };
+  // 1단계 시장 필터 — '코스피' 칩
+  var __mkTab = (__trxBox ? __trxBox.querySelectorAll('[data-trx-market]') : []).filter(function (b) {
+    return b.getAttribute('data-trx-market') === 'kospi';
+  })[0];
+  out.trx.mkTab = !!__mkTab;
+  if (__mkTab && __mkTab._h && __mkTab._h.click) __mkTab._h.click();
+  var __rb5 = (__els['#reversalBody'] || {})._html || '';
+  out.trx.afterMk = {
+    on: (__rb5.match(/data-trx-market="kospi" aria-pressed="true"/g) || []).length,
+    bad: /undefined|NaN/.test(__rb5)
+  };
+  // 원복(외국인 · 합계)
+  var __fiTab = (__trxBox ? __trxBox.querySelectorAll('[data-trx-inv]') : []).filter(function (b) {
+    return b.getAttribute('data-trx-inv') === 'foreign';
+  })[0];
+  if (__fiTab && __fiTab._h && __fiTab._h.click) __fiTab._h.click();
+  var __alTab = (__trxBox ? __trxBox.querySelectorAll('[data-trx-market]') : []).filter(function (b) {
+    return b.getAttribute('data-trx-market') === 'all';
+  })[0];
+  if (__alTab && __alTab._h && __alTab._h.click) __alTab._h.click();
+} catch (e) { out.errors.push('trx: ' + (e && e.stack ? e.stack : e)); }
 
 // ---- 🎯 오늘의 종목 탭 ----
 out.daytrading = {};
@@ -7620,6 +7706,9 @@ fetch = function(){ return {
 
     # ---- ⚡ 추세전환감지 ----
     _rv = res.get("reversal") or {}
+    _tx = res.get("trx") or {}
+    _tx_ai = _tx.get("afterInv") or {}
+    _tx_am = _tx.get("afterMk") or {}
     # 외국인 누적 순매수 추이 기간 전환 기대값 — foreign_trend(200일) + series 우선 병합, 선택 기간 첫날부터 누적
     _sup = _d0.get("supply") or {}
     _tf_by = {}
@@ -7647,10 +7736,34 @@ fetch = function(){ return {
     checks += [
         ("② 외국인 누적 순매수 추이 기간별 계산(5·14·20·60·200일 — 200일 현물 누적까지 이어짐)",
          _tf_ok and all((_tfp.get(str(_p)) or {}).get("n") == _tf_exp[_p][0] for _p in (5, 14, 20, 60, 200))),
-        ("⚡ 추세전환감지 데이터(trend_reversal) 존재", bool(_rv.get("has"))),
-        (f"종합 경보 카드(등급 '{_rv.get('grade')}' {_rv.get('score')}점)", bool(_rv.get("alert")) and bool(_rv.get("grade"))),
-        ("경보 카드 핵심 근거 3줄", _rv.get("key3Lines") == 3 and _rv.get("key3") == 3),
-        ("5개 신호 상태 배지(①~⑤)", _rv.get("chips") == 5),
+        ("⚡ 추세·유동성 데이터(trend_reversal) 존재", bool(_rv.get("has"))),
+        # 🔬 장중 수급 현미경 (2026-12-20 개편) — 1·2·3단계 + '📖 자세히 보기'
+        ("🔬 3단계 흐름 안내('1단계 수급 궤적 → 2단계 업종·종목 → 3단계 전환 경보')",
+         bool(_tx.get("flowline"))),
+        (f"🔬 1→2→3단계 카드 {_tx.get('steps')}개 · 아래 '📖 자세히 보기' 기본 접힘",
+         _tx.get("steps") == 3 and bool(_tx.get("order")) and bool(_tx.get("fold"))
+         and bool(_tx.get("foldClosed")) and bool(_tx.get("foldHolds"))),
+        ("🔬 상단 종합 점수·'오늘의 행동' 카드 제거(오늘의 판단과 중복 제거)",
+         bool(_tx.get("noAlert"))),
+        (f"1단계 ⏱️ 주체별 장중 수급 흐름 — 주체 3칸 · 시장 칩 {_tx.get('s1Mk')}개 · 궤적 {_tx.get('s1Points')}포인트",
+         bool(_tx.get("s1Title")) and (_tx.get("s1Cells") or 0) >= 3 and _tx.get("s1Mk") == 3),
+        (f"1단계 궤적 차트/대체 안내 — 선 {_tx.get('s1Chart')} · 변곡 태그 {_tx.get('s1Turns')} · 폴백 {bool(_tx.get('s1Fallback'))}",
+         ((_tx.get("s1Points") or 0) >= 2 and (_tx.get("s1Chart") or 0) == 3)
+         or ((_tx.get("s1Points") or 0) == 0 and bool(_tx.get("s1Fallback")) and bool(_tx.get("s1Notice")))
+         or ((_tx.get("s1Points") or 0) == 1 and not _tx.get("s1Chart"))),
+        (f"2단계 🔬 주체별 집중 업종 & 종목 — 주체 탭 {_tx.get('s2Tabs')}개 · TOP3 목록 {_tx.get('s2Lists')}개 · 행 {_tx.get('s2TopRows')}개",
+         bool(_tx.get("s2Title")) and _tx.get("s2Tabs") == 3 and _tx.get("s2Lists") == 4
+         and 6 <= (_tx.get("s2TopRows") or 0) <= 12),
+        (f"2단계 쌍끌이 vs 개인만 순매수 비교 {_tx.get('s2Pair')}칸 · 종목→차트 링크 {_tx.get('s2StockLinks')}개",
+         _tx.get("s2Pair") == 2 and bool(_tx.get("s2PairTitles")) and (_tx.get("s2StockLinks") or 0) >= 1),
+        (f"2단계 '기관' 탭 전환 → '{_tx_ai.get('title')}' · 선택 유지 {_tx_ai.get('on')}",
+         bool(_tx.get("invTab")) and _tx_ai.get("on") == 1 and bool(_tx_ai.get("title"))
+         and not _tx_ai.get("bad")),
+        (f"3단계 🚨 리얼타임 추세전환 · 유동성 체력 — 핵심 지표 {_tx.get('s3Metrics')}칸 · 변곡 태그 {_tx.get('s3Sigs')}개",
+         bool(_tx.get("s3Title")) and _tx.get("s3Metrics") == 6 and bool(_tx.get("s3Keys"))
+         and _tx.get("s3Sigs") == 6 and bool(_tx.get("s3SigSum"))),
+        (f"3단계 변곡 신호(강세/경계/이탈) · 1단계 시장 필터 '코스피' 전환 {_tx_am.get('on')}",
+         bool(_tx.get("mkTab")) and (_tx_am.get("on") or 0) >= 1 and not _tx_am.get("bad")),
         ("① 해외 선행 4개 지표(선물 2·VIX·환율)", _rv.get("leadItems") == 4),
         ("② 수급 변곡 4행", _rv.get("supplyRows") == 4),
         ("③ 시장 체력 ADR 게이지", bool(_rv.get("adrBar"))),
@@ -7658,8 +7771,9 @@ fetch = function(){ return {
          (_rv.get("warnTotal") or 0) > 0 and (_rv.get("catchTotal") or 0) > 0),
         ("④ 하락/상승 전환 탭 2개·전환 동작", _rv.get("radarTabs") == 2 and bool(_rv.get("afterCatch"))),
         ("추세 전환 감지 가이드 5개(⑤ 뉴스·이슈 포함)", _rv.get("guideItems") == 5),
-        ("경보 카드 '지금 시장의 방향성' 결론·눈금·확인 조건", bool(_rv.get("dirBlock")) and bool(_rv.get("dirWatch"))),
-        ("신호 5칸이 방향(하락/전환/상승)으로 표시", (_rv.get("dirChips") or 0) == 5),
+        ("①~⑤ 상세 카드(해외 선행·수급 조합·레이더·뉴스·업종) '📖 자세히 보기' 접기 안 보존",
+         bool(_tx.get("fold")) and bool(_tx.get("foldHolds")) and _rv.get("leadItems") == 4
+         and _rv.get("supplyRows") == 4 and (_rv.get("radarRows") or 0) > 0),
         ("② 외국인 4조합 카드 4칸 + '지금 여기' 1칸", (_rv.get("comboChips") or 0) == 4
          and bool(_rv.get("comboOn"))),
         ("② 프로그램 차익·비차익 분리", (_rv.get("progCells") or 0) == 2 and bool(_rv.get("progArb"))),
@@ -7677,9 +7791,7 @@ fetch = function(){ return {
          bool(_rv.get("newsCard")) and (_rv.get("newsScore") or 0) == 1
          and 2 <= (_rv.get("newsRows") or 0) <= 3 and (_rv.get("newsTags") or 0) == (_rv.get("newsRows") or 0)
          and (_rv.get("newsBar") or 0) == 1 and bool(_rv.get("newsCounts"))),
-        (f"ⓘ 상세 근거 안 ⑤ 뉴스·이슈 감성 — 대표 헤드라인 {_rv.get('newsFoldHeads')}건 + 키워드 한계 1줄",
-         bool(_rv.get("newsFold")) and 2 <= (_rv.get("newsFoldHeads") or 0) <= 3
-         and bool(_rv.get("newsLimit"))),
+        ("⑤ 뉴스·이슈 키워드 한계 1줄(상세 접기 안 카드)", bool(_tx.get("newsFoot"))),
         (f"⑤ 뉴스·이슈가 종합 14%로 반영 — 신호 {_rv.get('signalKeys')} · 가중치 합 {_rv.get('weightSum')}%"
          f" · 등급 '{_rv.get('newsLevel')}' {_rv.get('newsDataScore')}점",
          _rv.get("signalKeys") == 'leading,supply,breadth,radar,news'
@@ -7692,10 +7804,8 @@ fetch = function(){ return {
          and (_rv.get("histHits") or 0) >= 15 and _rv.get("histDots") == _rv.get("histHits")),
         ("⑤ '어제 대비' 한 줄 요약 · 경보 바로 아래 배치",
          bool(_rv.get("histSum")) and bool(_rv.get("histCardFirst"))),
-        (f"✅ 오늘의 행동 배너 '{_rv.get('actTitle')}' — {_rv.get('actDesc')}",
-         bool(_rv.get("actBanner")) and bool(_rv.get("actTitle")) and bool(_rv.get("actDesc"))
-         and _rv.get("actKey") in ("sell2", "buy2", "buy1", "cut1", "watch")
-         and ("직전 거래일" in (_rv.get("actMeta") or "")) and "점" in (_rv.get("actMeta") or "")),
+        ("첫 화면 간결성 — 종합 점수·'오늘의 행동' 없이 1·2·3단계 카드만",
+         bool(_tx.get("noAlert")) and _tx.get("steps") == 3),
         ("✅ 행동 판정 5분기(안정 2차 본격 매집·보유 / 주의↑ 1차 선행 매집 / 주의↓ 1차 선행 익절·축소 / 주의= 관망 / 경고 2차 전면 방어·매도)",
          bool((_rv.get("actCases") or {}).get("ok"))),
         (f"✓ 점수 방향 0=나쁨·100=좋음 — 종합 '{_rv.get('grade')}' {_rv.get('score')}점 · 20일 등급과 일치",
@@ -7703,9 +7813,9 @@ fetch = function(){ return {
         (f"✓ ⑤ 그래프 구간 띠 위→아래 초록·노랑·빨강({_rv.get('bandsOrder')}) · Y축 눈금 {_rv.get('axisTicks')}개(0/33/67/100)",
          _rv.get("bandsOrder") == 'class="band lv2",class="band lv1",class="band lv0"'
          and (_rv.get("axisTicks") or 0) == 4),
-        (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 4단계 가이드 구간 · 방향성 게이지 반전({_rv.get('gaugeLeft')}%)",
+        (f"✓ ⑤ 범례 새 구간(안정 67~100 · 경고 0~33) · 4단계 가이드 구간(상세 접기 안)",
          '안정 67~100' in (_rv.get("legend") or '') and '경고 0~33' in (_rv.get("legend") or '')
-         and bool(_rv.get("phaseRanges")) and bool(_rv.get("gaugeOk"))),
+         and bool(_rv.get("phaseRanges"))),
         (f"✓ ⑧ 장중 타임라인 점수도 새 기준({_rv.get('intlN')}칸) · 마지막 '{_rv.get('intlLast')}'",
          bool(_rv.get("intlScoresOk")) and (_rv.get("intlN") or 0) >= 1),
         (f"⑤ 2단계 시점 배지 — 1차매집 {_rv.get('mkBuy1')}·2차매집 {_rv.get('mkBuy2')}·1차축소 {_rv.get('mkCut1')}·"
@@ -7744,6 +7854,8 @@ fetch = function(){ return {
          and len((_rv.get("pfAfter") or {}).get("states") or []) == (_rv.get("pfAfter") or {}).get("holdings")
          and not (_rv.get("pfAfter") or {}).get("bad")),
         ("추세전환감지 undefined/NaN 없음", not _rv.get("bad")),
+        ("🔬 장중 수급 현미경 undefined/NaN 없음(탭·시장 필터 전환 뒤 포함)",
+         not _tx.get("bad") and not _tx_ai.get("bad") and not _tx_am.get("bad")),
     ]
 
     # ---- 🎯 오늘의 종목 ----
@@ -7866,6 +7978,8 @@ fetch = function(){ return {
     _rvp = dict(res.get("reversal") or {})
     _rvp.pop("chartName", None)
     print("  " + json.dumps(_rvp, ensure_ascii=False))
+    print("\n== 🔬 장중 수급 현미경 ==")
+    print("  " + json.dumps(res.get("trx") or {}, ensure_ascii=False))
 
     print("\n== 🔥 매집 세력 포착 ==")
     rv = dict(res.get("rise") or {})

@@ -6536,6 +6536,89 @@ def collect_foreign_trend(spot: Optional[Dict[str, Any]] = None,
     return meta
 
 
+def _intraday_flow_slot(now_kst: dt.datetime) -> Optional[str]:
+    """KST 시각 → 30분 슬롯 라벨(HH:MM).
+    · 09:00~15:29 는 30분 내림(09:00, 09:30, ... 15:00), 15:30~16:59 는 마감 슬롯 '15:30'.
+    · 그 밖(장 시작 전·마감 뒤)은 None — 기록하지 않는다."""
+    m = now_kst.hour * 60 + now_kst.minute
+    if m < 9 * 60 or m >= 17 * 60:
+        return None
+    if m >= 15 * 60 + 30:
+        return "15:30"
+    sm = (m // 30) * 30
+    return "%02d:%02d" % (sm // 60, sm % 60)
+
+
+def _sum_num(*vals: Any) -> Optional[float]:
+    ok = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return round(sum(ok), 1) if ok else None
+
+
+def update_intraday_flow(prev_flow: Optional[Dict[str, Any]],
+                         spot: Dict[str, Any], fut_row: Optional[Dict[str, Any]],
+                         program: Dict[str, Any], bizdate: Optional[str],
+                         stale_note: Optional[str],
+                         indices: Optional[List[Dict[str, Any]]] = None,
+                         now_kst: Optional[dt.datetime] = None) -> Dict[str, Any]:
+    """장중 투자자별 수급 스냅샷 누적(intraday_flow).
+    평일 09:00~15:30 KST 에 수집기가 돌 때마다 30분 슬롯별로 1개씩 기록한다.
+    · 당일 KST 시각별 외국인·기관·개인 코스피/코스닥 현물 + 외국인 선물 + 비차익 순매수
+    · 새 거래일이 시작되면 그날 기록만 남기고 초기화, 같은 슬롯은 최신 값으로 덮어쓴다(중복 방지).
+    · 휴장일·장 시작 전·마감 후에는 직전 거래일 기록을 그대로 둔다(값을 만들지 않는다)."""
+    now = now_kst or dt.datetime.now(KST)
+    today = now.date().isoformat()
+    today_compact = now.strftime("%Y%m%d")
+    base = prev_flow if isinstance(prev_flow, dict) else {}
+    points = [p for p in (base.get("points") or []) if isinstance(p, dict) and p.get("slot")]
+    out: Dict[str, Any] = {
+        "date": base.get("date") or today,
+        "updated_at": now.isoformat(timespec="seconds"),
+        "slot_minutes": 30,
+        "unit": {"spot": "억원", "futures": "계약", "program": "억원"},
+        "points": points,
+        "note": ("평일 09:00~15:30 KST 30분 간격 수집 때마다 당일 투자자별 순매수(코스피·코스닥 현물), "
+                 "외국인 선물, 프로그램 비차익 순매수 스냅샷을 시각 슬롯별 1개씩 기록합니다. "
+                 "새 거래일이 시작되면 초기화하고 같은 시각 슬롯은 최신 값으로 덮어씁니다. "
+                 "휴장일·장 시작 전·마감 후에는 직전 거래일 기록을 그대로 둡니다."),
+    }
+    slot = _intraday_flow_slot(now)
+    valid = (now.weekday() < 5 and slot is not None and not stale_note
+             and bool(bizdate) and str(bizdate) == today_compact)
+    if not valid:
+        return out
+    if out["date"] != today:                 # 새 거래일 → 초기화
+        out["date"] = today
+        out["points"] = []
+    k = spot.get("KOSPI") or {}
+    q = spot.get("KOSDAQ") or {}
+    f = fut_row or {}
+    pk = program.get("KOSPI") or {}
+    pq = program.get("KOSDAQ") or {}
+    idx_map: Dict[str, Any] = {}
+    for it in (indices or []):
+        if isinstance(it, dict) and it.get("key") in ("KOSPI", "KOSDAQ"):
+            idx_map[it["key"]] = {"close": it.get("close"), "change_pct": it.get("change_pct")}
+    point = {
+        "slot": slot,
+        "time": now.strftime("%H:%M"),
+        "kospi": {"foreign": num(k.get("foreign")), "institution": num(k.get("institution")),
+                  "personal": num(k.get("personal"))},
+        "kosdaq": {"foreign": num(q.get("foreign")), "institution": num(q.get("institution")),
+                   "personal": num(q.get("personal"))},
+        "futures": {"foreign": num(f.get("foreign")), "institution": num(f.get("institution")),
+                    "personal": num(f.get("personal"))},
+        "program": {"non_arb": _sum_num(pk.get("non_arbitrage"), pq.get("non_arbitrage")),
+                    "arb": _sum_num(pk.get("arbitrage"), pq.get("arbitrage")),
+                    "total": _sum_num(pk.get("total"), pq.get("total"))},
+        "index": idx_map,
+        "collected_at": now.isoformat(timespec="seconds"),
+    }
+    out["points"] = [p for p in out["points"] if p.get("slot") != slot] + [point]
+    out["points"].sort(key=lambda p: str(p.get("slot") or ""))
+    out["date"] = today
+    return out
+
+
 def collect_supply(prev_history: List[Dict[str, Any]],
                    prev_supply: Optional[Dict[str, Any]] = None,
                    indices: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -6693,6 +6776,10 @@ def collect_supply(prev_history: List[Dict[str, Any]],
                                     (prev_supply or {}).get("foreign_trend_meta") or None)
     f_trend_meta = {k: v for k, v in f_trend.items() if k != "rows"}
 
+    # 장중 수급 궤적 — 평일 09:00~15:30 KST 30분 슬롯별 스냅샷 누적(새 날짜 초기화·같은 슬롯 덮어쓰기)
+    intraday_flow = update_intraday_flow((prev_supply or {}).get("intraday_flow"),
+                                         spot, fut_row, program, bizdate, stale_note, indices)
+
     return {
         "bizdate": bizdate,
         "note": stale_note,
@@ -6714,6 +6801,8 @@ def collect_supply(prev_history: List[Dict[str, Any]],
         "options": option_flow,
         "series": flow_series,
         "history": history,
+        # 장중 수급 궤적(1단계 현미경) — 당일 KST 시각 슬롯별 투자자별 스냅샷
+        "intraday_flow": intraday_flow,
         # 외국인 누적 순매수 추이 — 과거→현재(오래된 순) 정렬 리스트 + 메타
         "foreign_trend": f_trend.get("rows") or [],
         "foreign_trend_meta": f_trend_meta,
@@ -6727,6 +6816,8 @@ def collect_supply(prev_history: List[Dict[str, Any]],
             "베이시스는 '코스피200 선물 종가 − 코스피200 현물지수 종가'로 계산한 단순 차이입니다(이론가·조정 베이시스 아님).",
             "선물 미결제약정·투자자별 만기 구조·장중 수급은 공개 API로 제공되지 않아 수집하지 않습니다(추정치 생성 없음).",
             "일별 수급 이력은 이 스크립트가 실행될 때마다 하루씩 누적되므로, 최초 실행 시에는 1일치만 존재합니다.",
+            "장중 수급 궤적(intraday_flow)은 평일 09:00~15:30 KST 30분 슬롯마다 그 시점의 누적 순매수 스냅샷을 "
+            "1개씩 기록한 것입니다(같은 슬롯은 덮어쓰기, 새 거래일에 초기화). 휴장일·장 시작 전에는 기록하지 않습니다.",
         ],
     }
 
@@ -9276,6 +9367,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prev_data["fx"] = _mf_fx
         prev_data["bonds"] = _mf_bonds
         prev_data["supply"] = _mf_supply
+        prev_data["intraday_flow"] = _mf_supply.get("intraday_flow") or prev_data.get("intraday_flow") or {}
         # 지수 항목에 above_ma200·ma200_gap_pct·ret_60d_pct 를 다시 채운다(전체 수집 경로와 같은 주석 — C7 필터가 읽는다).
         try:
             apply_c7_filter(prev_data.get("stocks") or [], _mf_indices)
@@ -9767,6 +9859,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "sectors_kr": kr_sectors,
         "themes_kr": kr_themes,
         "supply": supply,
+        "intraday_flow": supply.get("intraday_flow") or prev.get("intraday_flow") or {},
         "stocks": stocks,
         "volume_surge": volume_surge,
         "strategy_summary": strategy,

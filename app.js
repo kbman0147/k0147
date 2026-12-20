@@ -75,6 +75,9 @@
     decCloseCache: null,     // 🕒 오늘 종가 매수 후보(D·E·K·L팀) 계산 캐시
     decWatchCache: null,     // 🎯 오늘 관심 종목 TOP 5 계산 캐시(오늘 신호·팀 후보·단기신호 통합)
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
+    trxInvestor: 'foreign',  // 🔬 장중 수급 현미경 2단계 — 보고 있는 주체(foreign/institution/personal)
+    trxMarket: 'all',        // 🔬 장중 수급 현미경 1단계 — 시장 필터(all/kospi/kosdaq)
+    trxMoreOpen: false,      // 🔬 장중 수급 현미경 — '📖 자세히 보기' 펼침 유지
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
     krrPeriod: 'daily',      // 그 시계열의 집계 주기(일·주·월·분기·연)
@@ -9927,7 +9930,7 @@
       scale +
       '<ol class="dec-reasons">' + reasons + '</ol>' +
       '<div class="dec-hero-btns">' +
-        '<button type="button" class="dec-chip" data-dec-go="reversal">⚡ 추세전환감지</button>' +
+        '<button type="button" class="dec-chip" data-dec-go="reversal">🔬 수급 현미경</button>' +
         '<button type="button" class="dec-chip" data-dec-go="liquidity">💧 유동성·채권</button>' +
         '<button type="button" class="dec-chip" data-dec-go="supply">📊 수급·프로그램</button>' +
         '<button type="button" class="dec-chip" data-dec-go="report">📋 종합 투자 리포트</button>' +
@@ -9993,7 +9996,7 @@
     return decStep(1, '장 날씨 &amp; 위험도', '추세전환감지 — 해외 선물·VIX·환율·하락 전환 종목 수',
       { text: (c.g.label || '—') + ' ' + (c.s1 === null ? '' : fmt(c.s1, 0) + '점'),
         tone: c.g.level === 2 ? 'b-lv2' : (c.g.level === 0 ? 'b-lv0' : 'b-lv1') },
-      body, { view: 'reversal', label: '⚡ 추세전환감지에서 신호 5개 보기' });
+      body, { view: 'reversal', label: '🔬 수급 현미경에서 보기' });
   }
 
   /* 2단계 — 큰 물줄기(유동성·채권) */
@@ -12667,6 +12670,445 @@
       '</div></article>';
   }
 
+  /* ================================================================
+     🔬 추세·유동성 — 장중 수급 현미경 (1~3단계)
+     1단계 ⏱️ 주체별 장중 수급 흐름 · 2단계 🔬 주체별 집중 업종 & 종목
+     · 3단계 🚨 리얼타임 추세전환 · 유동성 체력
+     · 첫 화면에는 핵심 숫자·방향 태그·TOP 3 만 두고, 부가 설명은 '📖 자세히 보기' 접기 안으로.
+     ================================================================ */
+  var TRX_INV = [
+    { key: 'foreign', name: '외국인', color: '#e5484d', field: 'f' },
+    { key: 'institution', name: '기관', color: '#2f6fed', field: 'i' },
+    { key: 'personal', name: '개인', color: '#f0a02c', field: 'p' }
+  ];
+  function trxNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  function trxEok(v) {
+    if (v === null || v === undefined || !isFinite(v)) return '—';
+    return trEok(v);
+  }
+  function trxBig(vEok) {          // 억원 → '88.0조' / '9,000억'
+    if (vEok === null || vEok === undefined || !isFinite(vEok)) return '—';
+    if (Math.abs(vEok) >= 10000) return fmt(vEok / 10000, 1) + '조';
+    return fmt(vEok, 0) + '억';
+  }
+  function trxDirTag(v) {
+    if (v === null || v === undefined || !isFinite(v) || v === 0) return { cls: 'mid', word: '보합' };
+    return v > 0 ? { cls: 'up', word: '순매수' } : { cls: 'down', word: '순매도' };
+  }
+  function trxSigWord(sig) { return sig === 'up' ? '강세' : (sig === 'down' ? '이탈' : '경계'); }
+  function trxBizShort(s) {
+    s = String(s || '');
+    if (/^\d{8}$/.test(s)) return s.slice(4, 6) + '.' + s.slice(6, 8);
+    return trShortDate(s);
+  }
+
+  /* ── 1단계: 주체별 장중 수급 데이터 ─────────────────────────────── */
+  function trxPtVal(p, inv, mk) {
+    var k = (p || {}).kospi || {}, q = (p || {}).kosdaq || {};
+    var kv = trxNum(k[inv]), qv = trxNum(q[inv]);
+    if (mk === 'kospi') return kv;
+    if (mk === 'kosdaq') return qv;
+    if (kv === null && qv === null) return null;
+    return (kv || 0) + (qv || 0);
+  }
+  function trxSpotVal(spot, inv, mk) {
+    var s = spot || {}, k = s.KOSPI || {}, q = s.KOSDAQ || {};
+    var kv = trxNum(k[inv]), qv = trxNum(q[inv]);
+    if (mk === 'kospi') return kv;
+    if (mk === 'kosdaq') return qv;
+    if (kv === null && qv === null) return null;
+    return (kv || 0) + (qv || 0);
+  }
+  function trxHist5(hist, inv, mk) {
+    var rows = (hist || []).slice(-5);
+    var sum = 0, hit = 0;
+    rows.forEach(function (h) {
+      var k = (h || {}).kospi || {}, q = (h || {}).kosdaq || {};
+      var arr = mk === 'kospi' ? [k[inv]] : (mk === 'kosdaq' ? [q[inv]] : [k[inv], q[inv]]);
+      arr.forEach(function (v) { v = trxNum(v); if (v !== null) { sum += v; hit++; } });
+    });
+    return { sum: hit ? sum : null, n: rows.length,
+      from: rows.length ? trxBizShort(rows[0].date) : '', to: rows.length ? trxBizShort(rows[rows.length - 1].date) : '' };
+  }
+
+  function trxFlowSvg(points, mk) {
+    var pts = (points || []).filter(function (p) { return p && p.slot; });
+    if (pts.length < 2) return '';
+    var W = 340, H = 150, pl = 36, pr = 8, pt = 8, pb = 20;
+    function minuteOf(slot) {
+      var m = String(slot || '').match(/^(\d{2}):(\d{2})$/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
+    }
+    var t0 = minuteOf(pts[0].slot), t1 = minuteOf(pts[pts.length - 1].slot);
+    var span = Math.max(1, t1 - t0);
+    var series = {}, allVals = [0];
+    TRX_INV.forEach(function (inv) {
+      series[inv.key] = pts.map(function (p) {
+        var v = trxPtVal(p, inv.key, mk);
+        if (v !== null) allVals.push(v);
+        return { slot: p.slot, v: v, x: (minuteOf(p.slot) - t0) / span };
+      });
+    });
+    var vmax = Math.max.apply(null, allVals), vmin = Math.min.apply(null, allVals);
+    if (vmax === vmin) { vmax += 1; vmin -= 1; }
+    var pad = (vmax - vmin) * 0.08;
+    vmax += pad; vmin -= pad;
+    var iw = W - pl - pr, ih = H - pt - pb;
+    function X(x) { return pl + x * iw; }
+    function Y(v) { return pt + (vmax - v) / (vmax - vmin) * ih; }
+    var out = '<svg class="trx-svg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="주체별 장중 순매수 궤적">';
+    [vmax, 0, vmin].forEach(function (v, i) {
+      var y = Y(v);
+      out += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" ' +
+        (i === 1 ? 'class="trx-zero"' : 'class="trx-grid"') + '/>';
+      out += '<text x="' + (pl - 4) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" class="trx-ax">' +
+        fmt(Math.round(v), 0) + '</text>';
+    });
+    var xi = [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+    xi.forEach(function (i, n) {
+      var x = X(series.foreign[i].x);
+      var anchor = n === 1 ? 'middle' : (n === 0 ? 'start' : 'end');
+      out += '<text x="' + x.toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + anchor + '" class="trx-ax">' + escHtml(pts[i].slot) + '</text>';
+    });
+    TRX_INV.forEach(function (inv) {
+      var d = series[inv.key], seg = [];
+      d.forEach(function (p) { if (p.v !== null) seg.push(X(p.x).toFixed(1) + ',' + Y(p.v).toFixed(1)); });
+      if (seg.length >= 2) {
+        out += '<polyline class="trx-line" points="' + seg.join(' ') + '" fill="none" stroke="' + inv.color +
+          '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
+      }
+      d.forEach(function (p) {
+        if (p.v === null) return;
+        out += '<circle cx="' + X(p.x).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="' +
+          (pts.length <= 12 ? 2 : 1.2) + '" fill="' + inv.color + '"/>';
+      });
+    });
+    return out + '</svg>';
+  }
+
+  /* 꺾임 변곡점 태그 — 오전 매도→오후 순매수 전환 같은 방향 변화만 뽑는다. */
+  function trxTurns(points, mk) {
+    var out = [];
+    TRX_INV.forEach(function (inv) {
+      var pts = [];
+      (points || []).forEach(function (p) {
+        var v = trxPtVal(p, inv.key, mk);
+        if (v !== null) pts.push({ slot: p.slot, v: v });
+      });
+      if (pts.length < 2) return;
+      var first = pts[0].v, last = pts[pts.length - 1].v, TH = 300;
+      function flipAt(sign) {
+        for (var i = 0; i < pts.length; i++) if ((sign > 0 && pts[i].v > 0) || (sign < 0 && pts[i].v < 0)) return pts[i];
+        return pts[pts.length - 1];
+      }
+      if (first < 0 && last > 0) {
+        var sw = flipAt(1), hr = Number(String(sw.slot).slice(0, 2));
+        out.push({ cls: 'up', text: hr >= 12
+          ? (inv.name + ' 오전 매도 → 오후 순매수 전환 (' + sw.slot + ')')
+          : (inv.name + ' 순매도 → ' + sw.slot + ' 순매수 전환') });
+      } else if (first > 0 && last < 0) {
+        var sw2 = flipAt(-1), hr2 = Number(String(sw2.slot).slice(0, 2));
+        out.push({ cls: 'down', text: hr2 >= 12
+          ? (inv.name + ' 오전 매수 → 오후 순매도 전환 (' + sw2.slot + ')')
+          : (inv.name + ' 순매수 → ' + sw2.slot + ' 순매도 전환') });
+      } else if (first <= 0 && last <= 0) {
+        if (last > first + TH) out.push({ cls: 'up', text: inv.name + ' 매도 축소' });
+        else if (last < first - TH) out.push({ cls: 'down', text: inv.name + ' 매도 확대' });
+        else out.push({ cls: 'down', text: inv.name + ' 순매도 지속' });
+      } else {
+        if (last > first + TH) out.push({ cls: 'up', text: inv.name + ' 매수 확대' });
+        else if (last < first - TH) out.push({ cls: 'mid', text: inv.name + ' 매수 축소' });
+        else out.push({ cls: 'up', text: inv.name + ' 순매수 지속' });
+      }
+    });
+    return out;
+  }
+
+  function trxStep1Html(d, blk) {
+    d = d || {}; blk = blk || {};
+    var f = d.intraday_flow || {}, sup = d.supply || {};
+    var mk = STATE.trxMarket || 'all';
+    var pts = (f.points || []).filter(function (p) { return p && p.slot; }).slice().sort(function (a, b) {
+      return String(a.slot).localeCompare(String(b.slot));
+    });
+    var hasPts = pts.length > 0;
+    var last = hasPts ? pts[pts.length - 1] : null;
+    var cells = TRX_INV.map(function (inv) {
+      var v = hasPts ? trxPtVal(last, inv.key, mk) : trxSpotVal(sup.spot, inv.key, mk);
+      var tag = trxDirTag(v);
+      return '<div class="trx-cell ' + tag.cls + '">' +
+        '<span class="k">' + inv.name + '</span>' +
+        '<b class="v">' + trxEok(v) + '</b>' +
+        '<span class="trx-dir ' + tag.cls + '">' + tag.word + '</span></div>';
+    }).join('');
+    var mkChips = '<div class="trx-mk-row" role="group" aria-label="시장 선택">' +
+      [['all', '합계'], ['kospi', '코스피'], ['kosdaq', '코스닥']].map(function (o) {
+        var on = mk === o[0];
+        return '<button type="button" class="trx-mk' + (on ? ' on' : '') + '" data-trx-market="' + o[0] +
+          '" aria-pressed="' + on + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+    var whenTxt = hasPts
+      ? (trFullDate(f.date) + ' ' + escHtml(last.slot) + ' 기준')
+      : ('최근 거래일 ' + fmtBizDate(sup.bizdate) + ' 마감');
+    var body = '';
+    if (hasPts && pts.length >= 2) {
+      var turns = trxTurns(pts, mk);
+      body = '<div class="trx-chart">' + trxFlowSvg(pts, mk) + '</div>' +
+        '<div class="trx-legend">' + TRX_INV.map(function (inv) {
+          return '<span><i style="background:' + inv.color + '"></i>' + inv.name + '</span>';
+        }).join('') + '<em>단위 억원 · 시각별 누적 순매수</em></div>' +
+        (turns.length ? '<div class="trx-turns">' + turns.map(function (t) {
+          return '<span class="trx-turn ' + t.cls + '">' + (t.cls === 'up' ? '🔄 ' : (t.cls === 'down' ? '↘ ' : '↗ ')) + escHtml(t.text) + '</span>';
+        }).join('') + '</div>' : '');
+    } else if (hasPts) {
+      body = '<p class="trx-notice">⏱ 장중 첫 기록(' + escHtml(last.slot) + ')을 받았습니다 — 다음 30분 갱신부터 시간대별 꺾임 차트가 그려집니다.</p>';
+    } else {
+      var hrows = (sup.history || []).slice(-5);
+      var rangeTxt = hrows.length ? (trxBizShort(hrows[0].date) + '~' + trxBizShort(hrows[hrows.length - 1].date)) : '';
+      var h5 = TRX_INV.map(function (inv) {
+        var a = trxHist5(sup.history, inv.key, mk), tag = trxDirTag(a.sum);
+        return '<div class="trx-cell ' + tag.cls + '">' +
+          '<span class="k">' + inv.name + '</span>' +
+          '<b class="v">' + trxEok(a.sum) + '</b>' +
+          '<span class="trx-dir ' + tag.cls + '">5일 누적</span></div>';
+      }).join('');
+      body = '<div class="trx-fallback">' +
+        '<div class="trx-fb-h">최근 5거래일 누적 흐름 <small>' + rangeTxt + '</small></div>' +
+        '<div class="trx-cells">' + h5 + '</div>' +
+        '<p class="trx-notice">⏱ 장중 30분마다 실시간 궤적이 자동 기록됩니다 — 평일 09:00~15:30에 시간대별 꺾임 차트가 채워집니다.</p>' +
+        '</div>';
+    }
+    var ff = hasPts ? trxNum((last.futures || {}).foreign) : null;
+    var nonArb = hasPts ? trxNum((last.program || {}).non_arb) : null;
+    if (!hasPts) {
+      var S = blk.supply || {};
+      (S.items || []).forEach(function (it) {
+        if (it && it.key === 'foreign_futures') ff = trxNum(it.value);
+      });
+      nonArb = trxNum((S.program_split || {}).non_arb);
+    }
+    var mini = (ff !== null || nonArb !== null) ? '<div class="trx-mini">' +
+      (ff !== null ? '<span>외국인 선물 <b class="' + cls(ff) + '">' + signed(ff, 0) + '계약</b></span>' : '') +
+      (nonArb !== null ? '<span>비차익 <b class="' + cls(nonArb) + '">' + trxEok(nonArb) + '</b></span>' : '') +
+      '</div>' : '';
+    var note = '<b>장중 궤적</b>은 평일 09:00~15:30 KST 30분 슬롯마다 수집기가 그 시점의 ' +
+      '<b>투자자별 누적 순매수</b>(코스피·코스닥 현물, 억원)를 1개씩 기록한 것입니다. ' +
+      '같은 시각 슬롯은 최신 값으로 덮어쓰고, 새 거래일이 시작되면 초기화합니다. ' +
+      '합계 = 코스피+코스닥, 외국인 선물은 계약 수, 비차익은 코스피+코스닥 프로그램 비차익 순매수입니다. ' +
+      '장 시작 전·휴장일에는 직전 거래일 마감 스냅샷과 최근 5거래일 누적 흐름을 대신 보여 줍니다. ' +
+      '"변곡점 태그"는 처음 값과 마지막 값의 부호 변화(±300억 이상 변화 포함)로 판정합니다.';
+    return '<article class="card mf-step trx-step trx-s1">' +
+      '<div class="mf-head"><span class="mf-no">1단계</span>' +
+        '<h3 class="mf-title">⏱️ 주체별 장중 수급 흐름</h3>' +
+        '<span class="mf-when">' + whenTxt + '</span></div>' +
+      mkChips + '<div class="trx-cells">' + cells + '</div>' + body + mini +
+      foldNote('1단계 계산 기준', note) + '</article>';
+  }
+
+  /* ── 2단계: 주체별 집중 업종 & 종목 ──────────────────────────────── */
+  function trxStockFlow(d) {
+    var stocks = (d || {}).stocks || [];
+    var indOf = {};
+    var sects = ((d || {}).sectors_kr || {}).items || [];
+    sects.forEach(function (it) {
+      if (!it || !it.name) return;
+      (it.stocks || []).forEach(function (st) { if (st && st.code) indOf[String(st.code)] = it.name; });
+    });
+    var rows = [];
+    stocks.forEach(function (s) {
+      if (!s || s.market !== 'KR' || (s.asset_type || 'STOCK') === 'ETF' || !s.supply) return;
+      var px = trxNum(s.close);
+      if (px === null) return;
+      var sp = s.supply || {};
+      var f = trxNum(sp.foreign) || 0, i = trxNum(sp.institution) || 0, p = trxNum(sp.personal) || 0;
+      rows.push({ name: s.name, code: String(s.code), krx: s.krx || '', close: px,
+        change_pct: trxNum(s.change_pct), sector: indOf[String(s.code)] || s.sector || '기타',
+        // 주수 × 종가(원) → 억원 (trxEok 가 억원 단위로 표기)
+        f: f * px / 1e8, i: i * px / 1e8, p: p * px / 1e8, bizdate: sp.bizdate || '' });
+    });
+    if (!rows.length) return null;
+    var bizdate = rows[0].bizdate || '';
+    function invBlock(field) {
+      var list = rows.slice().sort(function (a, b) { return b[field] - a[field]; });
+      var buys = list.filter(function (r) { return r[field] > 0; }).slice(0, 3);
+      var sells = list.filter(function (r) { return r[field] < 0; }).slice(-3).reverse();
+      var secMap = {};
+      rows.forEach(function (r) {
+        if (r.sector === '기타') return;
+        var a = secMap[r.sector] || (secMap[r.sector] = { name: r.sector, net: 0 });
+        a.net += r[field];
+      });
+      var sl = Object.keys(secMap).map(function (k) { return secMap[k]; }).sort(function (a, b) { return b.net - a.net; });
+      var secBuys = sl.filter(function (x) { return x.net > 0; }).slice(0, 3);
+      var secSells = sl.filter(function (x) { return x.net < 0; }).slice(-3).reverse();
+      var maxAbs = 1;
+      [buys[0], sells[0]].forEach(function (r) { if (r) maxAbs = Math.max(maxAbs, Math.abs(r[field])); });
+      [secBuys[0], secSells[0]].forEach(function (x) { if (x) maxAbs = Math.max(maxAbs, Math.abs(x.net)); });
+      return { buys: buys, sells: sells, secBuys: secBuys, secSells: secSells, maxAbs: maxAbs };
+    }
+    var inv = { foreign: invBlock('f'), institution: invBlock('i'), personal: invBlock('p') };
+    var pair = rows.filter(function (r) { return r.f > 0 && r.i > 0; })
+      .sort(function (a, b) { return (b.f + b.i) - (a.f + a.i); }).slice(0, 3);
+    var solo = rows.filter(function (r) { return r.p > 0 && r.f < 0 && r.i < 0; })
+      .sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
+    return { bizdate: bizdate, count: rows.length, inv: inv, pair: pair, solo: solo };
+  }
+
+  function trxTopRow(r, key, maxAbs, mode, rank) {
+    var v = r[key], dir = v >= 0 ? 'up' : 'down';
+    var attr = mode === 'stock'
+      ? ' data-target="stock:' + escHtml(r.code) + '" role="button" tabindex="0" title="' + escHtml(r.name + ' 차트분석 열기') + '"'
+      : '';
+    return '<li class="trx-row ' + dir + (mode === 'stock' ? ' clickable' : '') + '"' + attr + '>' +
+      '<span class="rk">' + rank + '</span>' +
+      '<span class="nm">' + escHtml(r.name) + '</span>' +
+      '<b class="v">' + trxEok(v) + '</b>' +
+      (mode === 'stock' ? '<span class="go">→</span>' : '<span class="go"></span>') + '</li>';
+  }
+  function trxListHtml(title, tone, rows, key, maxAbs, mode) {
+    var list = rows.length ? rows.map(function (r, i) { return trxTopRow(r, key, maxAbs, mode, i + 1); }).join('')
+      : '<li class="trx-none">해당 없음</li>';
+    return '<section class="trx-list ' + tone + '"><div class="trx-list-h">' + title + '</div><ul>' + list + '</ul></section>';
+  }
+
+  function trxStep2Html(d) {
+    var sf = trxStockFlow(d);
+    if (!sf) return '';
+    var sel = STATE.trxInvestor || 'foreign';
+    if (!sf.inv[sel]) sel = 'foreign';
+    var meta = TRX_INV.filter(function (x) { return x.key === sel; })[0] || TRX_INV[0];
+    var B = sf.inv[sel];
+    var tabs = '<div class="trx-tabs" role="tablist" aria-label="투자 주체">' + TRX_INV.map(function (inv) {
+      var on = inv.key === sel;
+      return '<button type="button" role="tab" class="trx-tab' + (on ? ' on' : '') + '" aria-selected="' + on +
+        '" data-trx-inv="' + inv.key + '">' + inv.name + '</button>';
+    }).join('') + '</div>';
+    var grids = '<div class="trx-topgrid">' +
+      trxListHtml(meta.name + ' 순매수 TOP 3 <small>업종</small>', 'up', B.secBuys, 'net', B.maxAbs, 'sector') +
+      trxListHtml(meta.name + ' 순매도 TOP 3 <small>업종</small>', 'down', B.secSells, 'net', B.maxAbs, 'sector') +
+      trxListHtml(meta.name + ' 순매수 TOP 3 <small>종목</small>', 'up', B.buys, meta.field, B.maxAbs, 'stock') +
+      trxListHtml(meta.name + ' 순매도 TOP 3 <small>종목</small>', 'down', B.sells, meta.field, B.maxAbs, 'stock') +
+      '</div>';
+    function pairRow(r, i, kind) {
+      var sub, v, tone;
+      if (kind === 'pair') {
+        sub = '외인 ' + trxEok(r.f) + ' · 기관 ' + trxEok(r.i); v = r.f + r.i; tone = 'up';
+      } else {
+        sub = '개인 ' + trxEok(r.p) + ' · 외인 ' + trxEok(r.f) + ' · 기관 ' + trxEok(r.i); v = r.p; tone = 'warn';
+      }
+      return '<li class="trx-prow ' + tone + ' clickable" role="button" tabindex="0" data-target="stock:' + escHtml(r.code) +
+        '" title="' + escHtml(r.name + ' 차트분석 열기') + '">' +
+        '<span class="rk">' + (i + 1) + '</span>' +
+        '<span class="nm"><b>' + escHtml(r.name) + '</b><em>' + sub + '</em></span>' +
+        '<b class="v ' + tone + '">' + trxEok(v) + '</b><span class="go">→</span></li>';
+    }
+    var pairHtml = '<div class="trx-pairgrid">' +
+      '<section class="trx-pair up"><div class="trx-list-h">🤝 외인·기관 동반 쌍끌이 TOP 3</div><ul>' +
+        (sf.pair.length ? sf.pair.map(function (r, i) { return pairRow(r, i, 'pair'); }).join('') : '<li class="trx-none">쌍끌이 종목 없음</li>') + '</ul></section>' +
+      '<section class="trx-pair warn"><div class="trx-list-h">⚠️ 개인만 순매수 TOP 3 <small>물량 떠안기 주의</small></div><ul>' +
+        (sf.solo.length ? sf.solo.map(function (r, i) { return pairRow(r, i, 'solo'); }).join('') : '<li class="trx-none">해당 종목 없음</li>') + '</ul></section>' +
+      '</div>';
+    var note = '국내 ' + fmt(sf.count, 0) + '종목의 <b>네이버 투자자별 순매수 주수 × 종가</b>로 추정한 순매수 대금(억원)입니다. ' +
+      '개인 순매수는 <b>실제 개인 순매수 필드</b>(individualPureBuyQuant)를 그대로 써서 -(외국인+기관) 추정치가 아닙니다. ' +
+      '업종은 네이버 증권 업종 분류(sectors_kr) 기준이고 미분류(기타)는 업종 순위에서 뺐습니다. ' +
+      '쌍끌이는 외국인·기관 모두 순매수(>0), 개인만 순매수는 개인 >0 이면서 외국인·기관 모두 순매도(<0)인 종목입니다. ' +
+      '종목을 누르면 차트분석으로 이동합니다.';
+    return '<article class="card mf-step trx-step trx-s2">' +
+      '<div class="mf-head"><span class="mf-no">2단계</span>' +
+        '<h3 class="mf-title">🔬 주체별 집중 업종 &amp; 종목</h3>' +
+        '<span class="mf-when">국내 ' + fmt(sf.count, 0) + '종목 · 수급 ' + fmtBizDate(sf.bizdate) + '</span></div>' +
+      tabs + grids + pairHtml +
+      foldNote('2단계 계산 기준', note) + '</article>';
+  }
+
+  /* ── 3단계: 리얼타임 추세전환 · 유동성 체력 ──────────────────────── */
+  function trxFindItem(arr, key) {
+    for (var i = 0; i < (arr || []).length; i++) if (arr[i] && arr[i].key === key) return arr[i];
+    return null;
+  }
+  function trxStep3Html(d, blk) {
+    d = d || {}; blk = blk || {};
+    var S = blk.supply || {}, ps = S.program_split || {}, O = S.options || {};
+    var B = blk.breadth || {};
+    var kliq = d.liquidity_kr || {}, bonds = d.bonds || {}, lq = d.liquidity || {}, macro = d.macro_regime || {};
+    var items = [];
+    // ① 비차익 프로그램
+    var nonArb = trxNum(ps.non_arb), arb = trxNum(ps.arb);
+    var sig1 = ps.tag === 'up' ? 'up' : (ps.tag === 'down' ? 'down' : 'mid');
+    items.push({ l: '비차익 프로그램', v: trxEok(nonArb), sig: sig1, s: '차익 ' + trxEok(arb) });
+    // ② 외국인 선물 · 옵션
+    var ffIt = trxFindItem(S.items, 'foreign_futures');
+    var ff = ffIt ? trxNum(ffIt.value) : null;
+    var sig2 = (ffIt && ffIt.level !== undefined && ffIt.level !== null)
+      ? (Number(ffIt.level) === 0 ? 'up' : (Number(ffIt.level) === 2 ? 'down' : 'mid'))
+      : (ff > 0 ? 'up' : (ff < 0 ? 'down' : 'mid'));
+    var optSub = (O && O.available)
+      ? ('옵션 ' + (O.headline || ('콜 ' + trxEok(trxNum(O.call_eok)) + ' · 풋 ' + trxEok(trxNum(O.put_eok)))))
+      : '코스피200 선물';
+    items.push({ l: '외국인 선물 · 옵션', v: ff === null ? '—' : signed(ff, 0) + '계약', sig: sig2, s: optSub });
+    // ③ ADR (상승/하락 비율)
+    var adr = trxNum(B.adr);
+    var sig3 = Number(B.level) === 0 ? 'up' : (Number(B.level) === 2 ? 'down' : 'mid');
+    items.push({ l: 'ADR 상승/하락', v: adr === null ? '—' : fmt(adr, 2), sig: sig3,
+      s: '상승 ' + fmt(B.up || 0, 0) + ' · 하락 ' + fmt(B.down || 0, 0) + ' (' + fmt(B.up_pct, 1) + '%)' });
+    // ④ 신용 / 예탁금
+    var dep = trxFindItem(kliq.items, 'DEPOSIT'), cre = trxFindItem(kliq.items, 'CREDIT'), crr = trxFindItem(kliq.items, 'CREDIT_RATIO');
+    var rv = crr ? trxNum(crr.value) : null;
+    var depPct = dep ? trxNum(dep.change_pct) : null, crePct = cre ? trxNum(cre.change_pct) : null;
+    var sig4 = (rv !== null && rv >= 30) ? 'down'
+      : ((depPct !== null && depPct <= -1 && crePct !== null && crePct > 0) ? 'mid' : 'up');
+    items.push({ l: '신용 / 예탁금', v: rv === null ? '—' : fmt(rv, 2) + '%', sig: sig4,
+      s: '예탁금 ' + trxBig(dep ? trxNum(dep.value) : null) + ' (' + pct(depPct, 1) + ') · 신용 ' + trxBig(cre ? trxNum(cre.value) : null) });
+    // ⑤ 글로벌 유동성
+    var temp = lq.temperature || {};
+    var lv = String(temp.level || '—'), sc = trxNum(temp.score), ms = trxNum(macro.score);
+    var sig5 = (lv.indexOf('완화') >= 0 || lv.indexOf('우호') >= 0) ? 'up'
+      : ((lv.indexOf('긴축') >= 0 || lv.indexOf('위험') >= 0) ? 'down' : 'mid');
+    items.push({ l: '글로벌 유동성', v: lv + (sc === null ? '' : ' ' + signed(sc, 1)), sig: sig5,
+      s: '유동성 온도 · 매크로 ' + (ms === null ? '—' : fmt(ms, 0) + '점') });
+    // ⑥ 국채 금리차
+    var krUs = null, us2y = null;
+    (bonds.spreads || []).forEach(function (s) {
+      if (s && s.key === 'KR_US_10Y') krUs = s;
+      if (s && s.key === 'US_10Y_2Y') us2y = s;
+    });
+    var krUsV = krUs ? trxNum(krUs.value) : null, us2yV = us2y ? trxNum(us2y.value) : null;
+    var kr10 = trxNum((trxFindItem(bonds.items, 'KR10Y') || {}).value);
+    var sig6 = (us2yV !== null && us2yV < 0) ? 'down' : ((krUsV !== null && krUsV < -1.0) ? 'mid' : 'up');
+    items.push({ l: '국채 금리차', v: krUsV === null ? '—' : signed(krUsV, 2) + '%p', sig: sig6,
+      s: '한미 10년차 · 미 10−2년 ' + (us2yV === null ? '—' : signed(us2yV, 2) + '%p') +
+        (kr10 === null ? '' : ' · 국고채 ' + fmt(kr10, 2) + '%') });
+    var count = { up: 0, mid: 0, down: 0 };
+    items.forEach(function (it) { count[it.sig] = (count[it.sig] || 0) + 1; });
+    var tiles = items.map(function (it) {
+      return '<div class="trx-metric ' + it.sig + '">' +
+        '<span class="l">' + escHtml(it.l) + '</span>' +
+        '<b class="v">' + it.v + '</b>' +
+        '<span class="trx-sig ' + it.sig + '">' + trxSigWord(it.sig) + '</span>' +
+        '<small class="s">' + escHtml(it.s) + '</small></div>';
+    }).join('');
+    var note = '<b>강세/경계/이탈</b>은 오늘의 판단 종합 점수와 겹치지 않게 점수를 만들지 않고, 항목별 신호만 표시합니다. ' +
+      '· 비차익 프로그램: program_split.tag(상승=강세 / 하락=이탈). ' +
+      '· 외국인 선물: 수급 신호 등급(안정=강세 / 주의=경계 / 경고=이탈), 옵션은 콜·풋 프리미엄 금액(억원) 해석. ' +
+      '· ADR: 시장 체력 등급. · 신용/예탁금: 신용잔고/예탁금 비율 30% 이상=이탈, 예탁금 -1%↓ & 신용 증가=경계. ' +
+      '· 글로벌 유동성: 유동성 온도(완화=강세 / 중립=경계 / 긴축=이탈). ' +
+      '· 국채 금리차: 미 10년−2년 역전=이탈, 한미 10년차 -1.0%p 미만=경계.';
+    return '<article class="card mf-step trx-step trx-s3">' +
+      '<div class="mf-head"><span class="mf-no">3단계</span>' +
+        '<h3 class="mf-title">🚨 리얼타임 추세전환 · 유동성 체력</h3>' +
+        '<span class="mf-when">기준 ' + (fmtStampKST(blk.generated_at) || '—') + ' KST</span></div>' +
+      '<div class="trx-sigsum">변곡 신호 ' +
+        '<span class="trx-sig up">강세 ' + count.up + '</span>' +
+        '<span class="trx-sig mid">경계 ' + count.mid + '</span>' +
+        '<span class="trx-sig down">이탈 ' + count.down + '</span></div>' +
+      '<div class="trx-metrics">' + tiles + '</div>' +
+      foldNote('3단계 판단 기준', note) + '</article>';
+  }
+
   function renderReversal() {
     var box = $('#reversalBody');
     if (!box) return;
@@ -12681,7 +13123,9 @@
       box.innerHTML = sk;
       return;
     }
-    renderReversalAlert(blk);
+    // 상단 종합 점수·오늘의 행동 카드는 '오늘의 판단'과 겹쳐서 제거 — 3단계 현미경 카드만 띄운다.
+    var ab0 = $('#trAlert');
+    if (ab0) ab0.innerHTML = '';
     renderRtLive();          // 실시간 연결 시 맨 위에 KIS 지수·수급 카드를 덧붙인다
 
     // ① 해외 선행 신호
@@ -12934,11 +13378,40 @@
     var btHtml = trBacktestCard(blk);
     STATE.trNarrow = (window.innerWidth || 1280) < 700;
 
-    box.innerHTML = histHtml + intradayHtml + trapHtml + leadHtml + supHtml + breadthHtml + radarHtml +
-      newsHtml + sectorHtml + pfHtml + btHtml + glossaryHtml + guideHtml;
+    // 🔬 장중 수급 현미경 — 1~3단계 카드 + 아래 '📖 자세히 보기' 접기
+    var flowline = '<div class="trx-flowline" aria-label="추세·유동성 3단계 흐름">' +
+      '<span class="trx-fl on"><b>1단계</b> 수급 궤적</span><i aria-hidden="true">→</i>' +
+      '<span class="trx-fl"><b>2단계</b> 업종·종목</span><i aria-hidden="true">→</i>' +
+      '<span class="trx-fl"><b>3단계</b> 전환 경보</span></div>';
+    var s1 = trxStep1Html(STATE.data, blk);
+    var s2 = trxStep2Html(STATE.data);
+    var s3 = trxStep3Html(STATE.data, blk);
+    var detailHtml = '<details class="mf-more trx-more"' + (STATE.trxMoreOpen ? ' open' : '') + '>' +
+      '<summary>📖 자세히 보기 <small>상세 지표 · 일자별 추이 · 차트 레이더 · 백테스트</small></summary>' +
+      '<div class="mf-more-body">' +
+        histHtml + intradayHtml + trapHtml + leadHtml + supHtml + breadthHtml + radarHtml +
+        newsHtml + sectorHtml + pfHtml + btHtml + guideHtml + glossaryHtml +
+      '</div></details>';
+
+    box.innerHTML = flowline + s1 + s2 + s3 + detailHtml;
+
+    var moreEl = box.querySelector('details.trx-more');
+    if (moreEl) moreEl.addEventListener('toggle', function () { STATE.trxMoreOpen = !!moreEl.open; });
 
     bindTrHistory(box, blk.history || []);
     bindTrFlow(box, (blk.supply || {}).series || {});
+    $$('[data-trx-inv]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.trxInvestor = b.getAttribute('data-trx-inv') || 'foreign';
+        renderReversal();
+      });
+    });
+    $$('[data-trx-market]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        STATE.trxMarket = b.getAttribute('data-trx-market') || 'all';
+        renderReversal();
+      });
+    });
     $$('[data-goto-pf]', box).forEach(function (b) {
       b.addEventListener('click', function (e) {
         if (e && e.stopPropagation) e.stopPropagation();

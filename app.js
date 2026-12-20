@@ -73,6 +73,7 @@
     vcpCache: null,          // VCP 계산 캐시(데이터가 바뀌면 다시 계산)
     decPickCache: null,      // 🧭 오늘의 투자판단 — 4단계 후보 계산 캐시(데이터가 바뀌면 다시 계산)
     decCloseCache: null,     // 🕒 오늘 종가 매수 후보(D·E·K·L팀) 계산 캐시
+    decWatchCache: null,     // 🎯 오늘 관심 종목 TOP 5 계산 캐시(오늘 신호·팀 후보·단기신호 통합)
     reversalTab: 'warn',     // 추세전환감지 — 레이더에서 보고 있는 방향(warn/catch)
     krr: null,               // 시총 대비 예탁금·신용잔고 시계열(data/liquidity_ratio.json, 지연 로드)
     krrLoading: false,
@@ -9955,10 +9956,12 @@
     $$('[data-dec-report]', box).forEach(function (b) {
       b.addEventListener('click', function () { openReportFor(b.getAttribute('data-dec-report')); });
     });
-    /* 🕒 오늘 종가 매수 후보 — 종목명을 누르면 그 종목 차트로 */
+    /* 🎯 오늘 관심 종목 · 🕒 오늘 종가 후보 — 종목을 누르면 그 종목 차트분석으로 바로 이동
+       (TD 9·엘더 MACD 같은 단기신호 종목은 차트의 ⚡ 매매신호 관점으로 열어 화살표를 함께 보여 준다) */
     $$('[data-dec-chart]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         var code = b.getAttribute('data-dec-chart');
+        if (b.getAttribute('data-dec-view') === 'signal' && typeof applyChartView === 'function') applyChartView('signal');
         if (!goChartByCode(code)) showToast('이 종목은 차트 시세가 수집되지 않았습니다');
       });
     });
@@ -10108,6 +10111,208 @@
       '수집 데이터를 규칙대로 계산한 참고 목록이며 매수 지시가 아닙니다.</p></div>';
   }
 
+  /* ---------------------------------------------------------------- 🧭 오늘의 판단 — 첫 화면(심플)
+     2026-12-20 피드백: "오늘의 판단은 시장에 대한 종합판단과 오늘 관심 있게 봐야 할 종목을 추천하는 정도로
+     심플하게" · "핵심 키워드만 언급해주고 자세히 보기 버튼으로 숨기기".
+     → 첫 화면은 두 블록만: ① 시장 종합 판단(배너 + 핵심 키워드 칩 4개) ② 오늘 관심 종목 TOP 5.
+     문장·1~5단계 근거·오늘 종가 후보 상세·증권사 리포트는 '📖 자세히 보기' 접기(기본 닫힘) 안에 둔다. */
+
+  /* 블록 1 — 시장 종합 판단의 핵심 키워드 칩: 장 날씨 · 큰 물줄기 · 외국인 현물 · 비차익 (숫자만) */
+  function decBriefChips(c) {
+    var out = [];
+    var g = c.g || {};
+    var vix = c.leadOf('VIX');
+    if (c.s1 !== null) {
+      out.push({ k: '장 날씨', v: (g.label || '—') + ' ' + fmt(c.s1, 0) + '점',
+        s: (vix && decNum(vix.value) !== null) ? 'VIX ' + fmt(vix.value, 1) : '',
+        cls: 'b', tone: g.level === 2 ? 'lv2' : (g.level === 0 ? 'lv0' : 'lv1') });
+    }
+    if (c.s2 !== null) {
+      var us10 = c.bond('US10Y');
+      out.push({ k: '큰 물줄기',
+        v: String(c.mr.regime_label || '—').replace(/\s*\(.*\)\s*/, '') + ' ' + fmt(c.s2, 1) + '점',
+        s: (us10 && decNum(us10.value) !== null) ? '미10년 ' + fmt(us10.value, 2) + '%' : '',
+        cls: 'b', tone: c.s2 >= 62 ? 'lv0' : (c.s2 <= 41 ? 'lv2' : 'lv1') });
+    }
+    var spot = ((c.sp || {}).spot || {}).KOSPI || {};
+    var prog = ((c.sp || {}).program || {}).KOSPI || {};
+    var fut = ((((c.sp || {}).futures || {}).flow) || {});
+    var combo = ((((c.tr || {}).supply || {}).combo) || {});
+    if (decNum(spot.foreign) !== null) {
+      out.push({ k: '외국인 현물', v: signed(spot.foreign, 0) + '억', s: combo.current_title || '',
+        cls: 'b ' + cls(spot.foreign), tone: '' });
+    }
+    if (decNum(prog.non_arbitrage) !== null) {
+      out.push({ k: '비차익', v: signed(prog.non_arbitrage, 0) + '억',
+        s: decNum(fut.foreign) !== null ? '선물 ' + signed(fut.foreign, 0) + '계약' : '',
+        cls: 'b ' + cls(prog.non_arbitrage), tone: '' });
+    }
+    return out.slice(0, 4);
+  }
+
+  /* 블록 1 — 종합 배너: ⚖️ 선별 분할 접근 · 종합 56점 · 현금 50% / 주식 50% + 키워드 칩 */
+  function decBriefHtml(c) {
+    var plan = c.plan;
+    var meta = c.d.meta || {};
+    var biz = fmtBizDate(String(meta.data_date || ''));
+    var asof = asOfStamp(meta) || '';
+    var bizS = biz ? biz.slice(5) : '—';
+    var asofS = asof ? asof.replace(/^\d{4}\./, '') : '—';
+    var chips = decBriefChips(c).map(function (x) {
+      return '<span class="dec-kw' + (x.tone ? ' ' + x.tone : '') + '">' +
+        '<em>' + x.k + '</em>' +
+        '<b class="' + x.cls + '">' + x.v + '</b>' +
+        (x.s ? '<i>' + x.s + '</i>' : '') + '</span>';
+    }).join('');
+    return '<div class="card dec-brief tone-' + plan.tone + '">' +
+      '<div class="dec-brief-top">' +
+        '<div class="dec-brief-verdict">' +
+          '<span class="dec-bv-main">' + plan.icon + ' ' + plan.label + '</span>' +
+          '<span class="dec-bv-sep" aria-hidden="true">·</span>' +
+          '<span class="dec-bv-score">종합 <b>' + (c.score === null ? '—' : fmt(c.score, 0)) + '</b>점</span>' +
+          '<span class="dec-bv-sep" aria-hidden="true">·</span>' +
+          '<span class="dec-bv-mix">현금 ' + plan.cash + '% / 주식 ' + plan.stock + '%</span>' +
+        '</div>' +
+        '<span class="dec-stamp">기준 ' + bizS + ' · 갱신 ' + asofS + ' KST</span>' +
+      '</div>' +
+      (chips ? '<div class="dec-kws">' + chips + '</div>' : '') +
+      (c.capped ? '<p class="dec-cap">추세전환 ‘경고’가 남아 있어 공격 전환은 보류했습니다.</p>' : '') +
+      '</div>';
+  }
+
+  /* 팀 후보 근거 한 줄을 키워드 위주로 줄인다 — 예: 'OBV 거래량 누적 18% · VWAP(20·60일) 18%' → 'OBV 18% · VWAP 18%' */
+  function decWhyShort(basis) {
+    var parts = String(basis || '').replace(/^[A-L]팀\s+/, '').split(' · ');
+    if (parts.length > 1 && /점수\s*[0-9.]+\s*$/.test(parts[0])) parts.shift();
+    var out = [];
+    for (var i = 0; i < parts.length && out.length < 2; i++) {
+      var t = String(parts[i]).replace(/거래량 누적\s*/, '').replace(/\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+      if (t) out.push(t);
+    }
+    return out.join(' · ');
+  }
+
+  /* 블록 2 — 🎯 오늘 관심 종목 TOP 5. 오늘의 신호로 추린다(겹치는 종목은 앞 순위만):
+     ① 오늘 완성된 단기신호 TD 9🔥 · 엘더 MACD🔥 → ② 오늘 종가 매수 후보(D→E→K→L팀) →
+     ③ 최근 1~2봉 단기신호 → ④ VCP 돌파·임박 → ⑤ C7 주도주 → ⑥ 투자 우선순위 상위. */
+  function decWatchPicks() {
+    var d = STATE.data || {};
+    var stocks = d.stocks || [];
+    if (STATE.decWatchCache && STATE.decWatchCache.src === stocks) return STATE.decWatchCache.out;
+    var out = [], used = {};
+    function add(s, tag, sub, view) {
+      if (!s || !s.code || out.length >= 5) return;
+      var code = String(s.code);
+      if (used[code]) return;
+      used[code] = 1;
+      out.push({ s: s, code: code, name: s.name || code,
+        cur: s.market === 'US' ? 'USD' : 'KRW',
+        price: s.close, chg: s.change_pct, tag: tag, sub: sub || '', view: view || '' });
+    }
+    function td9Tag(s) {
+      var t = _td9Of(s);
+      if (!t) return null;
+      var cur = s.market === 'US' ? 'USD' : 'KRW';
+      return { age: t.age,
+        tag: t.age === 0 ? '📐 TD 9🔥' : '📐 TD 9+' + t.age + '일',
+        sub: '위험선 ' + fmtPrice(t.risk, cur) + ' · 10일선 ' + (t.ma10 === null ? '—' : fmtPrice(t.ma10, cur)),
+        view: 'signal' };
+    }
+    function elderTag(s) {
+      var t = _elderMacdOf(s);
+      if (!t) return null;
+      var cur = s.market === 'US' ? 'USD' : 'KRW';
+      return { age: t.age,
+        tag: t.age === 0 ? '📊 엘더🔥' : '📊 엘더+' + t.age + '일',
+        sub: '손절 ' + fmtPrice(t.stopLine, cur),
+        view: 'signal' };
+    }
+    // ① 오늘(당일 봉) 완성된 단기신호
+    stocks.forEach(function (s) {
+      if (!s || !s.code || isEtfAsset(s)) return;
+      var x = td9Tag(s);
+      if (x && x.age === 0) add(s, x.tag, x.sub, x.view);
+      x = elderTag(s);
+      if (x && x.age === 0) add(s, x.tag, x.sub, x.view);
+    });
+    // ② 오늘 종가 매수 후보(D·E·K·L팀 순환) — 수급·추세 · 과매도 반등 · 밸류·배당 · 배당 인컴
+    decClosePicks(5).forEach(function (p) {
+      add(p.s, DEC_CLOSE_LABEL[p.key] || (p.key + '팀'), decWhyShort(p.basis));
+    });
+    // ③ 최근 1~2봉 단기신호
+    stocks.forEach(function (s) {
+      if (!s || !s.code || isEtfAsset(s)) return;
+      var x = td9Tag(s);
+      if (x && x.age > 0) add(s, x.tag, x.sub, x.view);
+      x = elderTag(s);
+      if (x && x.age > 0) add(s, x.tag, x.sub, x.view);
+    });
+    // ④ 🚀 VCP 돌파·임박
+    var vl = [];
+    try { vl = vcpList() || []; } catch (e) { vl = []; }
+    vl.filter(function (v) { return v && (v.status === 'bo' || v.status === 'near'); })
+      .sort(function (a, b) {
+        var r = (a.status === 'bo' ? 0 : 1) - (b.status === 'bo' ? 0 : 1);
+        if (r) return r;
+        return a.status === 'bo' ? (a.dist - b.dist) : (b.dist - a.dist);
+      })
+      .slice(0, 3)
+      .forEach(function (v) {
+        add(v.s, v.status === 'bo' ? '🚀 VCP 돌파' : '🚀 VCP 임박',
+          '손절 ' + fmtPrice(v.stop, v.market === 'US' ? 'USD' : 'KRW') + ' · 전고점 ' + signed(v.dist, 1) + '%');
+      });
+    // ⑤ 🔥 C7 주도주 — 지수 200일선 위 + 60일 상대강도 우위
+    stocks.filter(function (s) {
+      if (!s || !s.code || isEtfAsset(s)) return false;
+      var c7 = c7Of(s);
+      return !!(c7 && c7.lead);
+    }).sort(function (a, b) {
+      return ((c7Of(b) || {}).rs_60d || 0) - ((c7Of(a) || {}).rs_60d || 0);
+    }).slice(0, 3).forEach(function (s) {
+      var c7 = c7Of(s) || {};
+      add(s, '🔥 C7 주도주', '상대강도 ' + signed(c7.rs_60d, 1) + '%p');
+    });
+    // ⑥ 📋 투자 우선순위 상위 (매도 신호 제외)
+    stocks.filter(function (s) {
+      return s && s.code && s.market === 'KR' && !isEtfAsset(s) && screenKind(s) !== 'sell';
+    }).map(function (s) { return { s: s, v: (priorityOf(s).value || 0) }; })
+      .sort(function (a, b) { return b.v - a.v; })
+      .slice(0, 3)
+      .forEach(function (x) {
+        var s = x.s, ps = s.period_scores || {};
+        var why = (ps.why && ps.best && ps.why[ps.best]) ? String(ps.why[ps.best]).split(' · ')[0] : '';
+        add(s, '📋 우선순위 ' + fmt(x.v, 1) + '점', why || ('차트 ' + fmt((s.chart10 || {}).score, 0) + '점'));
+      });
+    STATE.decWatchCache = { src: stocks, out: out };
+    return out;
+  }
+
+  /* 블록 2 — 관심 종목 목록: 종목명 · 현재가 · 키워드 태그만. 누르면 차트분석으로 바로 이동. */
+  function decWatchHtml() {
+    var picks = decWatchPicks();
+    var head = '<div class="dec-watch-head"><b>🎯 오늘 관심 종목</b>' +
+      '<span>' + (picks.length ? 'TOP ' + picks.length + ' · ' : '') + '누르면 차트분석 <span aria-hidden="true">→</span></span></div>';
+    if (!picks.length) {
+      return '<div class="card dec-watch" id="dec-watch">' + head +
+        '<p class="dec-empty">오늘 신호에 걸린 종목이 없습니다 — 종목 발굴에서 조건을 넓혀 보세요.</p></div>';
+    }
+    var rows = picks.map(function (p, i) {
+      return '<li><button type="button" class="dec-wrow" data-dec-chart="' + escHtml(p.code) + '"' +
+        (p.view ? ' data-dec-view="' + escHtml(p.view) + '"' : '') +
+        ' title="' + escHtml(p.name + ' 차트분석으로 이동') + '">' +
+        '<span class="dec-wrank" aria-hidden="true">' + (i + 1) + '</span>' +
+        '<span class="dec-wname">' + escHtml(p.name) + '<small>' + escHtml(p.code) + '</small></span>' +
+        '<span class="dec-wnum"><b>' + (decNum(p.price) === null ? '—' : fmtPrice(p.price, p.cur)) + '</b>' +
+          '<em class="' + cls(p.chg) + '">' + pct(p.chg, 2) + '</em></span>' +
+        '<span class="dec-wmeta"><span class="dec-wtag">' + p.tag + '</span>' +
+          (p.sub ? '<span class="dec-wsub">' + escHtml(p.sub) + '</span>' : '') + '</span>' +
+        '<span class="dec-wgo" aria-hidden="true">📊</span>' +
+        '</button></li>';
+    }).join('');
+    return '<div class="card dec-watch" id="dec-watch">' + head +
+      '<ol class="dec-wlist">' + rows + '</ol></div>';
+  }
+
   function renderDecision() {
     var box = $('#decisionBody');
     if (!box) return;
@@ -10116,9 +10321,17 @@
       return;
     }
     var c = decCtx();
-    box.innerHTML = decHeroHtml(c) + decClosePicksHtml(c) + '<div class="dec-steps">' +
-      decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>' +
-      brokerReportsHtml(STATE.data);
+    /* 첫 화면은 두 블록만 — ① 시장 종합 판단(키워드) ② 오늘 관심 종목 TOP 5.
+       문장·1~5단계 근거·오늘 종가 후보 상세·증권사 리포트는 '📖 자세히 보기' 접기(기본 닫힘) 안에 둔다. */
+    box.innerHTML = decBriefHtml(c) + decWatchHtml() +
+      '<details class="dec-more" id="decMore">' +
+        '<summary>📖 자세히 보기 <small>세부 근거 · 단계별 판단 · 실행 원칙 · 증권사 리포트</small></summary>' +
+        '<div class="dec-more-body">' +
+          decHeroHtml(c) + decClosePicksHtml(c) +
+          '<div class="dec-steps">' + decStep1(c) + decStep2(c) + decStep3(c) + decStep4(c) + decStep5(c) + '</div>' +
+          brokerReportsHtml(STATE.data) +
+        '</div>' +
+      '</details>';
     bindDecision(box);
   }
 

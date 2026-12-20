@@ -5832,7 +5832,8 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 out.append((f"{_w6}px 20261208-1 화면 JS 오류 {len(_er6)}", not _er6))
                 _c6.close()
 
-            # 🧭 오늘의 투자판단 — 5단계 카드 · 가로 넘침 0 · 체크 저장 · 후보 클릭 → 리포트 · 다크/라이트
+            # 🧭 오늘의 투자판단 — 첫 화면 2블록(키워드 칩·관심 종목) + '📖 자세히 보기' 접힘 ·
+            #   펼친 뒤 5단계 카드·체크 저장·후보 클릭 → 리포트 · 관심 종목 클릭 → 차트분석 · 다크/라이트
             for _wd, _wdh, _mob in ((1440, 950, False), (390, 844, True), (360, 800, True)):
                 _c = browser.new_context(viewport={"width": _wd, "height": _wdh}, is_mobile=_mob,
                                          has_touch=_mob, device_scale_factor=2 if _mob else 1)
@@ -5841,7 +5842,7 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 _errs = []
                 _p.on("pageerror", lambda e: _errs.append(str(e)))
                 _p.goto(base + "/index.html#decision", wait_until="networkidle", timeout=90000)
-                _p.wait_for_selector("#decisionBody .dec-step", timeout=30000)
+                _p.wait_for_selector("#decisionBody .dec-brief", timeout=30000)
                 _p.wait_for_timeout(300)
                 _pd = _p.evaluate("""() => {
                   const body = document.querySelector('#decisionBody');
@@ -5851,8 +5852,14 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     const r = el.getBoundingClientRect();
                     if ((r.width || r.height) && (r.right > pr.right + 1 || r.left < pr.left - 1)) over++;
                   });
+                  const dm = body.querySelector('details.dec-more');
+                  const vis = body.innerText.replace(/\\s+/g, ' ').trim();
                   return { docW: document.documentElement.scrollWidth, vw: innerWidth, over: over,
-                           bad: /undefined|NaN/.test(body.innerText),
+                           bad: /undefined|NaN/.test(vis),
+                           brief: body.querySelectorAll('.dec-brief').length,
+                           kw: body.querySelectorAll('.dec-kw').length,
+                           wrow: body.querySelectorAll('.dec-wrow').length,
+                           more: !!dm, moreOpen: !!(dm && dm.open), visLen: vis.length,
                            steps: body.querySelectorAll('.dec-step').length,
                            checks: body.querySelectorAll('[data-dec-check]').length,
                            kpis: body.querySelectorAll('.dec-kpi').length,
@@ -5861,6 +5868,29 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                            bkrInd: body.querySelectorAll('.bkr-ind').length,
                            bkrRep: body.querySelectorAll('.bkr-rep').length };
                 }""")
+                # 기본 화면은 핵심 키워드만 — 문장·단계는 닫힌 접기 안에 있고, 첫 화면 글자 수가 짧은지 본다
+                out.append((f"{_wd}px 🧭 첫 화면 2블록 — 키워드 칩 {_pd['kw']} · 관심종목 {_pd['wrow']}행 · 글자 {_pd['visLen']}자 (접힘 {_pd['moreOpen']})",
+                            _pd["brief"] == 1 and _pd["kw"] == 4 and 3 <= _pd["wrow"] <= 5 and _pd["more"]
+                            and (not _pd["moreOpen"]) and _pd["visLen"] <= 900 and _pd["over"] == 0
+                            and _pd["docW"] <= _pd["vw"] + 1))
+                # '📖 자세히 보기'를 펼친 먼저 1~5단계 카드를 확인 — 펼친 상태의 가로 넒침도 0
+                _p.locator("#decisionBody details.dec-more > summary").first.click()
+                _p.wait_for_timeout(250)
+                _po = _p.evaluate("""() => {
+                  const body = document.querySelector('#decisionBody');
+                  const pr = body.getBoundingClientRect();
+                  let over = 0;
+                  body.querySelectorAll('*').forEach(el => {
+                    const r = el.getBoundingClientRect();
+                    if ((r.width || r.height) && (r.right > pr.right + 1 || r.left < pr.left - 1)) over++;
+                  });
+                  const dm = body.querySelector('details.dec-more');
+                  return { open: !!(dm && dm.open), over: over,
+                           docW: document.documentElement.scrollWidth,
+                           bad: /undefined|NaN/.test(body.innerText) };
+                }""")
+                out.append((f"{_wd}px 🧭 자세히 보기 펼침 {_po['open']} · 넘침 {_po['over']} · 문서 {_po['docW']} ≤ {_pd['vw']}",
+                            _po["open"] and _po["over"] == 0 and _po["docW"] <= _pd["vw"] + 1 and not _po["bad"]))
                 _p.locator("#decisionBody [data-dec-check]").first.check()
                 _p.wait_for_timeout(150)
                 _saved = _p.evaluate("() => localStorage.getItem('si-decision-checks') || ''")
@@ -5882,6 +5912,18 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                     (f"{_wd}px 📑 증권사 리포트 카드 1 · 지표 3선 {_pd['bkrInd']} · 원문 목록 {_pd['bkrRep']}행",
                      _pd["bkr"] == 1 and _pd["bkrInd"] == 3 and _pd["bkrRep"] >= 1),
                 ]
+                # 🎯 오늘 관심 종목 클릭 → 그 종목 차트분석 탭(단기신호 종목은 ⚡ 매매신호 관점)
+                _p.locator("#tab-decision").first.click()
+                _p.wait_for_timeout(300)
+                _p.locator("#decisionBody .dec-wrow").first.click()
+                _p.wait_for_timeout(600)
+                _wc = _p.evaluate("""() => ({shown: !document.querySelector('#panel-chart').hidden,
+                    hash: location.hash, body: (document.querySelector('#chartBody') || {}).innerText.length,
+                    view: ((document.querySelector('#chartBody .vp-chip.on') || {}).textContent || '').trim()}) """)
+                out.append((f"{_wd}px 🧭 관심 종목 클릭 → 차트분석 {_wc['hash']} · 관점 '{_wc['view']}' (본문 {_wc['body']}자)",
+                            _wc["shown"] and "chart" in _wc["hash"] and _wc["body"] > 500 and bool(_wc["view"])))
+                _p.locator("#tab-decision").first.click()
+                _p.wait_for_timeout(250)
                 _p.click("#themeBtn")
                 _p.wait_for_timeout(250)
                 _lt = _p.evaluate("""() => ({docW: document.documentElement.scrollWidth,
@@ -6119,6 +6161,17 @@ fetch = function(){ return {
             and 'dec-pick' in _dec),
         ("🧭 5단계 체크리스트 5개 + 저장 안내", _dec.count('data-dec-check="') == 5 and "localStorage" in _dec),
         ("🧭 탭 바로가기 버튼 4+5개", _dec.count('data-dec-go="') >= 8),
+        ("🧭 첫 화면 핵심 2블록 — 종합 배너 + 키워드 칩 4개 · 관심 종목 5행",
+            'class="card dec-brief' in _dec and 'class="dec-kws"' in _dec
+            and len(re.findall(r'class="dec-kw(?: |")', _dec)) == 4
+            and _dec.count('class="dec-wrow"') == 5 and '🎯 오늘 관심 종목' in _dec
+            and 'data-dec-chart="' in _dec),
+        ("🧭 자세히 보기 접기(기본 닫힘) 안에 히어로·1~5단계·증권사 리포트",
+            '<details class="dec-more" id="decMore">' in _dec
+            and '자세히 보기' in _dec
+            and _dec.find('<details class="dec-more"') < _dec.find('dec-hero')
+            and _dec.find('<details class="dec-more"') < _dec.find('class="card dec-step"')
+            and _dec.find('class="card dec-step"') < _dec.find('class="card bkr-card"')),
         ("🧭 undefined/NaN 없음", bool(_dec) and not re.search(r"\bundefined\b|\bNaN\b", _dec)),
         # 📑 증권사 리포트 종합 (최근 7일)
         ("📑 증권사 리포트 종합 카드(공통 의견 · 이견 A/B · 핵심 지표 3선 · 원문 목록 접힘)",

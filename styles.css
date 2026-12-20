@@ -6067,6 +6067,63 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
 }
 .dec-go:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, transparent); }
 
+/* ── 2026-12-20 오늘의 판단 심플 개편 ──
+   첫 화면은 핵심 키워드 두 블록(① 시장 종합 판단 ② 오늘 관심 종목 TOP 5)만 보여 주고,
+   문장·단계별 근거·리포트는 '📖 자세히 보기' 접기(기본 닫힘) 안에 둔다. */
+.dec-brief { border-left: 6px solid var(--warn); padding: 14px 15px 13px; margin: 0 0 12px; background: var(--card); }
+.dec-brief.tone-buy { border-left-color: var(--buy); }
+.dec-brief.tone-sell { border-left-color: var(--sell); }
+.dec-brief.tone-neutral { border-left-color: var(--warn); }
+.dec-brief-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; }
+.dec-brief-verdict { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 16px; font-weight: 800; letter-spacing: -.025em; line-height: 1.3; }
+.dec-bv-main { font-size: 20px; white-space: nowrap; }
+.dec-brief.tone-buy .dec-bv-main { color: var(--buy); }
+.dec-brief.tone-sell .dec-bv-main { color: var(--sell); }
+.dec-bv-sep { color: var(--text-faint); font-weight: 600; }
+.dec-bv-score { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dec-bv-score b { font-size: 20px; }
+.dec-bv-mix { font-size: 13px; font-weight: 700; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dec-kws { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.dec-kw { display: block; min-width: 0; padding: 7px 8px 6px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); }
+.dec-kw em { display: block; font-style: normal; font-size: 10px; font-weight: 700; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dec-kw b { display: block; font-size: 13px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dec-kw b.up { color: var(--up); }
+.dec-kw b.down { color: var(--down); }
+.dec-kw i { display: block; font-style: normal; font-size: 9.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dec-kw.lv0 b { color: var(--dec-good); }
+.dec-kw.lv1 b { color: var(--dec-warn); }
+.dec-kw.lv2 b { color: var(--dec-bad); }
+.dec-brief .dec-cap { margin: 8px 0 0; }
+
+.dec-watch { padding: 13px 14px 12px; margin: 0 0 12px; }
+.dec-watch-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.dec-watch-head b { font-size: 14.5px; font-weight: 800; letter-spacing: -.01em; }
+.dec-watch-head > span { font-size: 10.5px; color: var(--text-faint); white-space: nowrap; }
+.dec-wlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dec-wrow { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: "rank name num" "rank meta meta"; align-items: center; column-gap: 8px; row-gap: 3px; width: 100%; text-align: left; padding: 9px 26px 9px 9px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-soft); color: var(--text); cursor: pointer; }
+.dec-wrow:hover { border-color: var(--accent); background: var(--card-hover); }
+.dec-wrank { grid-area: rank; align-self: start; margin-top: 2px; font-size: 11px; font-weight: 800; color: var(--text-faint); text-align: center; font-variant-numeric: tabular-nums; }
+.dec-wname { grid-area: name; min-width: 0; font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dec-wname small { margin-left: 5px; font-family: var(--mono); font-size: 9.5px; font-weight: 500; color: var(--text-faint); }
+.dec-wnum { grid-area: num; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dec-wnum b { font-size: 12.5px; font-weight: 700; }
+.dec-wnum em { font-style: normal; font-size: 11px; font-weight: 700; }
+.dec-wmeta { grid-area: meta; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dec-wtag { flex: 0 0 auto; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 999px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); white-space: nowrap; }
+.dec-wsub { flex: 1 1 auto; min-width: 0; font-size: 10px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.dec-wgo { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; opacity: .6; }
+
+.dec-more { margin: 2px 0 14px; }
+.dec-more > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; justify-content: center; gap: 2px 6px; flex-wrap: wrap; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-soft); color: var(--text-dim); font-size: 13px; font-weight: 800; text-align: center; }
+.dec-more > summary::-webkit-details-marker { display: none; }
+.dec-more > summary::after { content: '\25BE'; font-size: 10px; color: var(--text-faint); }
+.dec-more[open] > summary::after { content: '\25B4'; }
+.dec-more > summary small { font-size: 10.5px; font-weight: 600; color: var(--text-faint); }
+.dec-more > summary:hover { border-color: var(--accent); color: var(--text); }
+.dec-more[open] > summary { border-color: var(--accent); color: var(--text); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.dec-more-body { display: grid; gap: 12px; padding-top: 12px; }
+.dec-more-body > .dec-hero, .dec-more-body > .dcp, .dec-more-body > .bkr-card { margin: 0; }
+
 @media (min-width: 641px) {
   .dec-verdict { font-size: 40px; }
 }
@@ -6082,6 +6139,20 @@ html[data-theme="dark"] .dec-checks input { color-scheme: dark; }
   .dec-reasons { font-size: 12px; padding-left: 16px; }
   .dec-kpis { grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 7px; }
   .dk-v { font-size: 14px; }
+  .dec-brief { padding: 11px 11px 10px; margin: 0 0 10px; }
+  .dec-bv-main { font-size: 18px; }
+  .dec-bv-score b { font-size: 18px; }
+  .dec-bv-mix { font-size: 12px; }
+  .dec-kws { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 8px; }
+  .dec-kw { padding: 6px 7px 5px; }
+  .dec-kw em { font-size: 9.5px; }
+  .dec-kw b { font-size: 12.5px; }
+  .dec-kw i { font-size: 9px; }
+  .dec-watch { padding: 11px 10px 10px; margin: 0 0 10px; }
+  .dec-watch-head { margin-bottom: 6px; }
+  .dec-wlist { gap: 5px; }
+  .dec-wrow { padding: 7px 24px 7px 8px; row-gap: 2px; }
+  .dec-more > summary { padding: 10px 12px; }
 }
 @media (max-width: 360px) {
   .dec-verdict { font-size: 22px; }

@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261220-4" />
+<link rel="stylesheet" href="styles.css?v=20261220-5" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -83,11 +83,11 @@
     <div id="sectorThemes"></div>
   </section>
 
-  <!-- ② 🧭 오늘의 투자판단 — 5단계 매뉴얼 + 오늘 데이터 -->
+  <!-- ② 🧭 오늘의 투자판단 — 시장 종합판단(핵심 키워드) + 오늘 관심 종목 TOP 5, 세부 근거는 '📖 자세히 보기' 접기 -->
   <section class="panel" id="panel-decision" role="tabpanel" aria-labelledby="tab-decision" hidden>
     <div class="panel-head">
       <h2>🧭 오늘의 투자판단</h2>
-      <p class="hint">장 날씨 → 큰 물줄기 → 큰손의 속내 → 종목 자리 → 실행 원칙, 다섯 단계를 위에서 아래로 짚으면 오늘 할 일이 남습니다.</p>
+      <p class="hint">시장 종합판단과 오늘 관심 종목만 — 세부 근거는 ‘자세히 보기’에</p>
     </div>
     <div id="decisionBody"></div>
   </section>
@@ -273,6 +273,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261220-4"></script>
+<script src="app.js?v=20261220-5"></script>
 </body>
 </html>

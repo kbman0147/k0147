@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0b0e14" />
 <meta name="apple-mobile-web-app-title" content="Stock Insight" />
-<link rel="stylesheet" href="styles.css?v=20261220-5" />
+<link rel="stylesheet" href="styles.css?v=20261220-6" />
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
         onerror="this.onerror=null;this.src='https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js'"></script>
 </head>
@@ -65,21 +65,27 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <main id="main">
-  <!-- ① 지수·시황 -->
+  <!-- ① 지수·시황 → 💸 지수: 4단 Money Flow(글로벌 자금 → 큰손 수급 → 업종 → 종목) -->
   <section class="panel" id="panel-indices" role="tabpanel" aria-labelledby="tab-indices">
-    <div class="ov-top">
-      <div id="marketStrip" class="market-strip"></div>
-      <div id="marketOpinion" class="ov-opinion"></div>
-    </div>
-    <div id="macroRegime" class="macro-host"></div>
-    <div class="panel-head">
-      <h2>주요 지수</h2>
-    </div>
-    <div id="indexOpinion"></div>
-    <div id="indexRegions" class="chips"></div>
-    <div id="indexGrid" class="index-groups"></div>
-    <div id="marketNews"></div>
-    <div id="marketCalendar"></div>
+    <div id="moneyFlow" class="mf-host"></div>
+    <details class="mf-more" id="indexMore">
+      <summary>📖 자세히 보기 <small>오늘의 시황 · 주요 지수 카드 · 매크로 국면 · 뉴스 · 캘린더</small></summary>
+      <div class="mf-more-body">
+        <div class="ov-top">
+          <div id="marketStrip" class="market-strip"></div>
+          <div id="marketOpinion" class="ov-opinion"></div>
+        </div>
+        <div id="macroRegime" class="macro-host"></div>
+        <div class="panel-head">
+          <h2>주요 지수</h2>
+        </div>
+        <div id="indexOpinion"></div>
+        <div id="indexRegions" class="chips"></div>
+        <div id="indexGrid" class="index-groups"></div>
+        <div id="marketNews"></div>
+        <div id="marketCalendar"></div>
+      </div>
+    </details>
     <div id="sectorThemes"></div>
   </section>
 
@@ -273,6 +279,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261220-5"></script>
+<script src="app.js?v=20261220-6"></script>
 </body>
 </html>

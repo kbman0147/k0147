@@ -421,7 +421,7 @@ RUNNER = r"""
 DATA = __DATA__;
 __BOOT__();
 var out = {errors: __errors.slice(), log: __log.slice(), html: {}, tabs: {}, navInitial: (history.state ? history.state.tab : null)};
-['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#vcpBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide','#decisionBody'].forEach(function(s){
+['#marketStrip','#marketOpinion','#indexOpinion','#indexGrid','#marketNews','#supplyBody','#liquidityBody','#bondsBody','#screenBody','#risingBody','#vcpBody','#chartBody','#portfolioBody','#disclaimer','#sources','#metaLine','#asofPill','#supplyAsOf','#errorBox','#reversalBody','#trAlert','#dtEnv','#dtPicks','#dtGuide','#decisionBody','#moneyFlow'].forEach(function(s){
   out.html[s] = (__els[s] ? __els[s]._html || (__els[s].textContent || '') : '');
 });
 out.metaLine = __els['#metaLine'] ? __els['#metaLine'].textContent : '';
@@ -3829,6 +3829,29 @@ def browser_checks(expect_top: str, expect_top_weight: float):
     """
 
 
+    # 💸 지수 탭 4단 Money Flow — 화면 직전에 끼워 넣은 숫자만 읽는다(접힌 안내문 없음)
+    MF_JS = r"""
+    () => {
+      const qa = (s, r) => [...(r || document).querySelectorAll(s)];
+      const mf = document.querySelector('#moneyFlow');
+      if (!mf) return { steps: 0 };
+      let over = 0;
+      qa('*', mf).forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && (r.right > document.documentElement.clientWidth + 1.5 || r.left < -1.5)) over++;
+      });
+      const d = document.querySelector('#indexMore');
+      return {
+        steps: qa('.mf-step', mf).length, regions: qa('.mf-region', mf).length,
+        fx: qa('.mf-fxrow .mf-kv', mf).length, metrics: qa('.mf-metric', mf).length,
+        secIn: qa('.mf-sec-col.in .mf-sec-row', mf).length, secOut: qa('.mf-sec-col.out .mf-sec-row', mf).length,
+        picks: qa('.mf-pick', mf).length, fxtag: (mf.querySelector('.mf-fxtag') || {}).innerText || '',
+        moreOpen: d ? d.open : null, over: over,
+        docW: document.documentElement.scrollWidth, bad: /\bundefined\b|\bNaN\b/.test(mf.innerText)
+      };
+    }
+    """
+
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
@@ -3866,6 +3889,16 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                      bool(hm["bigText"]) and hm["bigText"]["name"] == expect_top
                      and hm["bigText"]["hasName"] and hm["bigText"]["nameFits"]),
                     (f"{w}px 업종/테마 전환 버튼 2개", len(hm["tabs"]) == 2 and hm["tabs"][0]["on"]),
+                ]
+                # 💸 지수 탭 4단 Money Flow(글로벌 → 큰손 → 업종 → 종목) — 첫 화면에는 4단계만, 기존 상세는 접힘
+                mf = pg.evaluate(MF_JS)
+                out += [
+                    (f"{w}px 💸 Money Flow 4단계 카드 {mf['steps']}개 · 자세히 보기 접힘 {mf['moreOpen']} · 넘침 {mf['over']} · 문서 {mf['docW']} ≤ {w}",
+                     mf["steps"] == 4 and mf["moreOpen"] is False and mf["over"] == 0
+                     and mf["docW"] <= w + 1 and not mf["bad"]),
+                    (f"{w}px 💸 Money Flow 1단계 국가 {mf['regions']}·환율 {mf['fx']}·태그 {'O' if mf['fxtag'] else 'X'} · 2단계 지표 {mf['metrics']} · 업종 {mf['secIn']}+{mf['secOut']} · 종목 {mf['picks']}",
+                     mf["regions"] == 4 and mf["fx"] == 3 and bool(mf["fxtag"]) and mf["metrics"] == 5
+                     and mf["secIn"] == 3 and mf["secOut"] == 3 and mf["picks"] == 3),
                 ]
 
                 # 큐브를 누르면 아래 상세에 소속 종목 리스트(현재가·등락률)가 붙는다
@@ -5083,6 +5116,10 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             out.append(("버튼: 소속 종목 전체 보기(" + str(n_before) + "→" + str(n_after) + "줄)", n_after > n_before))
             click_sel("[data-hmmore]")
 
+            # 💸 지수 탭 4단 Money Flow 개편(2026-12-20): '오늘의 시황' 줄은 '📖 자세히 보기'(#indexMore) 접기 안에 있다 → 먼저 접기를 연다
+            if jss("() => { const d = document.querySelector('#indexMore'); return !!d && !d.open; }"):
+                click_sel("#indexMore > summary")
+                pg.wait_for_timeout(150)
             click_sel(".strip-more summary")
             out.append(("버튼: '기타 환율·변동성' 펼치기",
                         bool(jss("() => document.querySelector('.strip-more').open"))))
@@ -6066,6 +6103,25 @@ fetch = function(){ return {
     checks = [
         ("지수 카드 코스피", "코스피" in res["html"]["#indexGrid"]),
         ("지수 카드 S&P 500", "S&amp;P 500" in res["html"]["#indexGrid"] or "S&P 500" in res["html"]["#indexGrid"]),
+        # 💸 지수 탭 4단 Money Flow (2026-12-20)
+        ("💸 Money Flow 4단계(글로벌·큰손·업종·종목) 렌더",
+            all(t in res["html"]["#moneyFlow"] for t in ("글로벌 자금 이동", "한국 장 큰손의 속내",
+                "업종별 자금 유입 vs 이탈", "실제 돈이 꽂힌 종목 TOP 3"))
+            and res["html"]["#moneyFlow"].count('class="card mf-step') == 4),
+        ("💸 Money Flow 1단계 — 국가 증시 4칸(닛케이·유로스톡스 포함) · 안전자산 · 주요 환율 3칸(원/달러·달러/엔·DXY) · 환율 태그",
+            res["html"]["#moneyFlow"].count('class="mf-region ') == 4
+            and "닛케이" in res["html"]["#moneyFlow"] and "유로스톡스" in res["html"]["#moneyFlow"]
+            and "달러 인덱스(DXY)" in res["html"]["#moneyFlow"] and "달러/엔" in res["html"]["#moneyFlow"]
+            and "mf-fxtag" in res["html"]["#moneyFlow"] and "원화" in res["html"]["#moneyFlow"]),
+        ("💸 Money Flow 2단계 — 외국인 현물·선물·프로그램 비차익·기관 현물·VIX 5칸 + 옵션",
+            res["html"]["#moneyFlow"].count('class="mf-metric ') == 5 and "비차익" in res["html"]["#moneyFlow"]
+            and "VIX" in res["html"]["#moneyFlow"] and "옵션" in res["html"]["#moneyFlow"]),
+        ("💸 Money Flow 3·4단계 — 업종 유입·이탈 각 3줄(6줄) · 종목 TOP 3 클릭 → 차트분석(stock:) 연결",
+            res["html"]["#moneyFlow"].count('class="mf-sec-row ') == 6
+            and res["html"]["#moneyFlow"].count('class="mf-pick ') == 3
+            and res["html"]["#moneyFlow"].count('data-target="stock:') == 3),
+        ("💸 Money Flow undefined/NaN 없음",
+            not re.search(r"\bundefined\b|\bNaN\b", res["html"]["#moneyFlow"])),
         ("수급 외국인", "외국인" in res["html"]["#supplyBody"]),
         ("수급 베이시스", "베이시스" in res["html"]["#supplyBody"]),
         ("유동성 온도", "온도" in res["html"]["#liquidityBody"]),
@@ -6942,6 +6998,9 @@ fetch = function(){ return {
         ("지수 above_ma200·ma200_gap_pct 명시",
             all(i.get("above_ma200") is not None and i.get("ma200_gap_pct") is not None
                 for i in _midx if i.get("ma") and (i.get("ma") or {}).get("ma200"))),
+        ("🌍 글로벌 지수(닛케이·유로스톡스·상하이·항셍) · 주요 환율 DXY 수록",
+            all(any(i.get("key") == _k for i in _midx) for _k in ("N225", "STOXX50E", "SSEC", "HSI"))
+            and any(_f.get("key") == "DXY" for _f in ((mdata.get("fx") or {}).get("items") or []))),
         ("C7 상대강도 = 종목 60일 - 지수 60일",
             all(abs(round((_s.get("c7") or {}).get("ret_60d_pct", 0)
                          - (_s.get("c7") or {}).get("bench_ret_60d_pct", 0), 2)

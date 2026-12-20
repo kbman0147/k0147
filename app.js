@@ -1694,8 +1694,406 @@
       '</div>';
   }
 
+  /* ================================================================ 💸 지수 탭: 4단 Money Flow
+     [1] 🌍 글로벌 자금 이동 → [2] ⚡ 한국 장 큰손의 속내(현물·선물·파생)
+     → [3] 🏭 업종별 자금 유입 vs 이탈 → [4] 🎯 실제 돈이 꽂힌 종목 TOP 3.
+     수치는 market_data.json(indices·fx·bonds·liquidity·precious_metals·supply·stocks)에서 그대로 꺼내 쓰고,
+     기존의 긴 안내·주요 지수 카드·매크로·뉴스·캘린더는 아래 '📖 자세히 보기' 접기로 옮긴다. */
+
+  function mfNum(v) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+  function mfAvg(arr) {
+    var v = arr.filter(function (x) { return x !== null && x !== undefined && isFinite(x); });
+    if (!v.length) return null;
+    return v.reduce(function (a, x) { return a + x; }, 0) / v.length;
+  }
+  function mfIdxMap(d) {
+    var m = {};
+    ((d || {}).indices || []).forEach(function (x) { if (x && x.key) m[x.key] = x; });
+    return m;
+  }
+  function mfFxItem(d, key) {
+    var hit = null;
+    (((d || {}).fx || {}).items || []).forEach(function (x) { if (x && x.key === key) hit = x; });
+    return hit;
+  }
+  function mfLiqItem(d, key) {
+    var hit = null;
+    ((((d || {}).liquidity || {}).indicators) || []).forEach(function (x) { if (x && x.key === key) hit = x; });
+    return hit;
+  }
+  function mfBondItem(d, key) {
+    var hit = null;
+    (((d || {}).bonds || {}).items || []).forEach(function (x) { if (x && x.key === key) hit = x; });
+    return hit;
+  }
+  function mfEok(won) {
+    if (won === null || won === undefined || !isFinite(won)) return '—';
+    var eok = won / 1e8;
+    if (Math.abs(eok) < 0.5) return signed(eok, 1) + '억';    // 1억 미만은 '-0억' 대신 소수 1자리
+    return signed(eok, 0) + '억';
+  }
+
+  /* ── 1단계: 🌍 글로벌 자금 이동 ───────────────────────────────────── */
+  function mfGlobalBlock(d) {
+    var ix = mfIdxMap(d);
+    var chgOf = function (k) { var x = ix[k]; return x ? mfNum(x.change_pct) : null; };
+    var regions = [
+      { key: 'US', icon: '🇺🇸', label: '미국', keys: ['SP500', 'NASDAQ'] },
+      { key: 'EU', icon: '🇪🇺', label: '유럽', keys: ['STOXX50E'] },
+      { key: 'JC', icon: '🇯🇵🇨🇳', label: '일본·중국', keys: ['N225', 'SSEC', 'HSI'] },
+      { key: 'KR', icon: '🇰🇷', label: '한국', keys: ['KOSPI', 'KOSDAQ'] }
+    ];
+    var regAvg = {};
+    var regHtml = regions.map(function (r) {
+      var list = r.keys.map(function (k) { return ix[k]; }).filter(Boolean);
+      var av = mfAvg(list.map(function (x) { return mfNum(x.change_pct); }));
+      regAvg[r.key] = av;
+      if (!list.length) return '';
+      var dir = cls(av);
+      var first = list[0];
+      return '<div class="mf-region ' + dir + ' clickable" role="button" tabindex="0" data-target="index:' + first.key + '" title="' + escHtml(r.label + ' · 눌러서 차트 보기') + '">' +
+        '<span class="mf-rg-l">' + r.icon + ' ' + r.label + '</span>' +
+        '<b class="mf-rg-v ' + dir + '">' + arrow(av) + ' ' + pct(av, 2) + '</b>' +
+        '<span class="mf-rg-s">' + list.map(function (x) {
+          return escHtml(x.name) + ' <em class="' + cls(x.change_pct) + '">' + pct(x.change_pct, 2) + '</em>';
+        }).join(' · ') + '</span>' +
+        '</div>';
+    }).join('');
+
+    // 안전자산: 금(선물)·미 국채 10년
+    var gold = null;
+    try { gold = (((d.precious_metals || {}).gold || {}).futures) || null; } catch (e) { gold = null; }
+    var goldLiq = mfLiqItem(d, 'GOLD');
+    var goldPrice = gold ? mfNum(gold.price) : (goldLiq ? mfNum(goldLiq.value) : null);
+    var goldPct = gold ? mfNum(gold.change_pct) : (goldLiq ? mfNum(goldLiq.change_pct) : null);
+    var us10 = mfBondItem(d, 'US10Y') || mfLiqItem(d, 'US10Y');
+    var us10Val = us10 ? mfNum(us10.value) : null;
+    var us10Bp = us10 ? mfNum(us10.bp) : null;
+    var us10ChgTxt = us10Bp === null ? '—' : (us10Bp > 0 ? '+' : '') + fmt(us10Bp, 1) + 'bp';
+    var us10Dir = us10Bp === null ? 'flat' : cls(us10Bp);
+
+    // 주요 환율: 원/달러 · 달러/엔 · 달러 인덱스(DXY)
+    var usdkrw = mfFxItem(d, 'USDKRW');
+    var usdjpy = mfFxItem(d, 'USDJPY');
+    var dxy = mfFxItem(d, 'DXY') || mfLiqItem(d, 'DXY');
+    var kvFx = function (label, it, digits, unit) {
+      if (!it) return '';
+      var val = mfNum(it.value), cp = mfNum(it.change_pct);
+      return '<div class="mf-kv">' +
+        '<span class="mf-kv-l">' + label + '</span>' +
+        '<b class="mf-kv-v">' + fmt(val, digits) + (unit ? '<i>' + unit + '</i>' : '') + '</b>' +
+        '<small class="mf-kv-c ' + cls(cp) + '">' + arrow(cp) + ' ' + pct(cp, 2) + '</small></div>';
+    };
+
+    var krwCp = usdkrw ? mfNum(usdkrw.change_pct) : null;
+    var jpyCp = usdjpy ? mfNum(usdjpy.change_pct) : null;
+    var dxyCp = dxy ? mfNum(dxy.change_pct) : null;
+    var dxy20 = dxy ? mfNum(dxy.change_20d) : null;
+
+    var fxTag = [];
+    if (krwCp !== null) {
+      if (krwCp <= -0.15) fxTag.push('<b class="up">원화 강세 → 외국인 유입 우호</b>');
+      else if (krwCp >= 0.15) fxTag.push('<b class="down">원화 약세 → 외국인 이탈 경계</b>');
+      else fxTag.push('<b>원화 보합 → 환율 방향 중립</b>');
+    }
+    if (jpyCp !== null) {
+      if (jpyCp <= -0.15) fxTag.push('엔 강세 <em>(달러/엔 ' + pct(jpyCp, 2) + ')</em>');
+      else if (jpyCp >= 0.15) fxTag.push('엔 약세 <em>(달러/엔 ' + pct(jpyCp, 2) + ')</em>');
+      else fxTag.push('엔 보합');
+    }
+    if (dxyCp !== null || dxy20 !== null) {
+      if ((dxyCp !== null && dxyCp >= 0.15) || (dxy20 !== null && dxy20 >= 1.5))
+        fxTag.push('<b class="down">달러 강세 → 안전자산 쏠림</b>');
+      else if ((dxyCp !== null && dxyCp <= -0.15) || (dxy20 !== null && dxy20 <= -1.5))
+        fxTag.push('<b class="up">달러 약세 → 위험자산 우호</b>');
+      else fxTag.push('달러 보합');
+    }
+
+    // 핵심 1줄 요약 — 위험자산(글로벌 주식) 평균 vs 안전자산(금·달러)
+    var riskAvg = mfAvg([regAvg.US, regAvg.EU, regAvg.JC, regAvg.KR]);
+    var tone = 'neutral', verdict = '뚜렷한 방향 없이 혼조';
+    if (riskAvg !== null) {
+      if (riskAvg >= 0.75) { tone = 'up'; verdict = '글로벌 돈은 위험자산(주식) 쪽으로'; }
+      else if (riskAvg >= 0.2) { tone = 'up'; verdict = '글로벌 돈은 위험자산 쪽으로 기우는 중'; }
+      else if (riskAvg <= -0.75) { tone = 'down'; verdict = '글로벌 돈은 안전자산(금·달러·채권) 쪽으로'; }
+      else if (riskAvg <= -0.2) { tone = 'down'; verdict = '글로벌 돈은 안전자산 쪽으로 기우는 중'; }
+      else { verdict = '글로벌 돈은 방향을 탐색 중(혼조)'; }
+    }
+    var ev = [];
+    if (regAvg.US !== null) ev.push('미국 ' + pct(regAvg.US, 2));
+    if (regAvg.EU !== null) ev.push('유럽 ' + pct(regAvg.EU, 2));
+    if (regAvg.JC !== null) ev.push('일본·중국 ' + pct(regAvg.JC, 2));
+    if (regAvg.KR !== null) ev.push('한국 ' + pct(regAvg.KR, 2));
+    if (goldPct !== null) ev.push('금 ' + pct(goldPct, 2));
+    var evTxt = ev.join(' · ');
+    var diverge = '';
+    if (riskAvg !== null && regAvg.KR !== null && regAvg.KR < -0.1 && (regAvg.US !== null && regAvg.US > 0.5))
+      diverge = ' <em class="mf-diverge">한국만 소외 — 2단계 외국인 수급 확인</em>';
+
+    return '<article class="card mf-step mf-s1">' +
+      '<div class="mf-head"><span class="mf-no">1단계</span>' +
+        '<h3 class="mf-title">🌍 글로벌 자금 이동</h3>' +
+        '<span class="mf-when">기준 ' + asOfStamp((d || {}).meta) + '</span></div>' +
+      '<div class="mf-verdict ' + tone + '">' +
+        '<b class="mf-verdict-t">' + verdict + '</b>' +
+        '<span class="mf-verdict-s">' + evTxt + diverge + '</span></div>' +
+      '<div class="mf-sub-h">📈 주요 국가 증시 <span>등락률(전일 대비)</span></div>' +
+      '<div class="mf-regions">' + regHtml + '</div>' +
+      '<div class="mf-sub-h">🛡️ 안전자산 <span>금 · 미 국채 10년</span></div>' +
+      '<div class="mf-assets">' +
+        (goldPrice !== null ? '<div class="mf-kv"><span class="mf-kv-l">금(선물)</span>' +
+          '<b class="mf-kv-v">$' + fmt(goldPrice, 0) + '<i>/oz</i></b>' +
+          '<small class="mf-kv-c ' + cls(goldPct) + '">' + arrow(goldPct) + ' ' + pct(goldPct, 2) + '</small></div>' : '') +
+        (us10Val !== null ? '<div class="mf-kv"><span class="mf-kv-l">미 국채 10년</span>' +
+          '<b class="mf-kv-v">' + fmt(us10Val, 3) + '<i>%</i></b>' +
+          '<small class="mf-kv-c ' + us10Dir + '">' + us10ChgTxt + '</small></div>' : '') +
+      '</div>' +
+      '<div class="mf-sub-h">💱 주요 환율 <span>원/달러 · 달러/엔 · 달러 인덱스(DXY)</span></div>' +
+      '<div class="mf-fxrow">' +
+        kvFx('원/달러', usdkrw, 2, '원') +
+        kvFx('달러/엔', usdjpy, 2, '엔') +
+        kvFx('달러 인덱스(DXY)', dxy, 2, '') +
+      '</div>' +
+      (fxTag.length ? '<p class="mf-fxtag">💱 환율 신호 — ' + fxTag.join(' · ') + '</p>' : '') +
+      foldNote('1단계 계산 기준',
+        '국가별 등락률은 각 국가 대표지수의 <b>전일 대비 등락률 평균</b>입니다(미국 S&amp;P 500·나스닥 종합, 유럽 유로스톡스 50, ' +
+        '일본·중국 닛케이 225·상하이종합·항셍, 한국 코스피·코스닥). 금은 COMEX 선물 종가, 미 국채 10년은 CNBC(Tradeweb) 수익률(변화는 bp), ' +
+        '환율은 Yahoo Finance 일봉 종가(지연) 기준입니다. 위험자산 평균 ±0.2% 이내는 혼조, ±0.75% 이상은 뚜렷한 쏠림으로 봅니다. ' +
+        '환율 신호의 원화·달러 기준은 각각 원/달러 ±0.15%, 달러 인덱스는 당일 ±0.15% 또는 20일 ±1.5%입니다.') +
+      '</article>';
+  }
+
+  /* ── 2단계: ⚡ 한국 장 큰손의 속내 (현물·선물·파생) ───────────────── */
+  function mfBigHandsBlock(d) {
+    var s = (d || {}).supply || {};
+    var spot = s.spot || {}, fut = s.futures || {}, flow = fut.flow || {}, prog = s.program || {};
+    var k = spot.KOSPI || {}, q = spot.KOSDAQ || {};
+    var n = mfNum;
+    var z = function (v) { return v === null ? 0 : v; };
+    var sum2 = function (a, b) {
+      if (n(a) === null && n(b) === null) return null;
+      return z(n(a)) + z(n(b));
+    };
+    var spotF = sum2(k.foreign, q.foreign);
+    var spotI = sum2(k.institution, q.institution);
+    var futF = n(flow.foreign);
+    var futI = n(flow.institution);
+    var non = sum2((prog.KOSPI || {}).non_arbitrage, (prog.KOSDAQ || {}).non_arbitrage);
+    var arb = sum2((prog.KOSPI || {}).arbitrage, (prog.KOSDAQ || {}).arbitrage);
+    var progTot = sum2((prog.KOSPI || {}).total, (prog.KOSDAQ || {}).total);
+    var vix = mfLiqItem(d, 'VIX');
+    var opt = s.options || {}, orad = opt.read || {};
+    var oCall = n(opt.foreign_call_eok), oPut = n(opt.foreign_put_eok);
+
+    if (spotF === null && futF === null && spotI === null) return '';
+
+    var won = function (v) { return v === null ? '—' : signed(v, 0) + '억'; };
+    var ctr = function (v) { return v === null ? '—' : signed(v, 0) + '계약'; };
+    var bandSpot = (typeof SUP_BAND !== 'undefined') ? SUP_BAND.spot : 100;
+    var bandFut = (typeof SUP_BAND !== 'undefined') ? SUP_BAND.fut : 300;
+    var signOf = function (v, band) {
+      if (v === null) return 'none';
+      if (v >= band) return 'buy';
+      if (v <= -band) return 'sell';
+      return 'flat';
+    };
+    var dF = signOf(spotF, bandSpot), fF = signOf(futF, bandFut);
+
+    // 1줄 수급 방향 태그 — 외국인 현물 × 선물 조합이 뼈대, 기관 현물·비차익·VIX·옵션이 보조.
+    var tag = '현물·선물 방향 탐색', tone = 'neutral';
+    if (spotF !== null && futF !== null) {
+      if (dF === 'sell' && fF === 'buy') { tag = '외국인 현물 매도 vs 선물 매수 → 지수 방어(헤지)'; tone = 'neutral'; }
+      else if (dF === 'buy' && fF === 'sell') { tag = '외국인 현물 매수 vs 선물 매도 → 건강한 실수급 매수'; tone = 'up'; }
+      else if (dF === 'buy' && fF === 'buy') { tag = '외국인 현물·선물 동반 매수 → 지수 상승 베팅'; tone = 'up'; }
+      else if (dF === 'sell' && fF === 'sell') { tag = '외국인 현물·선물 동반 매도 → 이중 약세 경계'; tone = 'down'; }
+      else if (dF === 'buy') { tag = '외국인 현물 매수 중심 → 실수급 유입'; tone = 'up'; }
+      else if (dF === 'sell') { tag = '외국인 현물 매도 중심 → 수급 이탈'; tone = 'down'; }
+      else if (fF === 'buy') { tag = '외국인 선물 매수 → 지수 상승 베팅(현물은 관망)'; tone = 'up'; }
+      else if (fF === 'sell') { tag = '외국인 선물 매도 → 지수 하락 베팅(현물은 관망)'; tone = 'down'; }
+    } else if (spotF !== null) {
+      tag = spotF > 0 ? '외국인 현물 순매수' : (spotF < 0 ? '외국인 현물 순매도' : '외국인 현물 관망');
+      tone = spotF > 0 ? 'up' : (spotF < 0 ? 'down' : 'neutral');
+    }
+
+    var sub = [];
+    if (spotI !== null) sub.push('기관 현물 ' + hl(won(spotI), spotI > 0 ? 'bull' : (spotI < 0 ? 'bear' : 'key')) +
+      (spotI >= 1000 ? '이 받침' : ''));
+    if (non !== null) sub.push('비차익 ' + hl(won(non), non > 0 ? 'bull' : (non < 0 ? 'bear' : 'key')) +
+      (non >= 300 ? '(실수요 유입)' : (non <= -300 ? '(바스켓 이탈)' : '')));
+    if (vix && n(vix.value) !== null) sub.push('VIX ' + fmt(vix.value, 2) + ' <em class="' + cls(vix.change_pct) + '">' + pct(vix.change_pct, 1) + '</em>');
+    if (orad.headline) sub.push('옵션 ' + hl(orad.headline, orad.tag === 'down' ? 'bear' : (orad.tag === 'up' ? 'bull' : 'key')));
+
+    var tile = function (label, sublabel, value, dir, small) {
+      return '<div class="mf-metric ' + dir + '">' +
+        '<span class="mf-mt-l">' + label + (sublabel ? ' <em>' + sublabel + '</em>' : '') + '</span>' +
+        '<b class="mf-mt-v ' + dir + '">' + value + '</b>' +
+        (small ? '<small class="mf-mt-s">' + small + '</small>' : '') + '</div>';
+    };
+    var vixVal = vix && n(vix.value) !== null ? fmt(vix.value, 2) : '—';
+    var vixDir = vix ? cls(vix.change_pct) : 'flat';
+    var vixSub = vix ? pct(vix.change_pct, 1) + ' · ' + (vix.value >= 25 ? '공포 크게↑' : (vix.value >= 20 ? '조금 긴장' : '차분')) : '';
+
+    var meta = (d || {}).meta || {};
+    var bd = (flow && flow.bizdate) || s.bizdate;
+    var stamp = stampForDate ? stampForDate(bd, meta) : fmtBizDate(bd);
+
+    return '<article class="card mf-step mf-s2">' +
+      '<div class="mf-head"><span class="mf-no">2단계</span>' +
+        '<h3 class="mf-title">⚡ 한국 장 큰손의 속내</h3>' +
+        '<span class="mf-when">현물·선물·파생 · ' + (stamp || '—') + '</span></div>' +
+      '<div class="mf-verdict ' + tone + '">' +
+        '<b class="mf-verdict-t">' + tag + '</b>' +
+        (sub.length ? '<span class="mf-verdict-s">' + sub.join(' · ') + '</span>' : '') + '</div>' +
+      '<div class="mf-metrics">' +
+        tile('🌐 외국인 현물', '코스피+코스닥', won(spotF), spotF > 0 ? 'up' : (spotF < 0 ? 'down' : 'flat'),
+          '코스피 ' + won(n(k.foreign)) + ' · 코스닥 ' + won(n(q.foreign))) +
+        tile('📜 외국인 선물', (fut.market || 'KOSPI200 선물'), ctr(futF), futF > 0 ? 'up' : (futF < 0 ? 'down' : 'flat'),
+          '기관 ' + ctr(futI) + (fut.basis_pct !== null && fut.basis_pct !== undefined ? ' · 베이시스 ' + fmt(fut.basis_pct, 2) + '%' : '')) +
+        tile('🤖 프로그램 비차익', '실수요 바스켓', won(non), non > 0 ? 'up' : (non < 0 ? 'down' : 'flat'),
+          '차익 ' + won(arb) + ' · 합계 ' + won(progTot)) +
+        tile('🏛️ 기관 현물', '코스피+코스닥', won(spotI), spotI > 0 ? 'up' : (spotI < 0 ? 'down' : 'flat'),
+          '코스피 ' + won(n(k.institution)) + ' · 코스닥 ' + won(n(q.institution))) +
+        tile('😨 VIX', '공포지수', vixVal, vixDir, vixSub) +
+      '</div>' +
+      ((oCall !== null || oPut !== null)
+        ? '<p class="mf-optline">🧾 외국인 옵션 — 콜 ' + hl(won(oCall), oCall > 0 ? 'bull' : (oCall < 0 ? 'bear' : 'key')) +
+          ' · 풋 ' + hl(won(oPut), oPut > 0 ? 'bull' : (oPut < 0 ? 'bear' : 'key')) +
+          (orad.label ? ' → <b>' + orad.label + '</b>' : '') + '</p>' : '') +
+      foldNote('2단계 계산 기준',
+        '현물·프로그램은 코스피+코스닥 합계(억원), 선물은 코스피200 선물 순매수 계약 수(롱 +/숏 −)입니다. ' +
+        '방향 폭은 현물 ±' + bandSpot + '억·선물 ±' + bandFut + '계약 미만이면 중립으로 봅니다. ' +
+        '옵션은 외국인 콜·풋 순매수 프리미엄 금액(억원)이며, VIX는 Yahoo Finance 종가(지연)입니다. ' +
+        '장중 잠정치와 마감 확정치가 다를 수 있습니다.') +
+      '</article>';
+  }
+
+  /* ── 3·4단계: 국내 350종목 수급 → 업종별 유입·이탈, 종목 TOP 3 ─────── */
+  function mfKoreaFlow(d) {
+    var stocks = (d || {}).stocks || [];
+    var kr = stocks.filter(function (s) {
+      return s && s.market === 'KR' && s.supply && s.close !== null && s.close !== undefined && isFinite(Number(s.close));
+    });
+    if (!kr.length) return null;
+    // 업종명: sectors_kr 큐브의 소속 종목 → 업종명 매핑 우선(유니버스 표기 혼재 방지), 없으면 종목 sector.
+    var indOf = {};
+    ((d.sectors_kr || {}).items || []).forEach(function (it) {
+      if (!it || !it.name) return;
+      (it.stocks || []).forEach(function (st) { if (st && st.code) indOf[String(st.code)] = it.name; });
+    });
+    var sectors = {}, picks = [], bizdate = '';
+    kr.forEach(function (s) {
+      var sp = s.supply || {};
+      var f = mfNum(sp.foreign) || 0, i = mfNum(sp.institution) || 0;
+      var px = mfNum(s.close) || 0;
+      var fWon = f * px, iWon = i * px, netWon = fWon + iWon;
+      if (sp.bizdate && !bizdate) bizdate = String(sp.bizdate);
+      picks.push({ name: s.name, code: s.code, krx: s.krx, close: px, change_pct: mfNum(s.change_pct),
+                   net: netWon, f: fWon, i: iWon });
+      var sec = indOf[String(s.code)] || s.sector || '기타';
+      if (sec === '기타') return;                 // 업종 미분류는 업종 순위에서만 뺀다(종목 TOP 3 에는 포함)
+      var a = sectors[sec] || (sectors[sec] = { name: sec, net: 0, f: 0, i: 0, n: 0, top: null, worst: null });
+      a.net += netWon; a.f += fWon; a.i += iWon; a.n += 1;
+      if (!a.top || netWon > a.top.net) a.top = { name: s.name, net: netWon };
+      if (!a.worst || netWon < a.worst.net) a.worst = { name: s.name, net: netWon };
+    });
+    var list = Object.keys(sectors).map(function (k) { return sectors[k]; })
+      .sort(function (a, b) { return b.net - a.net; });
+    var inflow = list.slice(0, 3);
+    var outflow = list.slice(-3).reverse().filter(function (x) { return x.net < 0; });
+    if (!outflow.length) outflow = list.slice(-3).reverse();
+    picks.sort(function (a, b) { return b.net - a.net; });
+    return { bizdate: bizdate, count: kr.length, sectorStocks: list.reduce(function (t, x) { return t + x.n; }, 0),
+             inflow: inflow, outflow: outflow,
+             topPicks: picks.slice(0, 3), maxAbs: Math.max(Math.abs(list[0] ? list[0].net : 0),
+               Math.abs(list.length ? list[list.length - 1].net : 0)) || 1 };
+  }
+
+  function mfSectorBlock(d, kf) {
+    if (!kf) return '';
+    var stamp = fmtBizDate(kf.bizdate);
+    var row = function (it, rank) {
+      var w = Math.max(4, Math.min(100, Math.round(Math.abs(it.net) / kf.maxAbs * 100)));
+      var dir = it.net >= 0 ? 'up' : 'down';
+      var lead = it.net >= 0 ? it.top : it.worst;   // 유입 업종은 최대 매수 종목, 이탈 업종은 최대 매도 종목
+      return '<li class="mf-sec-row ' + dir + '">' +
+        '<span class="mf-sec-rank">' + rank + '</span>' +
+        '<span class="mf-sec-main"><b class="mf-sec-name">' + escHtml(it.name) + '</b>' +
+          '<span class="mf-sec-bar"><i style="width:' + w + '%"></i></span></span>' +
+        '<b class="mf-sec-v ' + dir + '">' + mfEok(it.net) + '</b>' +
+        (lead ? '<small class="mf-sec-top">' + escHtml(lead.name) + ' ' + mfEok(lead.net) + '</small>' : '') +
+        '</li>';
+    };
+    return '<article class="card mf-step mf-s3">' +
+      '<div class="mf-head"><span class="mf-no">3단계</span>' +
+        '<h3 class="mf-title">🏭 업종별 자금 유입 vs 이탈</h3>' +
+        '<span class="mf-when">국내 ' + fmt(kf.count, 0) + '종목 · 외국인+기관 · 수급 ' + (stamp || '—') + '</span></div>' +
+      '<div class="mf-secs">' +
+        '<div class="mf-sec-col in"><div class="mf-sec-h">🟥 자금 유입 TOP 3</div><ul>' +
+          kf.inflow.map(function (it, i) { return row(it, i + 1); }).join('') + '</ul></div>' +
+        '<div class="mf-sec-col out"><div class="mf-sec-h">🟦 자금 이탈 TOP 3</div><ul>' +
+          kf.outflow.map(function (it, i) { return row(it, i + 1); }).join('') + '</ul></div>' +
+      '</div>' +
+      foldNote('3단계 계산 기준',
+        '국내 ' + fmt(kf.count, 0) + '종목의 <b>외국인·기관 합산 순매수 주수 × 종가</b>로 추정한 순매수 대금(억원)을 업종별로 합산했습니다. ' +
+        '업종은 네이버 증권 업종 분류(sectors_kr) 기준이고, 업종 미분류(기타) 종목은 업종 순위에서만 제외했습니다. ' +
+        '수급 기준일(' + (stamp || '—') + ')과 종가 기준일이 다를 수 있어 추정치이며, ETF·우선주는 제외했습니다.') +
+      '</article>';
+  }
+
+  function mfPicksBlock(d, kf) {
+    if (!kf || !kf.topPicks.length) return '';
+    var max = Math.abs(kf.topPicks[0].net) || 1;
+    var rows = kf.topPicks.map(function (p, i) {
+      var dir = p.net >= 0 ? 'up' : 'down';
+      var w = Math.max(6, Math.min(100, Math.round(Math.abs(p.net) / max * 100)));
+      return '<div class="mf-pick clickable" role="button" tabindex="0" data-target="stock:' + escHtml(p.code) + '" ' +
+          'title="' + escHtml(p.name + ' — 눌러서 차트분석으로 이동') + '">' +
+        '<span class="mf-pick-r">' + (i + 1) + '</span>' +
+        '<span class="mf-pick-n"><b>' + escHtml(p.name) + '</b>' +
+          '<em>' + escHtml(p.code) + (p.krx ? ' · ' + escHtml(p.krx) : '') + '</em></span>' +
+        '<span class="mf-pick-v"><b class="' + dir + '">' + mfEok(p.net) + '</b>' +
+          '<i><span style="width:' + w + '%"></span></i>' +
+          '<small>외국인 ' + mfEok(p.f) + ' · 기관 ' + mfEok(p.i) + '</small></span>' +
+        '<span class="mf-pick-p"><b>' + fmt(p.close, 0) + '원</b>' +
+          '<em class="' + cls(p.change_pct) + '">' + pct(p.change_pct, 2) + '</em></span>' +
+        '<span class="mf-pick-go">차트 →</span>' +
+        '</div>';
+    }).join('');
+    return '<article class="card mf-step mf-s4">' +
+      '<div class="mf-head"><span class="mf-no">4단계</span>' +
+        '<h3 class="mf-title">🎯 실제 돈이 꽂힌 종목 TOP 3</h3>' +
+        '<span class="mf-when">외국인+기관 순매수 대금 · 누르면 차트분석</span></div>' +
+      '<div class="mf-picks">' + rows + '</div>' +
+      foldNote('4단계 계산 기준',
+        '외국인·기관 합산 순매수 주수 × 종가(추정 대금)가 가장 큰 국내 종목 3개입니다. ' +
+        '수급은 ' + (fmtBizDate(kf.bizdate) || '—') + ' 기준, 종가는 최근 확정 종가입니다. ' +
+        '하루치 수급은 다음 날 뒤집힐 수 있으므로 차트분석에서 추세·거래량을 함께 확인하세요.') +
+      '</article>';
+  }
+
+  function moneyFlowHtml(d) {
+    d = d || {};
+    var kf = mfKoreaFlow(d);
+    return '<div class="mf-head-top">' +
+        '<h2>💸 돈의 흐름 <span>Money Flow</span></h2>' +
+        '<p class="mf-lead">글로벌 자금 → 큰손 수급 → 업종 → 종목, 돈이 어디서 어디로 움직이는지 4단계로 읽습니다.</p>' +
+      '</div>' +
+      mfGlobalBlock(d) +
+      mfBigHandsBlock(d) +
+      mfSectorBlock(d, kf) +
+      mfPicksBlock(d, kf) +
+      '<p class="mf-foot">수치·시그널은 공개 시장 데이터를 계산한 참고 자료이며 투자 자문이 아닙니다. ' +
+        '기준 ' + asOfStamp(d.meta) + ' · 세부 지표와 기존 지수 카드는 아래 <b>📖 자세히 보기</b>에 있습니다.</p>';
+  }
+
   function renderIndices() {
     var d = STATE.data, list = d.indices || [];
+    var mf = $('#moneyFlow');
+    if (mf) { mf.innerHTML = moneyFlowHtml(d); bindTargetCards(mf); }
     renderMarketStrip();
     var mo = $('#marketOpinion');
     if (mo) mo.innerHTML = marketOpinionHtml(d);

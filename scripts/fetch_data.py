@@ -96,9 +96,11 @@ LIQUIDITY: Sequence[Dict[str, Any]] = (
 )
 
 # 주요 환율: (내부키, 표시이름, Yahoo 심볼, 단위, 소수자릿수, 표기 페어)
+# ※ 달러 인덱스(DXY, DX-Y.NYB)는 2026-12-20 지수 탭 4단 Money Flow 1단계의 핵심 환율로 함께 싣는다.
 FX: Sequence[Dict[str, Any]] = (
     {"key": "USDKRW", "name": "달러/원", "symbol": "KRW=X", "unit": "원", "digits": 2, "pair": "USD/KRW"},
     {"key": "USDJPY", "name": "달러/엔", "symbol": "JPY=X", "unit": "엔", "digits": 2, "pair": "USD/JPY"},
+    {"key": "DXY", "name": "달러 인덱스", "symbol": "DX-Y.NYB", "unit": "pt", "digits": 2, "pair": "DXY"},
     {"key": "EURUSD", "name": "유로/달러", "symbol": "EURUSD=X", "unit": "달러", "digits": 4, "pair": "EUR/USD"},
     {"key": "USDCNY", "name": "달러/위안", "symbol": "CNY=X", "unit": "위안", "digits": 4, "pair": "USD/CNY"},
     {"key": "GBPUSD", "name": "파운드/달러", "symbol": "GBPUSD=X", "unit": "달러", "digits": 4, "pair": "GBP/USD"},
@@ -4246,7 +4248,8 @@ def collect_fx() -> Dict[str, Any]:
         log(f"환율 {spec['pair']} {cur}")
     return {"items": items,
             "note": ("주요 환율은 Yahoo Finance 일봉 종가(지연) 기준입니다. 원/달러는 1달러당 원화, "
-                     "달러/엔은 1달러당 엔, 유로/달러·달러/위안은 1단위당 달러·위안 표기입니다.")}
+                     "달러/엔은 1달러당 엔, 유로/달러·달러/위안은 1단위당 달러·위안 표기이며, "
+                     "달러 인덱스(DXY)는 주요 통화 대비 달러 가치를 지수화한 값(pt)입니다.")}
 
 
 def collect_liquidity() -> Dict[str, Any]:
@@ -9148,6 +9151,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="🔍 종목 발굴 기간 3단(단타·중기·장기) 점수만 다시 계산해 덮어쓴다(수집 없이 수 초)")
     ap.add_argument("--only-c7", action="store_true",
                     help="🔥 C7 시장·상대강도 필터(지수 200일선·종목 60일 상대강도)만 다시 계산해 덮어쓴다(수집 없이 1초)")
+    ap.add_argument("--only-money-flow", action="store_true",
+                    help="💸 지수 탭 4단 Money Flow 핵심 데이터(지수·환율(DXY 포함)·국채금리·VIX·수급·국내 종목 수급)만 다시 받아 덮어쓴다(전체 수집 없이 1~2분)")
     ap.add_argument("--only-assets", action="store_true",
                     help="🪙 금·은 · 💱 환율 투자 · 🏦 채권 투자 블록만 다시 받아 덮어쓴다(전체 수집 없이 수십 초)")
     args = ap.parse_args(argv)
@@ -9253,6 +9258,70 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
         print(f"[fetch] 🔥 C7 주도주 {_c7['leaders']}/{_c7['total']}종목 "
               f"(60일 상대강도>0 {_c7['rs_strong']}) → {args.out}")
+        return 0
+
+    if args.only_money_flow:                    # 💸 지수 탭 4단 Money Flow 핵심 데이터만 갱신(약 1~2분)
+        prev_data = load_previous(args.out)
+        if not prev_data:
+            print("[fetch] 기존 market_data.json 이 없어 Money Flow 데이터만 갱신할 수 없습니다", file=sys.stderr)
+            return 1
+        _mf_indices = collect_indices()
+        _mf_liq = collect_liquidity()
+        _mf_fx = collect_fx()
+        _mf_bonds = collect_bonds()
+        _mf_supply = collect_supply((prev_data.get("supply") or {}).get("history") or [],
+                                    prev_data.get("supply") or {}, _mf_indices)
+        prev_data["indices"] = _mf_indices
+        prev_data["liquidity"] = _mf_liq
+        prev_data["fx"] = _mf_fx
+        prev_data["bonds"] = _mf_bonds
+        prev_data["supply"] = _mf_supply
+        # 지수 항목에 above_ma200·ma200_gap_pct·ret_60d_pct 를 다시 채운다(전체 수집 경로와 같은 주석 — C7 필터가 읽는다).
+        try:
+            apply_c7_filter(prev_data.get("stocks") or [], _mf_indices)
+            prev_data["strategy_summary"] = strategy_summary(prev_data.get("stocks") or [], _mf_indices)
+        except Exception as _e:                 # noqa: BLE001 — 주석 실패로 Money Flow 갱신을 막지 않는다
+            warn(f"지수 C7 주석 실패 — {_e}")
+        # 국내 350종목 수급(외국인·기관 순매수 주수)만 NAVER 에서 다시 받는다 — 업종별·종목별 Money Flow(3·4단계)에 쓰인다.
+        _mf_code = {s.get("code"): s for s in (prev_data.get("stocks") or [])
+                    if s.get("market") == "KR" and (s.get("asset_type") or "STOCK") != "ETF"}
+        _mf_upd = 0
+        if _mf_code:
+            def _mf_nv(code):
+                try:
+                    return code, naver_stock(code)
+                except Exception:              # noqa: BLE001 — 한 종목 실패로 전체를 멈추지 않는다
+                    return code, None
+            with concurrent.futures.ThreadPoolExecutor(max_workers=PREFETCH_WORKERS) as ex:
+                for code, nv in ex.map(_mf_nv, list(_mf_code.keys())):
+                    deal = ((nv or {}).get("deal") or {})
+                    row = _mf_code.get(code)
+                    if not deal or row is None:
+                        continue
+                    row["supply"] = {
+                        "foreign": rnd(num(deal.get("foreignerPureBuyQuant")), 0),
+                        "institution": rnd(num(deal.get("organPureBuyQuant")), 0),
+                        "personal": rnd(num(deal.get("individualPureBuyQuant")), 0),
+                        "unit": "주",
+                        "bizdate": deal.get("bizdate"),
+                    }
+                    _mf_upd += 1
+        _mf_meta = prev_data.setdefault("meta", {})
+        _mf_meta["generated_at"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+        _mf_meta["generated_at_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        _mf_meta["data_date"] = _mf_supply.get("bizdate")
+        _mf_c = _mf_meta.setdefault("counts", {})
+        _mf_c["indices"] = len(_mf_indices)
+        _mf_c["indices_regions"] = len({i.get("market") for i in _mf_indices})
+        _mf_c["liquidity"] = len(_mf_liq["indicators"])
+        _mf_c["fx"] = len(_mf_fx["items"])
+        _mf_c["bonds"] = len(_mf_bonds["items"])
+        _mf_c["supply_history_days"] = len(_mf_supply.get("history") or [])
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(prev_data, f, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+        print(f"[fetch] 💸 Money Flow 핵심 데이터 갱신 — 지수 {len(_mf_indices)} / 환율 {len(_mf_fx['items'])} "
+              f"(DXY 포함) / 유동성 {len(_mf_liq['indicators'])} / 국채 {len(_mf_bonds['items'])} / "
+              f"수급 {_mf_supply.get('bizdate')} / 종목 수급 {_mf_upd}종목 → {args.out}")
         return 0
 
     if args.only_assets:                        # 금·은 + 환율·채권 투자 블록만 갱신(전체 수집은 수십 분)

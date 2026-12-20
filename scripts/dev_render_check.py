@@ -296,6 +296,8 @@ function parseEls(sel, html) {
   else if (sel === '#paperFindBody [data-phmore]') attr = 'data-phmore';
   else if (sel === '[data-macro]') attr = 'data-macro';
   else if (sel === '[data-tech]') attr = 'data-tech';
+  else if (sel === '#chartBody [data-tech]') attr = 'data-tech';
+  else if (sel === '#chartBody [data-view]') attr = 'data-view';
   else if (sel === '[data-tech-td9]' || sel === '#chartBody [data-tech-td9]') attr = 'data-tech-td9';
   else if (sel === '[data-tech-elder-macd]' || sel === '#chartBody [data-tech-elder-macd]') attr = 'data-tech-elder-macd';
   else if (sel === '[data-preset]') attr = 'data-preset';
@@ -2006,20 +2008,37 @@ if (sel && sel._h && sel._h.change) {
     link: /news-list"><li><a href="https?:/.test(nmHtml),
     events: nmHtml.indexOf('주요 일정') >= 0
   };
-  // 💡 현재 차트 모양 해석 박스 — 캔들 바로 아래, 종목이 바뀌면 문구도 그 종목 데이터로 바뀐다
+  // 💡 관점별 핵심 해석 — 관점 칩(📊 추세·🎯 지지·저항·⚡ 매매신호·📈 보조지표)을 누르면
+  //    그 관점 지표만 차트에 그리고 차트 위 핵심 해석 2줄·패널이 함께 바뀐다.
   out.chartShape = {};
   try {
     var cb = function () { return (__els['#chartBody'] || {})._html || ''; };
+    var onTech = function (h) {
+      var res = [], mm, re = /<button type="button" class="chip on" data-tech="([a-zA-Z0-9]+)"/g;
+      while ((mm = re.exec(h))) res.push(mm[1]);
+      return res;
+    };
+    var actView = function (h) {
+      var vm = h.match(/<button type="button" class="vp-chip on" data-view="([a-z]+)"/);
+      return vm ? vm[1] : '';
+    };
+    var ciTitle = function (h) { return ((h.match(/<b class="ci-title">([^<]*)</) || [])[1]) || ''; };
+    var clickView = function (k) {
+      var vb = (__parsed['#chartBody [data-view]'] || []).filter(function (b) { return b.getAttribute('data-view') === k; })[0];
+      if (vb && vb._h && vb._h.click) vb._h.click();
+    };
+    clickView('trend');      // 앞선 TD 9·엘더 테스트가 바꿔 둔 관점을 기본('추세')으로 되돌린 뒤 잰다
     var ci1 = ciOf(cb());
-    out.chartShape.card = ci1 !== '' && cb().indexOf('현재 차트 모양 해석') >= 0;
+    out.chartShape.card = ci1 !== '' && cb().indexOf('관점 핵심 해석') >= 0;
     out.chartShape.lines = ciLines(cb());
-    out.chartShape.labels = ['추세 자리', '구름·밴드', '추세 신호'].filter(function (t) { return ci1.indexOf(t) >= 0; }).length;
+    out.chartShape.view = actView(cb());
+    out.chartShape.viewChips = (cb().match(/data-view="/g) || []).length;
+    out.chartShape.advClosed = cb().indexOf('<details class="chart-adv">') >= 0;
+    out.chartShape.techChips = (cb().match(/data-tech="/g) || []).length;
+    out.chartShape.techOn = onTech(cb());
     out.chartShape.ma = ci1.indexOf('MA20') >= 0 && ci1.indexOf('MA200') >= 0;
-    out.chartShape.ichimoku = ci1.indexOf('일목 구름대') >= 0;
-    out.chartShape.vwap = ci1.indexOf('VWAP') >= 0;
-    out.chartShape.supertrend = ci1.indexOf('슈퍼트렌드') >= 0;
-    out.chartShape.boll = ci1.indexOf('볼린저') >= 0;
-    out.chartShape.score = ci1.indexOf('13대 기법 종합') >= 0;
+    out.chartShape.panes0 = ['rsiChart', 'macdChart', 'stochChart'].filter(function (id) { return cb().indexOf('id="' + id + '"') >= 0; }).length;
+    out.chartShape.notes0 = (cb().indexOf('td9-cnote') >= 0) || (cb().indexOf('elder-cnote') >= 0);
     out.chartShape.bad = /\bundefined\b|\bNaN\b/.test(ci1);
     var sel3 = __els['#symbolSelect'];
     if (sel3 && sel3._h && sel3._h.change) {
@@ -2030,7 +2049,32 @@ if (sel && sel._h && sel._h.change) {
       sel3.value = 'stock:NVDA';
       sel3._h.change();
     }
-  } catch (e) { out.errors.push('chart shape: ' + e); }
+    // 관점 전환 — 차트 지표(칩)·보조 패널·화살표 메모·핵심 해석이 관점대로 바뀐다
+    out.chartShape.views = {};
+    ['level', 'signal', 'osc', 'trend'].forEach(function (vk) {
+      clickView(vk);
+      var h = cb(), ci = ciOf(h);
+      out.chartShape.views[vk] = {
+        view: actView(h), lines: ciLines(h), on: onTech(h),
+        panes: ['rsiChart', 'macdChart', 'stochChart'].filter(function (id) { return h.indexOf('id="' + id + '"') >= 0; }).join(','),
+        td9: h.indexOf('td9-cnote') >= 0, elder: h.indexOf('elder-cnote') >= 0,
+        title: ciTitle(h),
+        text: ci.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 320),
+        bad: /\bundefined\b|\bNaN\b/.test(ci)
+      };
+    });
+    // ⚙️ 세부 지표 직접 선택 — 추세(이동평균선)에 MACD를 직접 켜면 관점 밖 조합 = '직접 선택', 끄면 관점 복귀
+    var macdChip = function () {
+      return (__parsed['#chartBody [data-tech]'] || []).filter(function (b) { return b.getAttribute('data-tech') === 'macd'; })[0];
+    };
+    var mt = macdChip();
+    if (mt && mt._h && mt._h.click) mt._h.click();
+    out.chartShape.custom = { view: actView(cb()), customChip: cb().indexOf('vp-custom') >= 0, on: onTech(cb()),
+                              title: ciTitle(cb()), bad: /\bundefined\b|\bNaN\b/.test(cb()) };
+    var mt2 = macdChip();
+    if (mt2 && mt2._h && mt2._h.click) mt2._h.click();
+    out.chartShape.customBack = { view: actView(cb()), on: onTech(cb()) };
+  } catch (e) { out.errors.push('chart views: ' + (e && e.stack ? e.stack : e)); }
 } else {
   out.inter.selectChange = 'select 핸들러 없음';
 }
@@ -2802,8 +2846,8 @@ try {
   out.c10.weightSum = weights.reduce(function (a, b) { return a + b; }, 0);
   out.c10.sumCard = chartH.indexOf('c10-sum') >= 0 && chartH.indexOf('13개 기법') >= 0;
   out.c10.hero = chartH.indexOf('13대 기법 가중치 점수') >= 0;
-  out.c10.quick = chartH.indexOf('c10-quick') >= 0 && chartH.indexOf('MFI') >= 0
-    && chartH.indexOf('슈퍼트렌드') >= 0 && chartH.indexOf('VWAP') >= 0;
+  out.c10.quick = chartH.indexOf('VWAP20 ') >= 0 && chartH.indexOf('추세 · 스톱') >= 0
+    && chartH.indexOf('MFI ') >= 0 && chartH.indexOf('c10-quick') < 0;
   out.c10.overlayChips = (chartH.match(/data-tech="(vwap|supertrend)"/g) || []).length;
   out.c10.optLine = chartH.indexOf('최적 가중치 적용 시') >= 0;
   out.c10.breakdown = chartH.indexOf('c10-breakdown') >= 0;
@@ -4503,9 +4547,9 @@ def browser_checks(expect_top: str, expect_top_weight: float):
                 pgm.wait_for_timeout(400)
             _c2 = insight_probe(pgm, '.chart-stack')
             out += [
-                (f"390px 💡 현재 차트 모양 해석 박스 {_c1.get('lines')}줄 '{str(_c1.get('tag'))[:14]}'",
-                 bool(_c1.get("found")) and _c1.get("lines") == 3 and not _c1.get("over")
-                 and not _c1.get("bad") and ("차트" in (_c1.get("title") or ""))),
+                (f"390px 💡 관점별 핵심 해석 박스 {_c1.get('lines')}줄 '{_c1.get('title')}' '{str(_c1.get('tag'))[:14]}'",
+                 bool(_c1.get("found")) and _c1.get("lines") == 2 and not _c1.get("over")
+                 and not _c1.get("bad") and ("관점" in (_c1.get("title") or ""))),
                 ("390px 차트 해석이 종목을 바꾸면 그 종목 데이터로 바뀜",
                  bool(_c2.get("found")) and _other is not None and (_c2.get("text") or "") != (_c1.get("text") or "")),
                 ("390px 해석 박스 넣은 뒤 자바스크립트 오류 없음", not _js_e),
@@ -5237,17 +5281,71 @@ def browser_checks(expect_top: str, expect_top_weight: float):
             else:
                 out.append(("버튼: 차트 종목 선택(select)", False))
             click_sel('[data-period="3M"]')
-            p3 = jss("() => { const b = document.querySelector('[data-period=\"3M\"]'); return b && b.classList.contains('on'); }")
+            p3 = jss("() => { const b = document.querySelector('#chartBody [data-period=\"3M\"]'); return b && b.classList.contains('on'); }")
             click_sel('[data-period="1Y"]')
-            p1 = jss("() => { const b = document.querySelector('[data-period=\"1Y\"]'); return b && b.classList.contains('on'); }")
+            p1 = jss("() => { const b = document.querySelector('#chartBody [data-period=\"1Y\"]'); return b && b.classList.contains('on'); }")
+            click_sel('#chartBody [data-period="6M"]')
             out.append(("버튼: 차트 기간 3M/1Y 전환", bool(p3) and bool(p1)))
-            click_sel('[data-tech="macd"]')
-            macd_off = jss("() => { const b = document.querySelector('[data-tech=\"macd\"]');"
-                           " return b && !b.classList.contains('on'); }")
-            click_sel('[data-tech="macd"]')
-            macd_on = jss("() => { const b = document.querySelector('[data-tech=\"macd\"]');"
-                          " return b && b.classList.contains('on'); }")
-            out.append(("버튼: 차트 지표 칩 켜기/끄기", bool(macd_off) and bool(macd_on)))
+            # 2026-12-20: 관점 프리셋(📊 추세·🎯 지지·저항·⚡ 매매신호·📈 보조지표) — 누르면 그 지표만 그리고 핵심 해석이 바뀐다.
+            VIEW_JS = """() => { const ci = document.querySelector('#chartBody .chart-insight');
+              const on = document.querySelector('#chartBody [data-view].on');
+              return { on: on ? on.getAttribute('data-view') : '',
+                title: ci ? ((ci.querySelector('.ci-title')||{}).textContent||'') : '',
+                nLines: ci ? ci.querySelectorAll('.ci-lines li').length : 0,
+                text: ci ? (ci.innerText||'').replace(/\\s+/g,' ').trim() : '',
+                chips: [...document.querySelectorAll('#chartBody .tech-toggle .chip.on')].map(x => x.getAttribute('data-tech')),
+                panes: ['rsiChart','macdChart','stochChart'].filter(id => !!document.getElementById(id)),
+                notes: !!document.querySelector('#chartBody .td9-cnote') || !!document.querySelector('#chartBody .elder-cnote') }; }"""
+            view_ids = jss("() => [...document.querySelectorAll('#chartBody [data-view]')].map(b => b.getAttribute('data-view'))")
+            _vw = {}
+            for vid in ("trend", "level", "signal", "osc"):
+                if vid in view_ids:
+                    click_sel('#chartBody [data-view="' + vid + '"]')
+                    pg.wait_for_timeout(350)
+                _vw[vid] = jss(VIEW_JS)
+            out.append(("버튼: 차트 관점 프리셋 4개(📊 추세·🎯 지지·저항·⚡ 매매신호·📈 보조지표) 1줄 칩",
+                        view_ids == ["trend", "level", "signal", "osc"]))
+            _vok = {
+                "trend": (_vw["trend"]["on"] == "trend" and _vw["trend"]["nLines"] == 2 and "MA20" in _vw["trend"]["text"]
+                          and _vw["trend"]["chips"] == ["ma"] and not _vw["trend"]["panes"] and not _vw["trend"]["notes"]),
+                "level": (_vw["level"]["on"] == "level" and _vw["level"]["nLines"] == 2 and "지지" in _vw["level"]["text"]
+                          and "VWAP" in _vw["level"]["text"]
+                          and sorted(_vw["level"]["chips"]) == sorted(["sr", "fib", "ichimoku", "vwap"])
+                          and not _vw["level"]["panes"]),
+                "signal": (_vw["signal"]["on"] == "signal" and _vw["signal"]["nLines"] == 2
+                           and "슈퍼트렌드" in _vw["signal"]["text"] and "TD 9" in _vw["signal"]["text"]
+                           and sorted(_vw["signal"]["chips"]) == sorted(["supertrend", "td9", "elderMacd"])
+                           and _vw["signal"]["notes"] and not _vw["signal"]["panes"]),
+                "osc": (_vw["osc"]["on"] == "osc" and _vw["osc"]["nLines"] == 2 and "RSI" in _vw["osc"]["text"]
+                        and "볼린저" in _vw["osc"]["text"]
+                        and sorted(_vw["osc"]["chips"]) == sorted(["bb", "macd", "rsi", "stoch"])
+                        and len(_vw["osc"]["panes"]) == 3),
+            }
+            out.append(("버튼: 차트 관점 전환 → 차트 지표·핵심 해석 2줄·보조 패널이 관점대로 바뀜 " + str(_vok),
+                        all(_vok.values())))
+            click_sel('#chartBody [data-view="trend"]')
+            pg.wait_for_timeout(300)
+            adv_before = jss("() => { const d = document.querySelector('#chartBody .chart-adv'); return !!d && d.open; }")
+            click_sel('#chartBody .chart-adv > summary')
+            pg.wait_for_timeout(250)
+            adv_open = jss("() => { const d = document.querySelector('#chartBody .chart-adv'); return !!d && d.open; }")
+            click_sel('#chartBody .chart-adv [data-tech="macd"]')
+            pg.wait_for_timeout(350)
+            macd_on = jss("() => { const b = document.querySelector('#chartBody .chart-adv [data-tech=\"macd\"]');"
+                          " const d = document.querySelector('#chartBody .chart-adv');"
+                          " const on = document.querySelector('#chartBody [data-view].on');"
+                          " return { on: !!b && b.classList.contains('on'), open: !!d && d.open,"
+                          " custom: !!document.querySelector('#chartBody .vp-custom'),"
+                          " view: on && on.getAttribute ? (on.getAttribute('data-view') || '') : '' }; }")
+            click_sel('#chartBody .chart-adv [data-tech="macd"]')
+            pg.wait_for_timeout(350)
+            macd_off = jss("() => { const b = document.querySelector('#chartBody .chart-adv [data-tech=\"macd\"]');"
+                           " const on = document.querySelector('#chartBody [data-view].on');"
+                           " return { off: !!b && !b.classList.contains('on'),"
+                           " view: on && on.getAttribute ? (on.getAttribute('data-view') || '') : '' }; }")
+            out.append(("버튼: 차트 ⚙️ 세부 지표 직접 선택(기본 접힘 → 펼침 → MACD 켜기/끄기 · 펼침 유지 · 관점 밖은 '직접 선택')",
+                        (not adv_before) and adv_open and macd_on["on"] and macd_on["open"]
+                        and macd_on["custom"] and macd_off["off"] and macd_off["view"] == "trend"))
 
             # 8) 보유종목 — 예시 넣기 · 목록 복사 · 비우기
             click_view("portfolio")
@@ -6227,6 +6325,24 @@ fetch = function(){ return {
     rep_news = [c.get("code") for c in (comps.get("reports") or []) if not c.get("news")]
     stock_news_js = (res.get("inter") or {}).get("stockNews") or {}
     cs_js = res.get("chartShape") or {}
+    _cv = cs_js.get("views") or {}
+    def _cv_ok(k, want_on, must, panes=None, notes=None):
+        v = _cv.get(k) or {}
+        ok = (v.get("view") == k and v.get("lines") == 2 and not v.get("bad")
+              and sorted(v.get("on") or []) == sorted(want_on)
+              and all(m in (v.get("text") or "") for m in must)
+              and ("관점 핵심 해석" in (v.get("title") or "")))
+        if panes is not None:
+            ok = ok and (v.get("panes") or "") == panes
+        if notes is not None:
+            ok = ok and bool(v.get("td9")) == notes[0] and bool(v.get("elder")) == notes[1]
+        return ok
+    _cv_level = _cv_ok("level", ["sr", "fib", "ichimoku", "vwap"], ["지지", "VWAP", "구름", "피보나치"], panes="", notes=(False, False))
+    _cv_signal = _cv_ok("signal", ["supertrend", "td9", "elderMacd"], ["슈퍼트렌드", "TD 9", "엘더 MACD"], panes="", notes=(True, True))
+    _cv_osc = _cv_ok("osc", ["bb", "macd", "rsi", "stoch"], ["RSI", "MACD", "볼린저", "스토캐스틱"], panes="rsiChart,macdChart,stochChart", notes=(False, False))
+    _cv_trend = _cv_ok("trend", ["ma"], ["MA20", "MA200"], panes="", notes=(False, False))
+    _cv_custom = (cs_js.get("custom") or {})
+    _cv_back = (cs_js.get("customBack") or {})
     hl = res.get("health") or {}
     tr = res.get("transfer") or {}
     nv = res.get("nav") or {}
@@ -6250,12 +6366,22 @@ fetch = function(){ return {
         ("기업리포트 뉴스 포함(90% 이상)", len(rep_news) <= max(2, len(comps.get("reports") or []) // 10)),
         ("차트 탭 뉴스 카드", bool(stock_news_js.get("card")) and bool(stock_news_js.get("list"))
             and bool(stock_news_js.get("link")) and bool(stock_news_js.get("events"))),
-        ("💡 현재 차트 모양 해석 박스(추세 자리·구름·밴드·추세 신호 3줄)",
-         bool(cs_js.get("card")) and cs_js.get("lines") == 3 and cs_js.get("labels") == 3
-         and bool(cs_js.get("ma")) and bool(cs_js.get("ichimoku")) and bool(cs_js.get("vwap"))
-         and bool(cs_js.get("supertrend")) and bool(cs_js.get("boll")) and bool(cs_js.get("score"))),
+        ("💡 관점별 핵심 해석 ① 기본 '추세' 관점 — 관점 칩 4개 · 이동평균선만 ON · 세부 지표 접힘 · MA20·MA200 수치 2줄",
+         bool(cs_js.get("card")) and cs_js.get("lines") == 2 and cs_js.get("view") == "trend"
+         and cs_js.get("viewChips") == 4 and bool(cs_js.get("advClosed"))
+         and (cs_js.get("techOn") or []) == ["ma"] and cs_js.get("panes0") == 0
+         and not cs_js.get("notes0") and bool(cs_js.get("ma"))),
+        ("💡 관점별 핵심 해석 ② 관점 전환 — 🎯 지지·저항(지지·VWAP·구름·피보나치) / ⚡ 매매신호(슈퍼트렌드·TD 9·엘더 MACD + 메모) / 📈 보조지표(RSI·MACD·볼린저·스토캐스틱 + 패널 3)",
+         _cv_level and _cv_signal and _cv_osc and _cv_trend),
+        ("💡 관점별 핵심 해석 ③ 마지막 '추세' 재선택 — 이동평균선만 남고 패널·화살표 메모 꺼짐",
+         _cv_trend),
+        ("차트 ⚙️ 세부 지표 직접 선택 — 관점 밖 조합(추세+MACD)은 '직접 선택' 칩, 끄면 '추세' 관점 복귀",
+         bool(_cv_custom) and _cv_custom.get("view") == "" and bool(_cv_custom.get("customChip"))
+         and sorted(_cv_custom.get("on") or []) == ["ma", "macd"]
+         and ("직접 선택" in (_cv_custom.get("title") or "")) and not _cv_custom.get("bad")
+         and _cv_back.get("view") == "trend" and (_cv_back.get("on") or []) == ["ma"]),
         ("차트 해석이 종목을 바꾸면 그 종목 데이터로 바뀜",
-         bool((cs_js.get("switch") or {}).get("changed")) and (cs_js.get("switch") or {}).get("lines") == 3),
+         bool((cs_js.get("switch") or {}).get("changed")) and (cs_js.get("switch") or {}).get("lines") == 2),
         ("차트 해석 undefined/NaN 없음", not cs_js.get("bad")),
         ("기업분석 뉴스·일정 카드", bool(nvda_js.get("news")) and bool(nvda_js.get("events"))),
         ("타이밍 알림 배너·칩", bool(hl.get("banner")) and (hl.get("chips") or 0) >= 1),
@@ -6390,7 +6516,7 @@ fetch = function(){ return {
         ("가중치 순서(14·11·11·10·10·9·8·8·7·5·3·2·2)",
          c10.get("weights") == [14, 11, 11, 10, 10, 9, 8, 8, 7, 5, 3, 2, 2]),
         ("가중치 종합 점수 카드", bool(c10.get("sumCard"))),
-        ("VWAP·MFI·슈퍼트렌드 요약", bool(c10.get("quick"))),
+        ("VWAP·MFI·슈퍼트렌드 값은 ⑤ 기법 카드에 표시(중복 요약 c10-quick 제거)", bool(c10.get("quick"))),
         ("VWAP·슈퍼트렌드 차트표시 버튼", (c10.get("overlayChips") or 0) >= 2),
         ("13대 기법 카드의 최적 가중치 점수", bool(c10.get("optLine"))),
         ("5초 결론 카드 가중치 점수", bool(c10.get("hero"))),
@@ -7559,6 +7685,8 @@ fetch = function(){ return {
     inter = res.get("inter") or {}
     for k, v in inter.items():
         print(f"  {k}: {json.dumps(v, ensure_ascii=False)}")
+    print("\n== 💡 관점별 핵심 해석(관점 프리셋) ==\n  "
+          + json.dumps(res.get("chartShape") or {}, ensure_ascii=False))
 
     print("\n== 투자 우선순위 ==")
     for k, v in pri.items():

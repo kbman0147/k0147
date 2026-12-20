@@ -1457,7 +1457,9 @@ tr.is-fav td { background: rgba(255, 176, 32, .05); }
 .perf-basis { display: block; font-size: 9.5px; color: var(--text-faint); font-weight: 500; }
 .yoy-alt { font-size: 9px; color: var(--text-faint); margin-left: 2px; }
 #ohlcNow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-.pane-label span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42%; }
+.pane-label { gap: 8px; }
+.pane-label span:first-child { white-space: nowrap; flex: 0 0 auto; max-width: 52%; }
+.pane-label #ohlcNow { flex: 1 1 auto; min-width: 0; }
 .pf-form-card > summary { cursor: pointer; display: flex; align-items: baseline; gap: 8px; list-style: none; }
 .pf-form-card > summary::-webkit-details-marker { display: none; }
 .pf-form-card > summary::before { content: '▸'; color: var(--text-faint); font-size: 11px; }
@@ -7038,4 +7040,63 @@ html[data-theme="light"] { --ft-kospi: #a27600; --ft-kosdaq: #7c3aed; }
   #screenBody .pt-card { padding: 3px 5px 4px; }
   #screenBody .priority-top { padding: 5px 7px 6px; margin-bottom: 5px; }
   #screenBody .pt-head { margin-bottom: 4px; }
+}
+
+/* ================================================================
+   2026-12-20 · 차트 분석 관점 프리셋(📊 추세 · 🎯 지지·저항 · ⚡ 매매신호 · 📈 보조지표)
+   · 관점 칩을 누르면 그 관점 지표만 차트에 그리고 차트 위 핵심 해석이 함께 바뀐다.
+   · 개별 지표 조합은 ⚙️ 세부 지표 직접 선택 접기(기본 접힘) 안에 둔다.
+   ================================================================ */
+.chart-views {
+  display: flex; gap: 6px; margin: 0 0 7px;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.chart-views::-webkit-scrollbar { display: none; }
+.vp-chip {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 8px 13px; border-radius: 999px; border: 1.5px solid var(--line);
+  background: var(--card); color: var(--text-dim); font-size: 13px; font-weight: 800;
+  cursor: pointer; white-space: nowrap; transition: border-color .15s, background .15s, color .15s;
+  font-family: inherit;
+}
+.vp-chip:hover { border-color: var(--accent); color: var(--text); }
+.vp-chip.on {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+  box-shadow: 0 3px 10px rgba(79, 140, 255, .28);
+}
+.vp-chip.vp-custom { background: var(--bg-soft); color: var(--text); border-style: dashed; box-shadow: none; }
+.vp-sub { font-size: 11.5px; color: var(--text-dim); margin: 0 2px 10px; line-height: 1.5; word-break: keep-all; }
+
+.chart-adv {
+  border: 1px dashed var(--line); border-radius: 12px; background: var(--bg-soft);
+  margin: 0 0 12px; padding: 0 12px;
+}
+.chart-adv > summary {
+  cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px;
+  padding: 9px 0; font-size: 12.5px; color: var(--text-dim);
+}
+.chart-adv > summary::-webkit-details-marker { display: none; }
+.chart-adv > summary::before { content: '▸'; color: var(--text-faint); font-size: 11px; }
+.chart-adv[open] > summary::before { content: '▾'; }
+.chart-adv > summary b { font-weight: 800; color: var(--text); }
+.chart-adv[open] > summary { border-bottom: 1px dashed var(--line-soft); margin-bottom: 8px; }
+.chart-adv .tech-toggle { margin-bottom: 8px; }
+.chart-adv .tech-toggle .chip { font-size: 11.5px; padding: 5px 9px; }
+
+.c10-line { display: flex; align-items: center; gap: 8px; }
+.c10-line .c10-bar { flex: 1 1 auto; margin: 0; }
+.c10-sum { padding: 8px 10px; margin: 2px 0 10px; }
+.c10-sum-txt b { font-size: 12.5px; }
+
+@media (max-width: 640px) {
+  .vp-chip { padding: 8px 11px; font-size: 12.5px; }
+  .chart-adv > summary .hint { display: none; }
+  .tech-card { padding: 9px 10px; }
+  .tech-card.c10 { gap: 4px; }
+  .tech-card.c10 .tc-head b { font-size: 13px; }
+  .tech-card.c10 .tc-now { margin-top: 4px; font-size: 12px; line-height: 1.5; }
+  .tech-card.c10 .tc-facts { margin-top: 5px; padding-top: 5px; font-size: 10.5px; line-height: 1.5; }
+  .axis { padding: 8px 10px; }
+  .axis-track { margin: 6px 0 4px; }
 }

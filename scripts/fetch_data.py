@@ -3674,7 +3674,10 @@ def volume_surge_period(candles: Optional[Dict[str, Any]], days: int) -> Dict[st
     surge_date = dt.datetime.fromtimestamp(times[surge_idx], dt.timezone.utc).date().isoformat()
 
     # 주 기준은 'N일 평균 거래량 배수', 일별 최대 배수는 보조 참고치.
-    cond1 = avg_ratio >= VS_MULT
+    # 저장·표시하는 소수 2자리 값(avg_ratio_r)으로 조건을 판정한다 — 원값이 2.996 이면 화면에는 3.00배로 보이는데
+    # 조건 1은 '3배 미만'으로 떨어지는 경계 반올림 오차를 막는다(엑스게이트 356680 사례, 2026-12-10 관찰).
+    avg_ratio_r = rnd(avg_ratio, 2)
+    cond1 = avg_ratio_r >= VS_MULT
     cond2 = bool(cond1 and price_change is not None and price_change <= VS_PRICE_CAP)
     return {
         "available": True,
@@ -3685,8 +3688,8 @@ def volume_surge_period(candles: Optional[Dict[str, Any]], days: int) -> Dict[st
         "recent_avg_volume": round(sum(recent) / len(recent)),
         "max_volume": round(max_vol),
         "max_vol_ratio": rnd(max_ratio, 2),
-        "avg_vol_ratio": rnd(avg_ratio, 2),
-        "surge_count": surge_count,
+        "avg_vol_ratio": avg_ratio_r,
+        "surge_count": sum(1 for v in recent if base_avg > 0 and rnd(v / base_avg, 2) >= VS_MULT),
         "surge_date": surge_date,
         "surge_day_close": rnd(closes[surge_idx]),
         "surge_day_change_pct": surge_day_change,
@@ -3697,7 +3700,7 @@ def volume_surge_period(candles: Optional[Dict[str, Any]], days: int) -> Dict[st
         "price_cap_pct": VS_PRICE_CAP,
         "cond1": cond1,
         "cond2": cond2,
-        "near": bool(VS_NEAR_MULT <= avg_ratio < VS_MULT),
+        "near": bool(VS_NEAR_MULT <= avg_ratio_r < VS_MULT),
     }
 
 
@@ -8542,7 +8545,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
                 alert_on = trend_level >= 2 and not cfg.get("hold")
                 equity_now = _paper_cash_equiv(team, price) + sum(
                     _paper_krw(p["qty"], px.get(p.get("code")) or price.get(p.get("code")) or p["avg_price"],
-                               p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+                               p.get("market") or "KR", fx_rate)
                     for p in team["positions"])
                 guard_min = equity_now * PAPER_ALERT_CASH_PCT if alert_on else 0.0
                 guard_hit = False
@@ -8610,7 +8613,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         if park_etf and not cfg.get("hold"):
             eq_park = _paper_cash_equiv(team, price) + sum(
                 _paper_krw(p["qty"], price.get(p.get("code")) or p["avg_price"],
-                           p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+                           p.get("market") or "KR", fx_rate)
                 for p in team["positions"])
             spare = float(team["cash"]) - PAPER_PARK_BUFFER_KRW
             if spare >= max(PAPER_PARK_MIN_KRW, eq_park * PAPER_PARK_TOL_PCT / 100.0):
@@ -8653,9 +8656,12 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         # --- 2) 오늘 평가 스냅샷(같은 날짜는 덮어쓴다)
         snap = bar_date.get("KR") or bar_date.get("US") or today
         snap = max([snap, str((team["daily"][-1] or {}).get("date") or "")]) if team["daily"] else snap
+        # 시가평가 기준 — 보유 미국 종목은 **현재 환율**(fx_rate)로 원화 환산한다.
+        #   (entry_fx 는 매수 원가에만 쓴다. 예전에는 자산 스냅샷·통계만 entry_fx 로 환산해
+        #    보유 행의 value_krw·unrealized(현재 환율)와 금액이 어긋났다 — 2026-12-22 정비.)
         equity = (_paper_cash_equiv(team, price) + sum(
             _paper_krw(p["qty"], price.get(p["code"]) or p["avg_price"],
-                       p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+                       p.get("market") or "KR", fx_rate)
             for p in team["positions"]))
         row = {"date": snap, "equity": round(equity), "cash": round(team["cash"]),
                "positions": len(team["positions"]),
@@ -8686,7 +8692,7 @@ def update_paper_trading(prev: Optional[Dict[str, Any]], stocks: List[Dict[str, 
         team = pt["teams"][key]
         equity = (_paper_cash_equiv(team, price) + sum(
             _paper_krw(p["qty"], price.get(p["code"]) or p["avg_price"],
-                       p.get("market") or "KR", p.get("entry_fx") or fx_rate)
+                       p.get("market") or "KR", fx_rate)
             for p in team["positions"]))
         unreal = 0.0
         for p in team["positions"]:

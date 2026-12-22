@@ -7763,27 +7763,40 @@
     var st = s && s.strategies;
     if (!st) return null;
     var fh = (s.from_high52_pct === null || s.from_high52_pct === undefined) ? -100 : s.from_high52_pct;
+    // 🎯 2026-12-22 · 5년 재백테스트 반영 — VCP 돌파(20일 초과 +0.99%p·PF 1.85, OOS)는 가중 1.5배,
+    //    VCP 눌림목(20일 0%p)은 0.5배. 'VCP 돌파 ∩ C7 주도'(PF 2.14)는 +15점.
+    var vx = st.vcp || {};
+    var vStage = vx.pass ? ((vx.breakout === true || vx.stage === '돌파') ? '돌파' : '눌림목') : '';
+    var vBo = vStage === '돌파';
+    var vLead = false;
+    if (vBo) { try { var c7v = c7Of(s); vLead = !!(c7v && c7v.lead); } catch (e) { vLead = false; } }
     var slots = [
-      { key: 'dual_momentum', label: '12-1 모멘텀 상위',
+      { key: 'dual_momentum', label: '12-1 모멘텀 상위', w: 1,
         strength: function (x) { return (x && x.mom_12_1_pct !== null && x.mom_12_1_pct !== undefined) ? clampNum(x.mom_12_1_pct / 50, 0, 1) : 0; } },
-      { key: 'value_quality', label: '마법공식 우량가치',
+      { key: 'value_quality', label: '마법공식 우량가치', w: 1,
         strength: function (x) { return (x && x.score !== null && x.score !== undefined) ? clampNum(x.score / 100, 0, 1) : 0; } },
       { key: 'vcp', label: 'VCP', shortLabel: true,
+        w: vBo ? 1.5 : (vStage === '눌림목' ? 0.5 : 1),
         strength: function () { return clampNum((100 + fh) / 100, 0, 1); } },
-      { key: 'supply_trend', label: '쌍끌이 정배열', tighter: true,
+      { key: 'supply_trend', label: '쌍끌이 정배열', tighter: true, w: 1,
         strength: function (x) { return x ? (x.both ? 1 : 0.6) : 0; }, label2: '정배열+거래량' }
     ];
-    var hits = [], labels = [], strs = [];
+    var hits = [], labels = [], strW = 0, wHit = 0, wTot = 0;
     slots.forEach(function (sl) {
       var x = st[sl.key] || {};
+      var ww = sl.w || 1;
+      wTot += ww;
       if (!x.pass) return;
       hits.push(sl.key);
-      labels.push(sl.key === 'vcp' ? ('VCP ' + (x.stage || '눌림목')) : (sl.key === 'supply_trend' && !x.both ? sl.label2 : sl.label));
-      strs.push(sl.strength(x));
+      labels.push(sl.key === 'vcp' ? ('VCP ' + (vStage || x.stage || '눌림목')) : (sl.key === 'supply_trend' && !x.both ? sl.label2 : sl.label));
+      strW += sl.strength(x) * ww; wHit += ww;
     });
-    var ratio = hits.length / slots.length;
-    var strength = strs.length ? strs.reduce(function (a, b) { return a + b; }, 0) / strs.length : 0;
-    return { score: 100 * (0.75 * ratio + 0.25 * strength), hits: hits, labels: labels, count: hits.length };
+    var ratio = wTot ? wHit / wTot : 0;
+    var strength = wHit ? strW / wHit : 0;
+    var score = 100 * (0.75 * ratio + 0.25 * strength);
+    if (vLead) score += 15;   // VCP 돌파 ∩ C7 주도 — 이 조합에만 가산(일률 교집합 가산 아님)
+    return { score: clampNum(score, 0, 100), hits: hits, labels: labels, count: hits.length,
+      vcpStage: vStage, combo: vLead ? 15 : 0 };
   }
 
   function prioritySupply(s) {
@@ -7868,8 +7881,82 @@
   function priorityC7(s) {
     var c = c7Of(s);
     if (!c) return null;
-    return { score: c.score, state: c.state, rs: c.rs_60d, lead: c.lead,
-      label: c.label, bench: c.bench_name, above: c.index_above_ma200 };
+    // 🎯 5년 검증 — C7 주도(지수 200일선 위 + RS60 > 0, 100점)만 양(+)의 신호로 유지한다.
+    //    RS>0 단독(45점)·지수만 위(40점) 같은 중간 상태 순서는 5년 IC(−0.007)로 검증되지 않아 중립 50점, 약세(10점)는 그대로.
+    var sc = c.lead ? 100 : (c.state === 'weak' ? 10 : 50);
+    return { score: sc, state: c.state, rs: c.rs_60d, lead: c.lead,
+      label: c.label, bench: c.bench_name, above: c.index_above_ma200, rawScore: c.score };
+  }
+
+  /* ---------------------------------------------------------------- 🛡️ 하락·조정 국면 필터 (2026-12-22 · 5년 재백테스트)
+     비교 지수(한국 코스피·코스닥 / 미국 S&P 500·나스닥)가 60일선·200일선 '아래'면 하락·조정 국면으로 본다.
+     5년 229개 평가일에서 공식 IC가 지수 60일선 위 +0.016~0.018(t 1.5~1.6) vs 아래 −0.041~−0.049(t −2.7~−2.9)로
+     갈렸다(report_5y.md §4-7). 하락 국면에서는 종목을 지우지 않고, 경고 배지를 띄우고, 추세·전략 가산점(50점을 넘는
+     초과분)을 절반으로 억제한다. */
+  var __IDX_REGIME = { src: null, map: null };
+  function indexRegimeDetail(key) {
+    var d = STATE.data || {};
+    var list = d.indices || [];
+    if (__IDX_REGIME.src !== list) {
+      var map = {};
+      list.forEach(function (ix) {
+        if (!ix || !ix.key) return;
+        var ma = ix.ma || {};
+        var close = numOrNull(ix.close);
+        var m60 = numOrNull(ma.ma60), m200 = numOrNull(ma.ma200);
+        var cl = (ix.candles && ix.candles.close) || [];
+        if (m60 === null && cl.length >= 60) { var s60 = sma(cl, 60); m60 = numOrNull(s60[s60.length - 1]); }
+        if (m200 === null && cl.length >= 200) { var s200 = sma(cl, 200); m200 = numOrNull(s200[s200.length - 1]); }
+        var mp = ix.ma_position_pct || {};
+        var g60 = numOrNull(mp.ma60), g200 = numOrNull(mp.ma200);
+        if (g60 === null && close !== null && m60) g60 = (close / m60 - 1) * 100;
+        if (g200 === null && close !== null && m200) g200 = (close / m200 - 1) * 100;
+        var below60 = (close !== null && m60 !== null) ? (close < m60) : false;
+        var below200 = (close !== null && m200 !== null) ? (close < m200) : false;
+        map[ix.key] = { key: ix.key, name: ix.name || ix.key, close: close, ma60: m60, ma200: m200,
+          gap60: g60, gap200: g200, below60: below60, below200: below200,
+          bear: below60 && below200, soft: below60 || below200 };
+      });
+      __IDX_REGIME = { src: list, map: map };
+    }
+    return __IDX_REGIME.map[key] || null;
+  }
+  function regimeBenchKey(s) {
+    var c = s && s.c7;
+    if (c && c.bench) return c.bench;
+    if (s && s.market === 'US') return 'SP500';
+    return (s && s.krx === 'KOSDAQ') ? 'KOSDAQ' : 'KOSPI';
+  }
+  function indexRegimeOf(s) { return indexRegimeDetail(regimeBenchKey(s)); }
+  // 시장 묶음(KR/US)의 대표 지수들이 모두 하락·조정 국면(60·200일선 아래)인지 — TOP 3 카드 경고용
+  function marketRegimeBear(mkt) {
+    if (mkt === 'US') { var a = indexRegimeDetail('SP500'); return !!(a && a.bear); }
+    if (mkt === 'KR') {
+      var k = indexRegimeDetail('KOSPI'), q = indexRegimeDetail('KOSDAQ');
+      return !!(k && k.bear) && !!(q && q.bear);
+    }
+    return false;
+  }
+
+  // 🎯 스토캐스틱 과열 감점 — 5년 10일 상관 −0.0257로 3개 국면 모두 음(유일하게 일관)이지만 크기가 작아
+  //    %K 80 초과 구간에서만 선형으로 최대 −8점(PRIORITY_STOCH_MAX_PEN)을 약하게 깎는다.
+  var PRIORITY_STOCH_MAX_PEN = 8;
+  function stochKOf(s) {
+    var st = (((s || {}).precision || {}).indicators || {}).stoch;
+    if (st) { var k = numOrNull(st.k); if (k !== null) return k; }
+    var it = ((s || {}).chart10 || {}).items || [];
+    for (var i = 0; i < it.length; i++) {
+      if (it[i] && it[i].key === 'stoch' && it[i].value) {
+        var m = /%K\s*([0-9]+(?:\.[0-9]+)?)/.exec(String(it[i].value));
+        if (m) return Number(m[1]);
+      }
+    }
+    return null;
+  }
+  function priorityOverheatPenalty(s) {
+    var k = stochKOf(s);
+    if (k === null || k <= 80) return 0;
+    return -PRIORITY_STOCH_MAX_PEN * clampNum((k - 80) / 20, 0, 1);
   }
 
   function priorityOf(s) {
@@ -7881,6 +7968,18 @@
       strat: priorityStrategy(s),
       c7: priorityC7(s)
     };
+    // 🛡️ 하락·조정 국면 — 비교 지수가 60일선·200일선 아래면 추세·전략 가산점(50점 초과분)을 절반으로 억제
+    var rg = null;
+    try { rg = indexRegimeOf(s); } catch (e) { rg = null; }
+    var bear = !!(rg && rg.bear);
+    if (bear) {
+      ['strat', 'c7'].forEach(function (k) {
+        var pv = pillar[k];
+        if (!pv || typeof pv.score !== 'number') return;
+        if (pv.score > 50) pv.score = 50 + (pv.score - 50) * 0.5;
+        pv.suppressed = true;
+      });
+    }
     var t = 0, w = 0;
     PRIORITY_ORDER.forEach(function (k) {
       if (!pillar[k]) return;
@@ -7890,7 +7989,9 @@
     var raw = w ? t / w : 50;
     // 🌐 외부 매크로 변수 반영 — 방어/공격/중립 국면에 따라 업종·밸류에 ±4점 가감
     var mj = macroAdjOf(s);
-    var rawAdj = clampNum(raw + mj.adj, 0, 100);
+    // 🎯 스토캐스틱 과열 약한 감점(최대 −8점) — 최종 점수는 0~100 클램프
+    var oh = priorityOverheatPenalty(s);
+    var rawAdj = clampNum(raw + mj.adj + oh, 0, 100);
     var kind = screenKind(s);
     var value = rawAdj, penalty = false;
     if (kind === 'sell') {
@@ -7903,7 +8004,11 @@
       value: Math.round(value * 10) / 10,
       raw: Math.round(raw * 10) / 10,
       kind: kind, covered: Math.round(w * 100) / 100, penalty: penalty,
-      pillar: pillar, rank: 0, macro: mj
+      pillar: pillar, rank: 0, macro: mj,
+      regime: rg ? { key: rg.key, name: rg.name, bear: rg.bear, below60: rg.below60, below200: rg.below200,
+        gap60: Math.round((rg.gap60 === null ? 0 : rg.gap60) * 10) / 10,
+        gap200: Math.round((rg.gap200 === null ? 0 : rg.gap200) * 10) / 10 } : null,
+      overheat: Math.round(oh * 10) / 10
     };
   }
 
@@ -7965,11 +8070,15 @@
     }
     if (pr.kind === 'sell') out.unshift('차트 신호 매도 우위');
     if (pr.covered < 0.6) out = out.slice(0, 1).concat('지표가 적어 차트 추세 중심으로 평가');
+    // 🛡️ 하락·조정 국면이면 추천 문구 맨 앞에 '신규 진입 신중' 경고를 붙인다 — 순위보다 경고가 먼저 보이게.
+    if (pr.regime && pr.regime.bear) out = ['🛡️ 하락 국면 — 신규 진입 신중'].concat(out.slice(0, 1));
+    // 🎯 스토캐스틱 과열 감점이 붙으면 이유 끝에 점수를 함께 남긴다.
+    if (pr.overheat && pr.overheat < 0) out = out.slice(0, 2).concat('스토캐스틱 과열 ' + signed(pr.overheat, 1) + '점');
     // 🌐 매크로 가감이 있으면 근거에 함께 남긴다(문장이 길어지지 않게 앞 항목 하나만 유지).
     var mtxt = (pr.macro && pr.macro.adj) ? '🌐 ' + pr.macro.why + ' ' +
       (pr.macro.adj > 0 ? '+' : '') + pr.macro.adj + '점' : '';
     if (mtxt) return out.slice(0, 1).concat(mtxt).join(' · ');
-    return out.slice(0, 2).join(' · ');
+    return out.slice(0, 3).join(' · ');
   }
 
   function rankCell(rank, score) {
@@ -7977,6 +8086,25 @@
     if (!rank) return '<span class="rank-num"' + tip + '>—</span>';
     if (rank <= 3) return '<span class="rank-badge r' + rank + '"' + tip + '>' + rank + '</span>';
     return '<span class="rank-num"' + tip + '>' + rank + '</span>';
+  }
+
+  /* 🛡️ 종목 발굴 상단 — 비교 지수 국면 안내(하락·조정 국면이면 경고 배지). STATE.asset 에 맞는 지수만 본다.
+     60일선·200일선 아래(하락·조정)일 때만 띄우고, 종목은 그대로 보여 준다(순위를 막지 않는다). */
+  function screenerRegimeHtml() {
+    var keys;
+    if (STATE.asset === 'KR') keys = ['KOSPI', 'KOSDAQ'];
+    else if (STATE.asset === 'US') keys = ['SP500', 'NASDAQ'];
+    else keys = ['KOSPI', 'KOSDAQ', 'SP500', 'NASDAQ'];
+    var bears = [];
+    keys.forEach(function (k) { var x = indexRegimeDetail(k); if (x && x.bear) bears.push(x); });
+    if (!bears.length) return '';
+    var bits = bears.map(function (x) {
+      return escHtml(x.name) + ' 60일선 ' + signed(x.gap60, 1) + '% · 200일선 ' + signed(x.gap200, 1) + '%';
+    }).join(' / ');
+    return '<div class="scr-regime bear" role="note">' +
+      '<b>🛡️ 하락 국면 — 신규 진입 신중·관망 우선</b>' +
+      '<span>' + bits + ' — 비교 지수가 60일선·200일선 아래입니다. ' +
+      '5년 재백테스트에서 이 국면의 발굴 순위 적중은 음(−)이었어요 — 추세·전략 가산점을 억제한 참고 순위입니다.</span></div>';
   }
 
   // 상단 '오늘의 투자 우선순위 TOP 3' — 넘겨받은 목록(시장별 또는 전체)의 1~3위
@@ -8019,10 +8147,13 @@
     } else if (sellN) {
       warn = '<p class="pt-warn">매도 신호 종목이 ' + sellN + '개 섞여 있어요 — 매도 배지가 붙은 카드는 사기보다 지켜볼 때입니다.</p>';
     }
+    var rgWarn = opts.regimeBear
+      ? '<p class="pt-warn pt-regime">🛡️ 하락 국면 — 신규 진입 신중·관망 우선. 비교 지수가 60일선·200일선 아래라 추세·전략 가산점을 억제한 참고 순위입니다.</p>'
+      : '';
     return '<section class="priority-top"' + (opts.mkt ? ' data-mkt="' + opts.mkt + '"' : '') + '>' +
       '<div class="pt-head"><b>' + (opts.title || '🏆 오늘의 투자 우선순위 TOP 3') + '</b>' +
       '<span class="hint">' + (opts.hint || '차트·목표가·수급·실적 + 검증 전략 종합 참고 순위') + '</span></div>' +
-      '<div class="pt-grid">' + cards + '</div>' + warn +
+      '<div class="pt-grid">' + cards + '</div>' + rgWarn + warn +
       '</section>';
   }
 
@@ -8038,10 +8169,10 @@
     if (seg.id === 'ALL') {
       var blocks = '';
       if ((groups.KR || []).length) {
-        blocks += priorityTopHtml(groups.KR, { mkt: 'KR', title: '🇰🇷 한국 주식 TOP 3', hint: hint, period: opts.period });
+        blocks += priorityTopHtml(groups.KR, { mkt: 'KR', title: '🇰🇷 한국 주식 TOP 3', hint: hint, period: opts.period, regimeBear: marketRegimeBear('KR') });
       }
       if ((groups.US || []).length) {
-        blocks += priorityTopHtml(groups.US, { mkt: 'US', title: '🇺🇸 미국 주식 TOP 3', hint: hint, period: opts.period });
+        blocks += priorityTopHtml(groups.US, { mkt: 'US', title: '🇺🇸 미국 주식 TOP 3', hint: hint, period: opts.period, regimeBear: marketRegimeBear('US') });
       }
       if (!blocks) {
         return '<section class="priority-top" data-mkt="ALL">' +
@@ -8054,7 +8185,8 @@
       mkt: seg.id,
       title: seg.emoji + ' ' + seg.label + ' · 오늘의 투자 우선순위 TOP 3',
       hint: hint,
-      period: opts.period
+      period: opts.period,
+      regimeBear: marketRegimeBear(seg.id)
     });
   }
 
@@ -8978,6 +9110,7 @@
         '<span>차트·목표가·수급·실적·검증전략·C7 점수순' +
         (Object.keys(todayPickSet).length ? ' · <i class="scr-decstar-i">★ 오늘의 판단</i><span class="scr-rank-x"> = 오늘의 투자판단 ⚡ 오늘의 신호</span>' : '') +
         '</span></div>' +
+      screenerRegimeHtml() +
       '<div class="table-wrap screen-table-wrap"><table class="screen-table no-mcards"><thead><tr>' + head + '</tr></thead><tbody>' +
       (rows || '<tr><td colspan="14" style="text-align:center;padding:26px">' + emptyMsg + '</td></tr>') +
       '</tbody></table></div>' +
@@ -8992,7 +9125,10 @@
         '기간 점수 = ' + PERIOD_DEFS.map(function (d) { return d.emoji + ' ' + d.label + ' ' + d.desc; }).join(' / ') +
         ' (각 0~100점, 값이 없는 지표는 빼고 환산 · ' + minFit + '점 이상이면 그 기간에 적합). ' +
         '순위 = 차트·타이밍 27% + 목표가 여력 18% + 수급·거래량 13% + 실적·밸류 13% + 검증 전략 18% + C7 시장·상대강도 11%. ' +
-        'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주), 지수가 200일선 아래면 매수 강도를 낮깁니다. ' +
+        '🛡️ 하락·조정 국면 필터(2026-12-22 · 5년 재백테스트 반영) = 비교 지수(코스피·코스닥 / S&P 500·나스닥)가 60일선·200일선 아래이면 「🛡️ 하락 국면 — 신규 진입 신중·관망 우선」 배지를 띄우고, 검증 전략·C7의 50점 초과 가산을 절반으로 억제합니다 — 10일 IC 상승 국면 +0.016~0.018 vs 하락 국면 −0.041~−0.049(t −2.7~−2.9). ' +
+        '검증 전략 = 4기법 충족 비율 75% + 강도 25%. VCP 돌파는 가중 1.5배, VCP 눌림목은 0.5배, VCP 돌파 ∩ C7 주도는 +15점(20일 초과 돌파 +0.99%p·PF 1.85 vs 눌림목 0%p). ' +
+        'C7 = 지수 200일선 위 + 60일 상대강도 > 0(주도주, 100점)만 양(+)이고, RS>0 단독·지수만 위 중간 상태는 중립 50점, 약세 국면은 10점. ' +
+        '스토캐스틱 %K 80 초과 과열은 최대 −8점 약하게 감점(5년 3국면 모두 음 −0.026, 최종 점수 0~100 클램프). ' +
         '📐 TD 9 = 톰 디마크의 9 카운트 — 종가가 4봉 전 종가보다 낮은 날이 9번 이어지고 그 사이 -10% 이상 빠졌으면 완성(완성 당일부터 2봉 전까지 보여 줌). 위험선은 그 9봉 중 저가가 가장 낮았던 캔들의 저가 - 그 캔들의 변동폭, 목표는 10일선(최근 10봉 종가 평균)입니다. 배지의 %는 기간 낙폭입니다. ' +
         '📊 최적화 엘더 MACD (정배열·20일선 위·MACD>0·-6% 손절) = 표준 MACD(12,26,9)에서 세 가지 추세 조건 — 종가 &gt; MA200이고 MA60 &gt; MA200(중장기 정배열), 종가 &gt; MA20(단기 지지), MACD선(12,26) &gt; 0 — 을 모두 만족한 상태에서, 히스토그램이 0선 아래로 전일까지 길어지다가 오늘 처음 짧아지면(hist[i] &gt; hist[i-1], hist[i-1] ≤ hist[i-2]) 그날 종가에 매수합니다 — 진입 당일부터 2봉 전까지 보여 줍니다. 청산은 hist ≥ 0(MACD 0선 골든크로스)이 되는 날 종가 청산, 수익률 ≤ -6% 또는 종가 &lt; MA200이면 손절(둘 중 먼저 닿는 선 — 실제 적용 손절선 = max(진입가 × 0.94, MA200)), 20봉째까지 청산이 없으면 그 종가로 정리입니다. 382종목 · 51봉(2026-10-08~12-18, 200일선 계산 이후) · 왕복 0.25% 비용 차감 기준 실측은 원본 규칙 191건 · 승률 38.2% · 순평균 -3.04% · PF 0.55 → 최적화 규칙 52건 · 승률 61.5% · 순평균 +1.81%(총 +2.06%) · PF 1.59입니다. ' +
         'PER·PBR·배당은 국내 NAVER · 미국 Yahoo Finance.' +

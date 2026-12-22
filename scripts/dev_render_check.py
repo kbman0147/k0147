@@ -6303,10 +6303,12 @@ fetch = function(){ return {
             and 'dec-pick' in _dec),
         ("🧭 5단계 체크리스트 5개 + 저장 안내", _dec.count('data-dec-check="') == 5 and "localStorage" in _dec),
         ("🧭 탭 바로가기 버튼 4+5개", _dec.count('data-dec-go="') >= 8),
-        ("🧭 첫 화면 핵심 2블록 — 종합 배너 + 키워드 칩 4개 · 관심 종목 5행",
+        ("🧭 첫 화면 핵심 2블록 — 종합 배너 + 키워드 칩 4개 · ⚡ 오늘의 신호 5행",
             'class="card dec-brief' in _dec and 'class="dec-kws"' in _dec
             and len(re.findall(r'class="dec-kw(?: |")', _dec)) == 4
-            and _dec.count('class="dec-wrow"') == 5 and '🎯 오늘 관심 종목' in _dec
+            and _dec.count('class="dec-wrow"') == 5 and '⚡ 오늘의 신호' in _dec
+            and '오늘 신호 우선' in _dec and '종목 발굴 종합순 보기' in _dec
+            and 'data-dec-go="screener"' in _dec
             and 'data-dec-chart="' in _dec),
         ("🧭 자세히 보기 접기(기본 닫힘) 안에 히어로·1~5단계·증권사 리포트",
             '<details class="dec-more" id="decMore">' in _dec

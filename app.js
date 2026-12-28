@@ -14512,16 +14512,32 @@
     var entryWhy2 = d2 === null ? '더 눌릴 때 한 번 더 담는 자리예요.'
       : '지금보다 ' + Math.abs(d2).toFixed(1) + '% 내려오면 2차로 한 번 더 담는 자리예요.';
     var dt1 = t1 && dist(t1);
+    var ds = stop && dist(stop);
     var targetWhy1 = dt1 === null ? '여기까지 오르면 일부를 팔아 이익을 챙기는 자리예요.'
       : '지금보다 ' + dt1.toFixed(1) + '% 오르면 일부를 팔아 이익을 챙기는 자리예요.';
     var targetWhy2 = '더 오르면 2차로 이익을 챙기는 자리예요.';
 
     var rr = lv.risk_reward;
+    var rrBand = (dt1 !== null && ds !== null)
+      ? '<span style="display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:12px;font-weight:700">' +
+        '<span style="color:#d63939">상방 ' + (dt1 > 0 ? '+' : '') + dt1.toFixed(1) + '%</span>' +
+        '<span style="opacity:.45">vs</span>' +
+        '<span style="color:#206bc4">하방 ' + (ds > 0 ? '+' : '') + ds.toFixed(1) + '%</span>' +
+        '</span>'
+      : '';
+    var rrBar = '';
+    if (dt1 !== null && ds !== null && (Math.abs(dt1) + Math.abs(ds)) > 0) {
+      var upPct = Math.max(8, Math.min(92, (Math.max(0, dt1) / (Math.max(0, dt1) + Math.max(0, -ds) || 1)) * 100));
+      rrBar = '<div style="display:flex;height:6px;border-radius:999px;overflow:hidden;margin-top:6px;background:rgba(0,0,0,.08)">' +
+        '<div style="width:' + upPct.toFixed(1) + '%;background:#d63939" title="상방 여력"></div>' +
+        '<div style="width:' + (100 - upPct).toFixed(1) + '%;background:#206bc4" title="하방 위험"></div>' +
+        '</div>';
+    }
     var rrText = (rr === null || rr === undefined)
       ? '지금은 손익비를 계산하기 어려운 구간이에요.'
-      : (rr >= 2 ? '지금 사면 버는 폭이 잃는 폭의 ' + fmt(rr, 2) + '배예요 — 유리한 자리예요.'
-        : rr >= 1 ? '지금 사면 버는 폭이 잃는 폭보다 조금 커요 — 무난한 자리예요.'
-          : '지금 사면 버는 폭보다 잃는 폭이 더 커요 — 조금 더 좋은 자리를 기다리는 편이 안전해요.');
+      : (rr >= 2 ? '버는 폭이 잃는 폭의 ' + fmt(rr, 2) + '배예요 — 유리한 자리예요.'
+        : rr >= 1 ? '버는 폭이 잃는 폭보다 조금 커요 — 무난한 자리예요.'
+          : '버는 폭보다 잃는 폭이 더 커요 — 더 좋은 자리를 기다리는 편이 안전해요.');
 
     return '<div class="card plan-card">' +
       '<div class="block-title">② 언제 사고, 언제 팔까?</div>' +
@@ -14534,8 +14550,8 @@
       row(stop, '손절', '이 가격 아래로 밀리면 흐름이 깨진 것으로 보고 비중을 줄이는 자리예요.', 'stop') +
       '</div>' +
       '</div>' +
-      '<div class="rr-line"><span class="rr-k">손익비</span><b>' +
-      (rr === null || rr === undefined ? '—' : fmt(rr, 2) + ' : 1') + '</b><span>' + rrText + '</span></div>' +
+      '<div class="rr-line" style="flex-wrap:wrap"><span class="rr-k">상방·하방 손익비</span><b>' +
+      (rr === null || rr === undefined ? '—' : fmt(rr, 2) + ' : 1') + '</b>' + rrBand + '<span>' + rrText + '</span>' + rrBar + '</div>' +
       '</div>';
   }
 
@@ -21344,6 +21360,11 @@
     var rr = ctx.lv.risk_reward;
     var rrTxt = (rr === null || rr === undefined) ? '—' : fmt(rr, 2) + ' : 1';
     var rrKind = (rr === null || rr === undefined) ? 'neutral' : (rr >= 2 ? 'buy' : (rr >= 1 ? 'neutral' : 'sell'));
+    var rrUp = (o.close && ctx.lv.target1 && ctx.lv.target1.price) ? ((ctx.lv.target1.price / o.close - 1) * 100) : null;
+    var rrDn = (o.close && ctx.lv.stop && ctx.lv.stop.price) ? ((ctx.lv.stop.price / o.close - 1) * 100) : null;
+    var rrSub = (rrUp !== null && rrDn !== null)
+      ? ('상방 ' + (rrUp > 0 ? '+' : '') + fmt(rrUp, 1) + '% / 하방 ' + (rrDn > 0 ? '+' : '') + fmt(rrDn, 1) + '%')
+      : (rrKind === 'buy' ? '유리한 자리' : (rrKind === 'sell' ? '불리한 자리' : '무난한 자리'));
     var p52 = (o.high52 && o.low52 && o.close && o.high52 > o.low52)
       ? (o.close - o.low52) / (o.high52 - o.low52) * 100 : null;
     var wr = bt ? bt.winRate : null;
@@ -21355,7 +21376,7 @@
       return '<div class="rp-kpi ' + (kind || '') + '"><span>' + label + '</span><b>' + value + '</b><em>' + sub + '</em></div>';
     }
     return '<div class="rp-kpis">' +
-      tile('손익비', rrTxt, rrKind === 'buy' ? '유리한 자리' : (rrKind === 'sell' ? '불리한 자리' : '무난한 자리'), rrKind) +
+      tile('상방·하방 손익비', rrTxt, rrSub, rrKind) +
       tile('52주 위치', p52 === null ? '—' : fmt(p52, 0) + '%',
         o.high52 ? ('고점 ' + rpMoney(o.high52, cur)) : '—',
         p52 === null ? 'neutral' : (p52 >= 70 ? 'buy' : (p52 <= 30 ? 'sell' : 'neutral'))) +
